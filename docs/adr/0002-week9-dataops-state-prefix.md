@@ -22,6 +22,11 @@ Configure the local, ignored `backend.hcl` for `week9_dataops` to use its existi
 
 - The private read-only listing and prefix evaluation are saved at `codex/runs/M0.2/week9-state-prefixes.txt` and `codex/runs/M0.2/week9-prefix-evaluation.txt`.
 - The local backend config is ignored by `cloud/terraform/week9_dataops/.gitignore`.
+- [Terraform preflight summary](../evidence/m0/terraform_summary.md): the Week 9 plan shows No changes with the close-out variable file, so the prefix holds the live state. The raw bucket listing stays private.
+
+## Reversal
+
+Point the ignored `backend.hcl` at another prefix and re-run `init -reconfigure`; no state object is moved.
 
 ## Consequences
 
