@@ -105,9 +105,10 @@ def canonical_timestamp(value: Any, field_name: str) -> str:
     else:
         raise BatchValidationError(f"{field_name} must be an ISO-8601 timestamp")
 
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
+    offset = parsed.utcoffset()
+    if parsed.tzinfo is None or offset is None:
         raise BatchValidationError(f"{field_name} must include a UTC timezone")
-    if parsed.utcoffset().total_seconds() != 0:
+    if offset.total_seconds() != 0:
         raise BatchValidationError(f"{field_name} must be expressed in UTC")
     return parsed.astimezone(timezone.utc).isoformat(timespec="microseconds").replace(
         "+00:00", "Z"
@@ -327,6 +328,8 @@ def extract_batch(
     if (from_seq is None) != (to_seq is None):
         raise BatchValidationError("from_seq and to_seq must be specified together")
     explicit_range = from_seq is not None
+    lower_bound: int
+    upper_bound: int | None
     if explicit_range:
         if any(isinstance(value, bool) or not isinstance(value, int) for value in (from_seq, to_seq)):
             raise BatchValidationError("explicit sequence bounds must be integers")
@@ -352,7 +355,9 @@ def extract_batch(
         seq = normalized["change_seq"]
         observed_max = max(observed_max, seq)
         if seq in seen_seq or normalized["change_id"] in seen_ids:
-            if not explicit_range or (lower_bound <= seq <= upper_bound):
+            if not explicit_range:
+                raise BatchValidationError("duplicate change_seq or change_id in selected events")
+            if upper_bound is not None and lower_bound <= seq <= upper_bound:
                 raise BatchValidationError("duplicate change_seq or change_id in selected events")
         if not explicit_range and seq > checkpoint and (
             captured_upper_seq is None or seq <= captured_upper_seq
@@ -362,7 +367,7 @@ def extract_batch(
             selected.append(normalized)
             seen_seq.add(seq)
             seen_ids.add(normalized["change_id"])
-        elif explicit_range and lower_bound <= seq <= upper_bound:
+        elif explicit_range and upper_bound is not None and lower_bound <= seq <= upper_bound:
             selected.append(normalized)
             seen_seq.add(seq)
             seen_ids.add(normalized["change_id"])
@@ -382,6 +387,9 @@ def extract_batch(
         upper_bound = selected[-1]["change_seq"]
     elif not selected:
         return None
+
+    if upper_bound is None:
+        raise AssertionError("upper bound must be set for a non-empty batch")
 
     digest = row_value_sha256(selected)
     batch_id = make_batch_id(SOURCE_IDENTITY, lower_bound, upper_bound, digest)

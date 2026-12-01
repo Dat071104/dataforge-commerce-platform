@@ -326,9 +326,9 @@ def replay_journal(events: Iterable[Any]) -> ReplayResult:
                     event["payload_sha256"],
                 )
         else:
-            prior = payments.get(key)
+            prior_payment = payments.get(key)
             if operation == "I":
-                if prior is not None and not prior.is_deleted:
+                if prior_payment is not None and not prior_payment.is_deleted:
                     raise OracleContractError(f"duplicate live payment insert for {key!r}")
                 payments[key] = PaymentState(
                     key, payload["order_id"], payload["payment_date"],
@@ -336,7 +336,7 @@ def replay_journal(events: Iterable[Any]) -> ReplayResult:
                     False, seq, event["change_id"], event["payload_sha256"],
                 )
             elif operation == "U":
-                if prior is None or prior.is_deleted:
+                if prior_payment is None or prior_payment.is_deleted:
                     raise OracleContractError(f"cannot update absent payment event {key!r}")
                 payments[key] = PaymentState(
                     key, payload["order_id"], payload["payment_date"],
@@ -344,11 +344,12 @@ def replay_journal(events: Iterable[Any]) -> ReplayResult:
                     False, seq, event["change_id"], event["payload_sha256"],
                 )
             else:
-                if prior is None or prior.is_deleted:
+                if prior_payment is None or prior_payment.is_deleted:
                     raise OracleContractError(f"cannot delete absent payment event {key!r}")
                 payments[key] = PaymentState(
-                    prior.payment_id, prior.order_id, prior.payment_date, prior.amount,
-                    prior.status, prior.method, True, seq, event["change_id"],
+                    prior_payment.payment_id, prior_payment.order_id,
+                    prior_payment.payment_date, prior_payment.amount,
+                    prior_payment.status, prior_payment.method, True, seq, event["change_id"],
                     event["payload_sha256"],
                 )
 

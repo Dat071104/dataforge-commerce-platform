@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from .oracle import ReplayResult
 
@@ -33,7 +33,7 @@ def _matches(expected: Any, actual: Any) -> bool:
             return expected == Decimal(str(actual))
         except (InvalidOperation, TypeError, ValueError):
             return False
-    return expected == actual
+    return cast(bool, expected == actual)
 
 
 def _compare_entity(
