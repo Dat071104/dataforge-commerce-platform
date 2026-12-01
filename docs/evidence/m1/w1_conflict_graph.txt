@@ -6,16 +6,16 @@ branch: m1.1/w1-items
 local_conflict_branches: m1/conflict-a, m1/conflict-b (kept local; not pushed)
 
 *   7434a7c merge(m1.1): resolve public fetch source exercise
-|\  
+|\
 | * b650c3c docs(m1.1): conflict-b keeps default and tightens limits
 * |   72184a9 Merge branch 'm1/conflict-a' into m1.1/w1-items
-|\ \  
-| |/  
-|/|   
+|\ \
+| |/
+|/|
 | * e9768bf docs(m1.1): conflict-a chooses the TLC receipt source
-|/  
+|/
 * 3d86ff0 docs(m1.1): add public fetch receipt and conflict exercise base
 * 15454c0 feat(m1.1): add named Week 1 fetch outputs
 *   21a0bef Merge pull request #58 from Dat071104/feat/w9-z2-closeout
-|\  
+|\
 | * 609ed47 docs(w9): describe G-C scan patterns without literal secret prefixes
