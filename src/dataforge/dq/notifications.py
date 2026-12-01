@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import base64
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 import requests
 
@@ -47,7 +47,7 @@ class MemoryAlertStateStore:
 class BigQueryAlertStateStore:
     """Persist alert deduplication keys in the authorized W9 DQ dataset."""
 
-    def __init__(self, project: str = PROJECT_ID, client=None) -> None:
+    def __init__(self, project: str = PROJECT_ID, client: Any | None = None) -> None:
         if project != PROJECT_ID:
             raise ValueError("DQ alert state is restricted to the approved DataForge project")
         self.project = project
@@ -144,7 +144,7 @@ class BigQueryAlertStateStore:
 class SecretManagerWebhookProvider:
     """Read the Slack webhook at runtime without returning it to logs."""
 
-    def __init__(self, project: str = PROJECT_ID, http=None) -> None:
+    def __init__(self, project: str = PROJECT_ID, http: Any | None = None) -> None:
         if project != PROJECT_ID:
             raise ValueError("Slack secret access is restricted to the approved DataForge project")
         self.project = project
@@ -158,7 +158,7 @@ class SecretManagerWebhookProvider:
             credentials, _ = default(
                 scopes=["https://www.googleapis.com/auth/cloud-platform"]
             )
-            credentials.refresh(Request())
+            cast(Any, credentials).refresh(Request())
             response = self.http.get(
                 "https://secretmanager.googleapis.com/v1/projects/"
                 f"{self.project}/secrets/{SECRET_ID}/versions/latest:access",
@@ -180,7 +180,7 @@ class SecretManagerWebhookProvider:
 class SlackWebhookNotifier:
     """Send only sanitized alert summaries through a Secret Manager webhook."""
 
-    def __init__(self, webhook_provider: WebhookProvider, http=None) -> None:
+    def __init__(self, webhook_provider: WebhookProvider, http: Any | None = None) -> None:
         self.webhook_provider = webhook_provider
         self.http = http or requests
 

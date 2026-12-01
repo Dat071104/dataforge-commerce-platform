@@ -1,0 +1,61 @@
+# M0.1 runtime versions
+timestamp_ict: 2026-12-01 11:15:16
+git_sha: 21a0bef933fc6b9a578326a4640521b5881c146d
+cloud_setup: scripts/enter_dataforge_cloud.ps1 (dot-source completed)
+
+## Python
+command: .venv\Scripts\python.exe --version
+exit_code: 0
+Python 3.11.9
+
+## dbt
+command: D:\DATA_ENGINEER\_tools\dbtenv\Scripts\dbt.exe --version
+exit_code: 0
+Core:
+  - installed: 1.11.17
+  - latest:    1.12.7  - Update available!
+
+  Your version of dbt-core is out of date!
+  You can find instructions for upgrading here:
+  https://docs.getdbt.com/docs/installation
+
+Plugins:
+  - bigquery: 1.11.3 - Update available!
+
+  At least one plugin is out of date with dbt-core.
+  You can find instructions for upgrading here:
+  https://docs.getdbt.com/docs/installation
+
+
+
+## Docker
+command: docker --version
+exit_code: 0
+Docker version 29.9.3, build 5457199
+
+## GitHub CLI
+command: gh --version
+exit_code: 0
+gh version 2.104.0 (2026-11-12)
+https://github.com/cli/cli/releases/tag/v2.104.0
+
+## Google Cloud CLI
+command: gcloud version
+exit_code: 0
+Google Cloud SDK 592.0.0
+bq 2.1.41
+core 2026.10.30
+gcloud-crc32c 1.0.0
+gsutil 5.38
+Updates are available for some Google Cloud CLI components.  To install them,
+please run:
+  $ gcloud components update
+
+## Terraform
+command: D:\DATA_ENGINEER\_tools\terraform-1.17.1\terraform.exe version
+exit_code: 0
+Terraform v1.17.1
+on windows_amd64
+
+Your version of Terraform is out of date! The latest version
+is 1.17.2. You can update by downloading from https://developer.hashicorp.com/terraform/install

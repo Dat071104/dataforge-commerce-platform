@@ -10,11 +10,11 @@ readonly MAX_DOWNLOAD_BYTES=10485760
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/week1_fetch_csv.sh [--url HTTPS_URL] [--output-dir DIR] [--date YYYY-MM-DD]
+Usage: scripts/week1_fetch_csv.sh [--url HTTPS_URL] [--output-dir DIR] [--date YYYY-MM-DD] [--name SLUG]
 
 Fetch a public CSV and write:
-  DIR/YYYY-MM-DD/weather-<record-id>.csv.gz
-  DIR/YYYY-MM-DD/weather-<record-id>.manifest.json
+  DIR/YYYY-MM-DD/<name>-<record-id>.csv.gz
+  DIR/YYYY-MM-DD/<name>-<record-id>.manifest.json
 
 The default date uses Asia/Bangkok. --date makes a run reproducible and is
 useful for backfills. HTTPS is required, except for an explicit loopback HTTP
@@ -31,6 +31,7 @@ die() {
 source_url="$DEFAULT_URL"
 output_root=".local/week1"
 requested_date=""
+requested_name="weather"
 
 while (($#)); do
   case "$1" in
@@ -49,6 +50,11 @@ while (($#)); do
       requested_date="$2"
       shift 2
       ;;
+    --name)
+      (($# >= 2)) || die "--name requires a value"
+      requested_name="$2"
+      shift 2
+      ;;
     --help|-h)
       usage
       exit 0
@@ -58,6 +64,10 @@ while (($#)); do
       ;;
   esac
 done
+
+if [[ ! "$requested_name" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; then
+  die "--name must match ^[a-z0-9][a-z0-9-]{0,39}$"
+fi
 
 if [[ -n "$requested_date" ]]; then
   if ! python - "$requested_date" >/dev/null 2>&1 <<'PY'
@@ -247,8 +257,8 @@ gzip_sha256="$(sha256_file "$tmp_gzip")"
 gzip_size_bytes="$(file_size "$tmp_gzip")"
 record_id="$(sha256_text "$(printf '%s\n%s' "$source_url" "$csv_sha256")")"
 
-gzip_name="weather-$record_id.csv.gz"
-manifest_name="weather-$record_id.manifest.json"
+gzip_name="$requested_name-$record_id.csv.gz"
+manifest_name="$requested_name-$record_id.manifest.json"
 gzip_path="$partition_dir/$gzip_name"
 manifest_path="$partition_dir/$manifest_name"
 recorded_at_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
