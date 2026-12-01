@@ -6,7 +6,7 @@ import os
 import re
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import uuid4
 
 RESULT_TABLE = "dataforge_dq.dq_results"
@@ -59,7 +59,7 @@ class JsonlResultSink:
 class BigQueryResultSink:
     """Append gate summaries to the dedicated W9 DQ dataset only."""
 
-    def __init__(self, project: str, client=None) -> None:
+    def __init__(self, project: str, client: Any | None = None) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project):
             raise ValueError("DATAFORGE_PROJECT_ID must be a valid project ID")
         self.project = project

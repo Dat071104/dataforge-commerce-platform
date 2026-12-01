@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import os
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
+
+from .jsonlog import configure_json_logging
 
 
 def _print(obj) -> None:
@@ -14,6 +19,12 @@ def _print(obj) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="dataforge", description="DataForge local-first DE lab")
+    parser.add_argument(
+        "--log-format",
+        choices=("text", "json"),
+        default="text",
+        help="Select text output or structured JSON logs on stderr",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     g = sub.add_parser("generate", help="Create deterministic synthetic Vietnam commerce CSVs")
     g.add_argument("--orders", type=int, default=3000)
@@ -66,6 +77,12 @@ def main(argv: list[str] | None = None) -> None:
     q = sub.add_parser("query", help="Execute an allowlisted SQL analysis query")
     q.add_argument("name", help="e.g. q01_monthly_growth")
     args = parser.parse_args(argv)
+
+    if args.log_format == "json":
+        run_id = os.environ.get("DATAFORGE_RUN_ID") or str(uuid4())
+        dataset = os.environ.get("DATAFORGE_DATASET", "dataforge")
+        configure_json_logging(run_id=run_id, phase=args.command, dataset=dataset)
+        logging.getLogger(__name__).info("command started")
 
     if args.command == "generate":
         from .generator import generate
