@@ -65,7 +65,7 @@ description: Execute the DataForge M-plan (D:\DATA_ENGINEER\DataForge\M_PLAN) on
       - a human task blocks the work. Give exact, copy-paste steps.
 
 11. **Authorship (D2).**
-    - Write all code, docs, study notes, ADRs and the conflict resolution in a normal engineer voice. No AI disclosure, no DRAFT markers.
+    - Write all code, docs, study notes, ADRs and the conflict resolution in a plain engineering voice. No process boilerplate, DRAFT or review markers.
     - Never claim a human event that did not happen:
       - course rows become MET only after the owner confirms completion;
       - mentor checkpoints, test scores, inbox receipts and Power BI Desktop captures need human evidence.
