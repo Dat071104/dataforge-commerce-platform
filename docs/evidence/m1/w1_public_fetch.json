@@ -25,5 +25,8 @@
     "exit_code": 0,
     "stdout": "NOOP: verified existing partition 2026-12-01 (265 rows, sha256 1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed)"
   },
-  "git_sha": "15454c0698e4572613916b8ebbab53d31a6b9b02"
+  "git_sha": "15454c0698e4572613916b8ebbab53d31a6b9b02",
+  "command": "Git Bash with .venv/Scripts first: bash scripts/week1_fetch_csv.sh --url https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv --output-dir .local/m1/week1 --name taxi-zones (run twice)",
+  "http_status_command": "curl -sS --max-time 30 -o /dev/null -w '%{http_code} %{size_download} %{content_type}' https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv",
+  "official_page_check_command": "curl -sS -L https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page | grep -F https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
 }
