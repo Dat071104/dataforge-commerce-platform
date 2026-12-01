@@ -1,0 +1,12 @@
+commands: uv venv .local/uv-check --python 3.11; uv pip sync --python .local/uv-check/Scripts/python.exe requirements-py311.lock; uv pip install --python .local/uv-check/Scripts/python.exe -e . --no-deps; uv pip check --python .local/uv-check/Scripts/python.exe; .local/uv-check/Scripts/python.exe -m pytest -q -p no:cacheprovider tests/week1
+recorded_at_ict: 2026-12-01 20:34:14 +07:00
+branch: m1.1/w1-items
+git_sha: 81cc2f30c271b3aa049edd84d2d2f23d7cf7a461
+uv_version: uv 0.11.20 (9252ba6b5 2026-06-10 x86_64-pc-windows-msvc)
+python_version: Python 3.11.9
+venv_exit_code: 0
+sync_exit_code: 0
+editable_install_exit_code: 0
+pip_check_exit_code: 0
+pytest_exit_code: 0
+pytest_result: 18 passed in 27.13s
