@@ -105,6 +105,21 @@ def _parameter_pairs(params: Params | None) -> list[tuple[str, str]]:
     return pairs
 
 
+def _request_params(params: Params | None) -> dict[str, str | list[str]] | None:
+    """Convert canonical request values to the narrower requests parameter type."""
+    if params is None:
+        return None
+    normalized: dict[str, str | list[str]] = {}
+    for name, value in params.items():
+        if value is None:
+            continue
+        if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+            normalized[str(name)] = [str(item) for item in value if item is not None]
+        else:
+            normalized[str(name)] = str(value)
+    return normalized
+
+
 def _canonical_url(url: str) -> tuple[str, list[tuple[str, str]]]:
     scheme, netloc, path, query = _host_without_credentials(url)
     query_pairs = parse_qsl(query, keep_blank_values=True)
@@ -207,8 +222,8 @@ class HttpSource:
         self._bucket = _TokenBucket(rate_per_s, burst, clock, sleep)
         self._max_pages = max_pages
         self._max_retries = max_retries
-        self._backoff_base_s = backoff_base_s
-        self._backoff_cap_s = backoff_cap_s
+        self._backoff_base_s: float = backoff_base_s
+        self._backoff_cap_s: float = backoff_cap_s
         self._max_wait_s = max_wait_s
         self._timeout = timeout
         self._landing_dir = landing_dir
@@ -337,7 +352,7 @@ class HttpSource:
                 response = self._session.request(
                     method=method,
                     url=url,
-                    params=params,
+                    params=_request_params(params),
                     headers=headers,
                     timeout=self._timeout,
                 )
@@ -379,9 +394,12 @@ class HttpSource:
             if retry_index >= self._max_retries:
                 raise RetryExhaustedError(f"HTTP {status} exhausted retries")
 
-            delay = self._server_retry_delay(response, rate_limited_403)
-            if delay is None:
-                delay = self._backoff_delay(retry_index)
+            server_delay = self._server_retry_delay(response, rate_limited_403)
+            delay = (
+                server_delay
+                if server_delay is not None
+                else self._backoff_delay(retry_index)
+            )
             self._wait(delay)
             logger.info(
                 "HTTP source retry scheduled",
@@ -431,7 +449,10 @@ class HttpSource:
         return max(0.0, retry_at.timestamp() - self._clock())
 
     def _backoff_delay(self, retry_index: int) -> float:
-        return min(self._backoff_base_s * (2**retry_index), self._backoff_cap_s)
+        delay_s: float = self._backoff_base_s * (2.0**retry_index)
+        if delay_s > self._backoff_cap_s:
+            return self._backoff_cap_s
+        return delay_s
 
     def _wait(self, delay_s: float) -> None:
         if delay_s > self._max_wait_s:
