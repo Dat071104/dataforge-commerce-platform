@@ -9,7 +9,7 @@ Active project and region matched docs/cloud/target.json. The comparison source 
 
 | Resource | Count | Names |
 |---|---:|---|
-| Buckets | 3 | dataforge-p7-lab-d0f725_cloudbuild, dataforge-p7-lab-d0f725-bronze, dataforge-p7-lab-d0f725-tfstate-20261115 |
+| Buckets | 3 | dataforge-p7-lab-d0f725_cloudbuild, dataforge-p7-lab-d0f725-bronze, Terraform remote-state bucket (name kept private) |
 | BigQuery datasets | 16 | dataforge_dq, dbt_scd2_proof_history, dbt_scd2_proof_input, dbt_weather_mini3, dbt_weather_mini3_full, dbt_week7, dbt_week7_full, gold, gold_weather_mini3, gold_week7, ops, pii_safe, restricted_pii, silver, staging, weather_mini3 |
 | Cloud Run jobs | 4 | dataforge-week5-processor, dataforge-week7-dbt, dataforge-week7-weather-dbt, dataforge-week7-weather-ingest |
 | Compute instances | 0 | none |
