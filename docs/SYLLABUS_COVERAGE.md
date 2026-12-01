@@ -1,6 +1,6 @@
-# Canonical syllabus coverage · Weeks 1–7
+# Canonical syllabus coverage · Weeks 1–9
 
-This matrix follows the exact 45 IDs in the Week 1–7 gap register and records bounded evidence. Snapshot refreshed from the Week 7 execution checklist at 2026-11-18 14:06 +07:00: main baseline 6b256f2; S10/S11 are complete; S12–S14 are pending. The temporary Airflow VM is gone; the syllabus still distinguishes historical evidence from currently retained services and keeps the mentor checkpoint pending.
+This matrix records the canonical W1–W9 coverage rows. The 18/11 report counts 56 IDs; W8-05 was added as NOT_RUN on 2026-12-01, bringing this table to 57 rows. Snapshot updated 2026-12-01 (ICT) for M0.3. The temporary Airflow VM remains off, and written H-21 confirmation of the GCP/synthetic/change_seq substitution remains pending.
 
 ## Status definitions and count
 
@@ -12,14 +12,14 @@ This matrix follows the exact 45 IDs in the Week 1–7 gap register and records 
 
 | Status | Rows |
 |---|---:|
-| MET | 16 |
-| PARTIAL | 19 |
-| NOT_RUN | 6 |
-| MENTOR_CONFIRMATION_PENDING | 2 |
+| MET | 29 |
+| PARTIAL | 16 |
+| NOT_RUN | 7 |
+| MENTOR_CONFIRMATION_PENDING | 3 |
 | OUT_OF_SCOPE | 2 |
-| **Total** | **45** |
+| **Total** | **57** |
 
-The count is only a roll-up of this matrix. It does not imply C_CODE_GO, C_CLOUD_DEMO_GO, or W1_TO_W7_FULLY_VERIFIED.
+The count is a row-status roll-up only. It does not imply course completion, mentor sign-off, C_CODE_GO, or C_CLOUD_DEMO_GO.
 
 ## Week 1 — Working environment and Git
 
@@ -60,19 +60,19 @@ The count is only a roll-up of this matrix. It does not imply C_CODE_GO, C_CLOUD
 
 | ID | Requirement | Evidence and verification | Status |
 |---|---|---|---|
-| W4-01 | Project/resource boundary, IAM/RBAC, and network | Historical [Week 4 acceptance](cloud/week4_acceptance.md), [target](cloud/target.json), and [IAM matrix](cloud/iam_matrix.md) describe the GCP scope. Current read-only inventory and IAM state were not reverified in this lane because the checklist records a gcloud reauthentication blocker. This is not an Azure equivalence claim. | **PARTIAL** |
-| W4-02 | Map Azure/Fabric Lakehouse, Notebook, Warehouse, Pipelines, and Databricks to GCP/Spark | [Syllabus mapping](cloud/syllabus_mapping.md) and [architecture](architecture.md) compare Azure/Fabric concepts with GCS, BigQuery, Workflows, Cloud Run, and local Spark, and record explicit differences. Databricks is not separately compared and no Fabric or Databricks service was deployed. | **PARTIAL** |
-| W4-03 | Terraform cloud foundation | Terraform configuration, historical apply/refresh evidence, and static checks are retained in [cloud/terraform](../cloud/terraform/) and [Week 4 acceptance](cloud/week4_acceptance.md). A current read-only plan was not run in Lane E. | **PARTIAL** |
-| W4-04 | Key Vault/managed identity and least privilege | [IAM matrix](cloud/iam_matrix.md), [Week 7 security notes](cloud/week7/security_iam.md), and [security receipt](cloud/week7/security_iam_receipt.json) record keyless identities and scoped roles. No Secret Manager secret was needed for the retained keyless design; current effective permissions were not live-audited here. | **PARTIAL** |
+| W4-01 | Project/resource boundary, IAM/RBAC, and network | Historical [Week 4 acceptance](cloud/week4_acceptance.md), [target](cloud/target.json), and [IAM matrix](cloud/iam_matrix.md) describe the GCP scope. Current read-only inventory and IAM state were not reverified in this lane because the checklist records a gcloud reauthentication blocker. This is not an Azure equivalence claim. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: Written mentor confirmation of the GCP/synthetic/change_seq substitution pending (H-21). | **MET** |
+| W4-02 | Map Azure/Fabric Lakehouse, Notebook, Warehouse, Pipelines, and Databricks to GCP/Spark | [Syllabus mapping](cloud/syllabus_mapping.md) and [architecture](architecture.md) compare Azure/Fabric concepts with GCS, BigQuery, Workflows, Cloud Run, and local Spark, and record explicit differences. Databricks is not separately compared and no Fabric or Databricks service was deployed. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: Written mentor confirmation of the GCP/synthetic/change_seq substitution pending (H-21). | **MET** |
+| W4-03 | Terraform cloud foundation | Terraform configuration, historical apply/refresh evidence, and static checks are retained in [cloud/terraform](../cloud/terraform/) and [Week 4 acceptance](cloud/week4_acceptance.md). A current read-only plan was not run in Lane E. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: Written mentor confirmation of the GCP/synthetic/change_seq substitution pending (H-21). | **MET** |
+| W4-04 | Key Vault/managed identity and least privilege | [IAM matrix](cloud/iam_matrix.md), [Week 7 security notes](cloud/week7/security_iam.md), and [security receipt](cloud/week7/security_iam_receipt.json) record keyless identities and scoped roles. No Secret Manager secret was needed for the retained keyless design; current effective permissions were not live-audited here. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: Written mentor confirmation of the GCP/synthetic/change_seq substitution pending (H-21). | **MET** |
 | W4-05 | Mini1 Parquet to object storage and query in a warehouse | The [Mini3 API-to-Gold receipt](cloud/week7/closure/api_to_gold_e2e_receipt.json) records a real bounded weather request, immutable GCS Parquet/manifest, BigQuery landing, dbt, and three-row Gold result. This proves one historical slice, not a recurring service. | **MET** |
-| W4-06 | Cost model and budget alert | Historical usage and gross estimates are in [Week 7 cost and cleanup](cloud/week7/closure/iam_cost_cleanup.md) and [demo cost table](demo/week7_checkpoint/cost_table.md). No budget alert or settled billing export is claimed. | **PARTIAL** |
+| W4-06 | Cost model and budget alert | Historical usage and gross estimates are in [Week 7 cost and cleanup](cloud/week7/closure/iam_cost_cleanup.md) and [demo cost table](demo/week7_checkpoint/cost_table.md). No budget alert or settled billing export is claimed. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: Written mentor confirmation of the GCP/synthetic/change_seq substitution pending (H-21). | **MET** |
 | W4-07 | AZ/DP learning material or adjacent cloud study | The [course tracker](course_tracker.md) includes a GCP-adjacent official learning path. No training completion or certification is recorded. | **NOT_RUN** |
 
 ## Week 5 — ETL/ELT and data architecture
 
 | ID | Requirement | Evidence and verification | Status |
 |---|---|---|---|
-| W5-01 | ETL/ELT, batch/microbatch/stream, lake/warehouse/lakehouse, Medallion | [Week 5 architecture and ADR](cloud/week5/architecture_and_adr.md) and [Week 5 acceptance](cloud/week5/acceptance_matrix.md) describe the bounded batch and Bronze/Silver/Gold paths. Streaming and a live lakehouse service are not implemented. | **PARTIAL** |
+| W5-01 | ETL/ELT, batch/microbatch/stream, lake/warehouse/lakehouse, Medallion | [Week 5 architecture and ADR](cloud/week5/architecture_and_adr.md) and [Week 5 acceptance](cloud/week5/acceptance_matrix.md) describe the bounded batch and Bronze/Silver/Gold paths. Streaming and a live lakehouse service are not implemented. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: Written mentor confirmation of the GCP/synthetic/change_seq substitution pending (H-21). | **MET** |
 | W5-02 | Parquet, Avro, ORC, Delta, and Iceberg | Parquet is used by the ingestion/Spark work; a local Delta operation is recorded in [table-format demo](cloud/week6/table_format_demo.md). Avro, ORC, and Iceberg are not demonstrated. | **PARTIAL** |
 | W5-03 | Partitioning, idempotency, incremental processing, and backfill | [Week 5 acceptance](cloud/week5/acceptance_matrix.md), recovery reports, and batch receipts record partitioned immutable data, sequence-based incremental loads, replay, tombstones, and backfill scenarios. | **MET** |
 | W5-04 | PostgreSQL updated_at incremental flow to date-partitioned Parquet/GCP Bronze | Merged Lane D's same-timestamp [cursor counterexample](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) shows why the accepted path uses monotonic change_seq. The updated_at baseline and full date-partitioned output are not complete as a literal syllabus exercise. | **PARTIAL** |
@@ -117,10 +117,11 @@ The count is only a roll-up of this matrix. It does not imply C_CODE_GO, C_CLOUD
 | W8-02 | Schema Registry with Avro/Protobuf and Debezium CDC | The [Week 8 ADR](week8/adr_cdc_streaming.md) and exact-head [T1–T7 CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/44109255554) verify Debezium Avro subjects, a nullable schema addition flowing through Spark/Delta, and rejection of a breaking schema (T6). Protobuf is not implemented. | **PARTIAL** |
 | W8-03 | Spark Structured Streaming or introductory Flink, including window, watermark, and state | T5 evidence in exact-head [T1–T7 CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/44109255554) records the 5-minute revenue window, 10-minute watermark, state operators, and exactly two rows dropped by the watermark in this synthetic fixture. Spark Structured Streaming is used; Flink is not part of this exercise. | **MET** |
 | W8-04 | Postgres CDC through Debezium, Kafka, Spark Streaming, and Delta/Iceberg with near-real-time updates | Exact-head [T1–T7 CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/44109255554) verifies Postgres-to-Silver row-hash parity (T1), restart/replay behavior (T2–T3), per-key LSN ordering (T4), windowed Gold updates (T5), schema evolution (T6), and matched Spark/Kafka offsets with lag-free catch-up (T7). [Retained evidence](week8/evidence/README.md) records the outcomes. This is a bounded local Compose exercise in CI, not a production service. | **MET** |
+| W8-05 | Confluent Kafka 101, Schema Registry 101, Flink 101[^w8-05] | [Apache Kafka 101](https://developer.confluent.io/courses/apache-kafka/events/) · [Schema Registry 101](https://developer.confluent.io/courses/schema-registry/key-concepts/) · [Apache Flink 101](https://developer.confluent.io/courses/apache-flink/intro/) | **NOT_RUN** |
 
 ## Week 9 — Data quality, observability, governance, DataOps (Mini-project 4, Checkpoint GĐ3)
 
-Evidence index: [RFC-001](week9/RFC-001-weather-pipeline-reliability.md) · [fault matrix](week9/evidence/fault_matrix.md) · [PII proof](week9/evidence/g3-g4-pii-proof-20261121.md) · [lineage](week9/evidence/g7-lineage-w9-drill.md) · [cost ledger](week9/cost_ledger.md). All W9 gates run only on the isolated `w9_drill` / `dbt_ci_pr_*` datasets; production enablement is a follow-up (RFC §4). W9 roll-up (7 rows, separate from the W1–W7 count above): MET 5 (W9-01, 02, 03, 05, 06), PARTIAL 1 (W9-04), MENTOR_CONFIRMATION_PENDING 1 (W9-07). AF12 close-out on 2026-11-21 deleted `w9_drill` and every `dbt_ci_pr_*` and paused the trusted PR cloud checks (`W9_WIF_PR_TARGET_ENABLED=false`); the runs linked here remain the evidence.
+Evidence index: [RFC-001](week9/RFC-001-weather-pipeline-reliability.md) · [fault matrix](week9/evidence/fault_matrix.md) · [PII proof](week9/evidence/g3-g4-pii-proof-20261121.md) · [lineage](week9/evidence/g7-lineage-w9-drill.md) · [cost ledger](week9/cost_ledger.md). All W9 gates run only on the isolated `w9_drill` / `dbt_ci_pr_*` datasets; production enablement is a follow-up (RFC §4). W9 section subtotal (7 rows, included in the W1–W9 count above): MET 5 (W9-01, 02, 03, 05, 06), PARTIAL 1 (W9-04), MENTOR_CONFIRMATION_PENDING 1 (W9-07). AF12 close-out on 2026-11-21 deleted `w9_drill` and every `dbt_ci_pr_*` and paused the trusted PR cloud checks (`W9_WIF_PR_TARGET_ENABLED=false`); the runs linked here remain the evidence.
 
 | ID | Requirement | Evidence and verification | Status |
 |---|---|---|---|
@@ -131,3 +132,5 @@ Evidence index: [RFC-001](week9/RFC-001-weather-pipeline-reliability.md) · [fau
 | W9-05 | Docker/compose; GitHub Actions running lint, test, `dbt build` on PRs | Pinned DataOps toolbox image; `week9-dataops.yml` lint/tests/fault fixtures on every PR; keyless WIF `dbt build` into `dbt_ci_pr_<n>` on trusted PRs while `W9_WIF_PR_TARGET_ENABLED=true` (green end to end: #56 run [44882607355](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/44882607355); earlier #57 runs such as 44873779562 built successfully but ended `failure` at run level because of R-19, fixed in #57); cleanup on PR close. The cloud build is paused since AF12 (2026-11-21 15:14). | **MET** |
 | W9-06 | Mini-project 4: tests + CI/CD for the W7 pipeline, inject bad data, prove detection and alerting | [Fault matrix](week9/evidence/fault_matrix.md): F01–F12, F05b, F09, F-T1, F-N0 offline PASS; F07/F10 live PASS; F13 PII leak and F14 contract break blocked; F15 logic shift caught by the slim-CI data diff (`prod_only=6`, `ci_only=6`, run [44882607355](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/44882607355)). Live drill H-W9-3 PASS (data restored 1 min 58 s, gate green and RESOLVED 3 min 49 s); blind game day 001 PASS (F02, MTTD 2 min 18 s, MTTR 6 min 56 s, [postmortem-001](week9/postmortem-001.md)). Evidence is on the isolated `w9_drill` dataset, not on production. | **MET** |
 | W9-07 | Checkpoint GĐ3: 1–2 page design doc reviewed by the mentor like an RFC | RFC-001 v0.3 In review; pre-review by a mentor-persona reviewer answered in the decision log. Real mentor review (H-W9-2) not yet held. | **MENTOR_CONFIRMATION_PENDING** |
+
+[^w8-05]: W8-05 added 2026-12-01; the 18/11 report counts 56 IDs.
