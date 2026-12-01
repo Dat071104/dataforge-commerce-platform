@@ -7,11 +7,12 @@ import json
 import os
 import re
 import sys
+from collections.abc import Mapping
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .results import (
     DQResult,
@@ -53,10 +54,10 @@ def _read_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
     import yaml
 
     with path.open("r", encoding="utf-8") as stream:
-        return yaml.safe_load(stream)
+        return cast(dict[str, Any], yaml.safe_load(stream))
 
 
-def _gx_batch(frame):
+def _gx_batch(frame: Any) -> Any:
     import great_expectations as gx
 
     context = gx.get_context(mode="ephemeral")
@@ -66,7 +67,7 @@ def _gx_batch(frame):
     return definition.get_batch(batch_parameters={"dataframe": frame})
 
 
-def _expect(batch, expectation) -> tuple[bool, int, str]:
+def _expect(batch: Any, expectation: Any) -> tuple[bool, int, str]:
     # GX emits progress output for individual DataFrame expectations. Keep the
     # CLI contract to one structured result and use the returned result object.
     with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
@@ -82,14 +83,23 @@ def _expect(batch, expectation) -> tuple[bool, int, str]:
     return bool(result.success), int(count), json.dumps(observed, sort_keys=True, default=str)
 
 
+def _gx_expectation(expectations: Any, name: str, **kwargs: Any) -> Any:
+    """Resolve GX expectations dynamically because the package omits exports from stubs."""
+    factory = getattr(expectations, name)
+    return factory(**kwargs)
+
+
 def _field_is_nullable(field: object) -> bool | None:
     if isinstance(field, dict):
-        mode = field.get("mode")
-        return mode == "NULLABLE" if mode else field.get("nullable")
+        typed_field = cast(Mapping[str, object], field)
+        mode = typed_field.get("mode")
+        if mode:
+            return bool(mode == "NULLABLE")
+        return cast(bool | None, typed_field.get("nullable"))
     mode = getattr(field, "mode", None)
     if mode:
-        return mode == "NULLABLE"
-    return getattr(field, "nullable", None)
+        return bool(mode == "NULLABLE")
+    return cast(bool | None, getattr(field, "nullable", None))
 
 
 def _result(
@@ -118,7 +128,7 @@ def _result(
 
 
 def run_landing_gate(
-    frame,
+    frame: Any,
     *,
     dataset: str,
     observation_date: date,
@@ -151,7 +161,9 @@ def run_landing_gate(
     if columns:
         ok, count, message = _expect(
             batch,
-            gxe.ExpectTableColumnsToMatchSet(
+            _gx_expectation(
+                gxe,
+                "ExpectTableColumnsToMatchSet",
                 column_set=list(expected_columns),
                 exact_match=False,
                 result_format={"result_format": "SUMMARY"},
@@ -177,13 +189,17 @@ def run_landing_gate(
             # its dedicated str dtype. Validate the logical value type across
             # both representations instead of pinning the check to one dtype.
             # Nulls remain governed by the contract's separate null checks.
-            expectation = gxe.ExpectColumnValuesToBeOfType(
+            expectation = _gx_expectation(
+                gxe,
+                "ExpectColumnValuesToBeOfType",
                 column=column,
                 type_="str",
                 result_format={"result_format": "SUMMARY"},
             )
         else:
-            expectation = gxe.ExpectColumnTypeToBe(
+            expectation = _gx_expectation(
+                gxe,
+                "ExpectColumnTypeToBe",
                 column=column,
                 type_=expected_type,
                 result_format={"result_format": "SUMMARY"},
@@ -199,7 +215,9 @@ def run_landing_gate(
             continue
         ok, count, _ = _expect(
             batch,
-            gxe.ExpectColumnValuesToNotBeNull(
+            _gx_expectation(
+                gxe,
+                "ExpectColumnValuesToNotBeNull",
                 column=column,
                 result_format={"result_format": "SUMMARY"},
             ),
@@ -253,7 +271,11 @@ def run_landing_gate(
         )
     )
 
-    def add_check(check_cfg, outcome: tuple[bool, int, str], threshold: object) -> None:
+    def add_check(
+        check_cfg: dict[str, Any],
+        outcome: tuple[bool, int, str],
+        threshold: object,
+    ) -> None:
         passed, count, observed = outcome
         results.append(
             _result(
@@ -274,7 +296,9 @@ def run_landing_gate(
             province_cfg,
             _expect(
                 batch,
-                gxe.ExpectColumnValuesToNotBeNull(
+                _gx_expectation(
+                    gxe,
+                    "ExpectColumnValuesToNotBeNull",
                     column=province_cfg["column"],
                     result_format={"result_format": "SUMMARY"},
                 ),
@@ -288,7 +312,9 @@ def run_landing_gate(
             grain_cfg,
             _expect(
                 batch,
-                gxe.ExpectCompoundColumnsToBeUnique(
+                _gx_expectation(
+                    gxe,
+                    "ExpectCompoundColumnsToBeUnique",
                     column_list=grain_cfg["columns"],
                     ignore_row_if="never",
                     result_format={"result_format": "SUMMARY"},
@@ -303,7 +329,9 @@ def run_landing_gate(
         range_results.append(
             _expect(
                 batch,
-                gxe.ExpectColumnValuesToBeBetween(
+                _gx_expectation(
+                    gxe,
+                    "ExpectColumnValuesToBeBetween",
                     column="precipitation_mm",
                     min_value=range_cfg["precipitation_mm"]["min"],
                     result_format={"result_format": "SUMMARY"},
@@ -314,7 +342,9 @@ def run_landing_gate(
         range_results.append(
             _expect(
                 batch,
-                gxe.ExpectColumnValuesToBeBetween(
+                _gx_expectation(
+                    gxe,
+                    "ExpectColumnValuesToBeBetween",
                     column="temp_max_c",
                     min_value=range_cfg["temp_max_c"]["min"],
                     max_value=range_cfg["temp_max_c"]["max"],
@@ -339,7 +369,9 @@ def run_landing_gate(
             domain_cfg,
             _expect(
                 batch,
-                gxe.ExpectColumnValuesToBeInSet(
+                _gx_expectation(
+                    gxe,
+                    "ExpectColumnValuesToBeInSet",
                     column=domain_cfg["column"],
                     value_set=domain_cfg["values"],
                     result_format={"result_format": "SUMMARY"},
@@ -362,7 +394,9 @@ def run_landing_gate(
             date_results.append(
                 _expect(
                     day_batch,
-                    gxe.ExpectTableRowCountToEqual(
+                    _gx_expectation(
+                        gxe,
+                        "ExpectTableRowCountToEqual",
                         value=dates_cfg["expected"],
                         result_format={"result_format": "SUMMARY"},
                     ),
@@ -405,7 +439,9 @@ def run_landing_gate(
             unit_cfg,
             _expect(
                 batch,
-                gxe.ExpectColumnValuesToBeBetween(
+                _gx_expectation(
+                    gxe,
+                    "ExpectColumnValuesToBeBetween",
                     column=unit_cfg["column"],
                     max_value=unit_cfg["maximum_celsius"],
                     result_format={"result_format": "SUMMARY"},
@@ -467,7 +503,9 @@ def _align_bigquery_dtypes(frame: Any, fields: dict[str, Any]) -> Any:
     return aligned
 
 
-def _read_bigquery_frame(project: str, dataset: str, observation_date: date):
+def _read_bigquery_frame(
+    project: str, dataset: str, observation_date: date
+) -> tuple[Any, dict[str, Any]]:
     from google.cloud import bigquery
 
     require_isolated_dataset(dataset)
