@@ -126,7 +126,7 @@ def operational_database_url() -> str:
     )
 
 
-def _psycopg():
+def _psycopg() -> Any:
     try:
         import psycopg
     except ImportError as exc:
@@ -370,24 +370,24 @@ def append_change(
 
             if operation == "I":
                 if source_table == "orders":
-                    values = (
+                    order_values = (
                         clean["order_id"], clean["customer_id"], clean["order_date"],
                         clean["province_id"], clean["status"], Decimal(clean["order_net_amount"]),
                     )
                     cur.execute(
                         f"INSERT INTO {state_table} "
                         "(order_id, customer_id, order_date, province_id, status, order_net_amount) "
-                        "VALUES (%s, %s, %s, %s, %s, %s)", values,
+                        "VALUES (%s, %s, %s, %s, %s, %s)", order_values,
                     )
                 else:
-                    values = (
+                    payment_values = (
                         clean["payment_id"], clean["order_id"], clean["payment_date"],
                         Decimal(clean["amount"]), clean["status"], clean["method"],
                     )
                     cur.execute(
                         f"INSERT INTO {state_table} "
                         "(payment_id, order_id, payment_date, amount, status, method) "
-                        "VALUES (%s, %s, %s, %s, %s, %s)", values,
+                        "VALUES (%s, %s, %s, %s, %s, %s)", payment_values,
                     )
             elif operation == "U":
                 if source_table == "orders":
@@ -440,7 +440,7 @@ _EVENT_SELECT = """
 """
 
 
-def _read_events(cur, query: str, params: tuple[Any, ...]) -> tuple[JournalEvent, ...]:
+def _read_events(cur: Any, query: str, params: tuple[Any, ...]) -> tuple[JournalEvent, ...]:
     cur.execute(query, params)
     return tuple(_row_to_event(row) for row in cur.fetchall())
 
@@ -557,7 +557,7 @@ def batch_identity(lower_seq: int, upper_seq: int, row_value_digest: str) -> str
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
-def _arrow_schema():
+def _arrow_schema() -> Any:
     from .bronze import EVENT_ARROW_SCHEMA
 
     return EVENT_ARROW_SCHEMA

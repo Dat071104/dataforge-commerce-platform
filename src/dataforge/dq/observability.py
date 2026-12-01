@@ -7,7 +7,7 @@ import sys
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from uuid import uuid4
 
 import requests
@@ -101,7 +101,7 @@ class JsonlEventSink:
 class CloudLoggingEventSink:
     """Write one structured event per finding without exposing credentials."""
 
-    def __init__(self, project: str = PROJECT_ID, http=None) -> None:
+    def __init__(self, project: str = PROJECT_ID, http: Any | None = None) -> None:
         if project != PROJECT_ID:
             raise ValueError("DQ event logs are restricted to the approved DataForge project")
         self.project = project
@@ -113,7 +113,7 @@ class CloudLoggingEventSink:
 
         try:
             credentials, _ = default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-            credentials.refresh(Request())
+            cast(Any, credentials).refresh(Request())
         except Exception:
             raise RuntimeError("Cloud Logging credentials could not be refreshed") from None
         payload = {
@@ -145,7 +145,7 @@ class CloudLoggingEventSink:
 class BigQueryMonitorSource:
     """Read monitor inputs only from the W9 DQ table and isolated weather datasets."""
 
-    def __init__(self, project: str = PROJECT_ID, client=None) -> None:
+    def __init__(self, project: str = PROJECT_ID, client: Any | None = None) -> None:
         if project != PROJECT_ID:
             raise ValueError("DQ monitors are restricted to the approved DataForge project")
         self.project = project
@@ -592,7 +592,12 @@ def run_monitors(
     expected = contract_columns or load_weather_contract()
     rows = source.read_dq_results(run_date)
     if since is not None:
-        rows = [row for row in rows if _row_ts(row) is None or _row_ts(row) >= since]
+        filtered_rows: list[dict[str, Any]] = []
+        for row in rows:
+            row_timestamp = _row_ts(row)
+            if row_timestamp is None or row_timestamp >= since:
+                filtered_rows.append(row)
+        rows = filtered_rows
     # Rows arrive ordered by ts. Keep only the newest result per (check_id, event date):
     # a FAIL that a later run already fixed must not be re-sent as a new alert after
     # the incident was resolved (R-16).
@@ -737,14 +742,15 @@ def main(argv: list[str] | None = None) -> int:
                 SlackWebhookNotifier,
             )
 
+            digest_sink = MemoryDigestSink()
             router = NotificationRouter(
                 state_store=BigQueryAlertStateStore(),
                 slack=SlackWebhookNotifier(SecretManagerWebhookProvider()),
-                digest=MemoryDigestSink(),
+                digest=digest_sink,
             )
             sink: EventSink = CloudLoggingEventSink()
             routes, delivery_failures = deliver_alerts(events, sink, router)
-            digest_events = router.digest.events
+            digest_events = digest_sink.events
         elif args.emit_logs:
             sink = CloudLoggingEventSink()
             for event in events:
