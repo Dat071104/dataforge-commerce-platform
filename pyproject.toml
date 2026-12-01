@@ -100,3 +100,6 @@ disable_error_code = ["import-untyped"]
 [tool.coverage.run]
 source = ["dataforge"]
 branch = true
+
+[tool.coverage.report]
+fail_under = 57
