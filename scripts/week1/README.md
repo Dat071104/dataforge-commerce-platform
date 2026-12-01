@@ -27,6 +27,7 @@ To use another public CSV or repeat a known observation date:
 bash scripts/week1_fetch_csv.sh \
   --url 'https://example.org/public/sample.csv' \
   --output-dir '.local/week1' \
+  --name sample-data \
   --date 2026-11-13
 ~~~
 
@@ -41,6 +42,8 @@ Names include a digest of the source URL and CSV bytes. Identical content from
 the same URL and date becomes a verified no-op; changed content receives a new
 immutable name. Temporary files are created beside the final artifacts and
 renamed atomically. The manifest is published last as the completion marker.
+The optional `--name` slug prefixes both artifacts; it defaults to `weather`
+for backward compatibility and accepts lowercase letters, digits, and hyphens.
 The default .local/ directory is git-ignored.
 
 ## Shell concepts

@@ -82,6 +82,7 @@ def _run(
     url: str,
     output_dir: Path,
     date: str | None = "2026-11-13",
+    name: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     arguments = [
@@ -94,6 +95,8 @@ def _run(
     ]
     if date is not None:
         arguments.extend(("--date", date))
+    if name is not None:
+        arguments.extend(("--name", name))
     return subprocess.run(
         arguments,
         cwd=REPO_ROOT,
@@ -133,6 +136,32 @@ def test_success_publishes_gzip_and_provenance_with_logical_row_count(tmp_path: 
     assert manifest["gzip_size_bytes"] == len(archive)
     assert manifest["recorded_at_utc"].endswith("Z")
     assert manifest["source_url"] == url
+
+
+def test_name_option_uses_valid_slug_for_artifacts(tmp_path: Path) -> None:
+    with _serve_csv(FIXTURE.read_bytes()) as (url, _):
+        result = _run(url=url, output_dir=tmp_path, name="taxi-zones")
+
+    assert result.returncode == 0, result.stderr
+    assert "PASS: 2 rows" in result.stdout
+    partition = tmp_path / "2026-11-13"
+    gzip_files = list(partition.glob("taxi-zones-*.csv.gz"))
+    manifests = list(partition.glob("taxi-zones-*.manifest.json"))
+    assert len(gzip_files) == len(manifests) == 1
+    manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+    assert manifest["gzip_file"] == gzip_files[0].name
+
+
+def test_rejects_invalid_name_before_creating_partition(tmp_path: Path) -> None:
+    result = _run(
+        url="http://127.0.0.1:1/unused.csv",
+        output_dir=tmp_path,
+        name="../taxi-zones",
+    )
+
+    assert result.returncode == 2
+    assert "--name must match" in result.stderr
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize(
