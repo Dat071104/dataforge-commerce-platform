@@ -1,0 +1,16 @@
+command: Git Bash bash scripts/doctor.sh
+recorded_at_ict: 2026-12-01 20:46:00 +07:00
+git_sha: 189d9e81ebe829659a81a407a69390aefaeb9d85
+exit_code: 1
+output:
+tool | required | found | version | status
+Python (.venv) | required | yes | 3.11.9 | PASS
+git | required | yes | git version 2.53.0.windows.2 | PASS
+Docker client + daemon | required | client only | daemon unavailable | FAIL
+uv | warn-only | yes | uv 0.11.20 (9252ba6b5 2026-06-10 x86_64-pc-windows-msvc) | PASS
+gh | warn-only | yes | gh version 2.104.0 (2026-11-12) | PASS
+gcloud | warn-only | yes | Google Cloud SDK 592.0.0 | PASS
+Terraform (_tools) | warn-only | yes | Terraform v1.17.1 | PASS
+dbt (_tools) | warn-only | yes | 1.11.17 | PASS
+Java (Spark runs in Docker) | warn-only | yes | java version "23" 2024-09-17 | PASS
+VS Code | warn-only | yes | 1.148.0 | PASS
