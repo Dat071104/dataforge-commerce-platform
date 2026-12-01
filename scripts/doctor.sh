@@ -2,6 +2,7 @@
 set +e
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+workspace_root="$(cd -- "$repo_root/.." && pwd -P)"
 required_failures=0
 
 printf '%s\n' 'tool | required | found | version | status'
@@ -72,7 +73,7 @@ add_optional_command() {
 add_optional_command uv uv --version
 add_optional_command gh gh --version
 add_optional_command gcloud gcloud --version
-terraform_exe='/d/DATA_ENGINEER/_tools/terraform-1.17.1/terraform.exe'
+terraform_exe="$workspace_root/_tools/terraform-1.17.1/terraform.exe"
 if [[ -x "$terraform_exe" ]]; then
   terraform_output="$("$terraform_exe" version 2>&1)"
   terraform_exit=$?
@@ -83,7 +84,7 @@ else
   add_row 'Terraform (_tools)' warn-only no 'not found' WARN
 fi
 
-dbt_exe='/d/DATA_ENGINEER/_tools/dbtenv/Scripts/dbt.exe'
+dbt_exe="$workspace_root/_tools/dbtenv/Scripts/dbt.exe"
 if [[ -x "$dbt_exe" ]]; then
   dbt_output="$("$dbt_exe" --version 2>&1)"
   dbt_exit=$?

@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'SilentlyContinue'
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$workspaceRoot = Split-Path -Parent $repoRoot
 $rows = [System.Collections.Generic.List[object]]::new()
 $requiredFailures = 0
 
@@ -77,7 +78,7 @@ Add-OptionalCommand 'uv' 'uv' @('--version')
 Add-OptionalCommand 'gh' 'gh' @('--version')
 Add-OptionalCommand 'gcloud' 'gcloud' @('--version')
 
-$terraformExe = 'D:\DATA_ENGINEER\_tools\terraform-1.17.1\terraform.exe'
+$terraformExe = Join-Path $workspaceRoot '_tools\terraform-1.17.1\terraform.exe'
 if (Test-Path -LiteralPath $terraformExe) {
     $terraformVersion = Get-FirstLine (& $terraformExe version 2>$null)
     Add-DoctorRow 'Terraform (_tools)' 'warn-only' 'yes' $terraformVersion $(if ($LASTEXITCODE -eq 0) { 'PASS' } else { 'WARN' })
@@ -85,7 +86,7 @@ if (Test-Path -LiteralPath $terraformExe) {
     Add-DoctorRow 'Terraform (_tools)' 'warn-only' 'no' 'not found' 'WARN'
 }
 
-$dbtExe = 'D:\DATA_ENGINEER\_tools\dbtenv\Scripts\dbt.exe'
+$dbtExe = Join-Path $workspaceRoot '_tools\dbtenv\Scripts\dbt.exe'
 if (Test-Path -LiteralPath $dbtExe) {
     $dbtOutput = & $dbtExe --version 2>$null
     $dbtVersion = ($dbtOutput | Where-Object { $_ -match 'installed:' } | Select-Object -First 1) -replace '.*installed:\s*', ''
