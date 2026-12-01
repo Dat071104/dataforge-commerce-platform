@@ -1,0 +1,32 @@
+{
+  "source_url": "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv",
+  "official_page": "https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page",
+  "official_page_links_file": "unverified",
+  "official_page_check": {
+    "http_status": 403,
+    "curl_exit_code": 0,
+    "grep_exit_code": 1
+  },
+  "http_status": 200,
+  "content_type": "text/csv",
+  "csv_bytes": 12331,
+  "csv_sha256": "1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed",
+  "rows_excluding_header": 265,
+  "gzip_relative_path": ".local/m1/week1/2026-12-01/taxi-zones-450d807c8db4f61b3ae0104702d902ee6a3d85cfaa185df05d34aaee96c621d9.csv.gz",
+  "gzip_bytes": 3101,
+  "gzip_sha256": "86bede4e8e46f1b89ccebba54ec397cbf170f224408434277cb76436c1e2b0f9",
+  "partition_date": "2026-12-01",
+  "recorded_at_ict": "2026-12-01 20:05:55 +07:00",
+  "run_1": {
+    "exit_code": 0,
+    "stdout": "PASS: 265 rows; CSV sha256 1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed; 12331 bytes; gzip 3101 bytes; .local/m1/week1/2026-12-01/taxi-zones-450d807c8db4f61b3ae0104702d902ee6a3d85cfaa185df05d34aaee96c621d9.csv.gz"
+  },
+  "run_2": {
+    "exit_code": 0,
+    "stdout": "NOOP: verified existing partition 2026-12-01 (265 rows, sha256 1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed)"
+  },
+  "git_sha": "15454c0698e4572613916b8ebbab53d31a6b9b02",
+  "command": "Git Bash with .venv/Scripts first: bash scripts/week1_fetch_csv.sh --url https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv --output-dir .local/m1/week1 --name taxi-zones (run twice)",
+  "http_status_command": "curl -sS --max-time 30 -o /dev/null -w '%{http_code} %{size_download} %{content_type}' https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv",
+  "official_page_check_command": "curl -sS -L https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page | grep -F https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
+}
