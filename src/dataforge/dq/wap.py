@@ -7,12 +7,14 @@ import json
 import os
 import re
 import sys
+from collections.abc import Mapping
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
-from .gate import run_landing_gate
-from .results import MemoryResultSink, make_result, require_isolated_dataset
+from .gate import GateReport, run_landing_gate
+from .results import MemoryResultSink, ResultSink, make_result, require_isolated_dataset
 
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -35,7 +37,7 @@ def _sha256_file(path: Path) -> str | None:
     return digest.hexdigest()
 
 
-def _write_json_atomic(path: Path, value: dict) -> None:
+def _write_json_atomic(path: Path, value: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_name(f".{path.name}.{uuid4().hex}.stage")
     try:
@@ -47,7 +49,7 @@ def _write_json_atomic(path: Path, value: dict) -> None:
         staged.unlink(missing_ok=True)
 
 
-def _frame_bytes(frame) -> bytes:
+def _frame_bytes(frame: Any) -> bytes:
     from io import BytesIO
 
     buffer = BytesIO()
@@ -55,7 +57,7 @@ def _frame_bytes(frame) -> bytes:
     return buffer.getvalue()
 
 
-def initialize_published(root: Path, clean_frame) -> str:
+def initialize_published(root: Path, clean_frame: Any) -> str:
     """Create the local last-good Gold snapshot once for a drill scenario."""
     require_isolated_dataset(root.name)
     target = root / "published" / "weather_landing.parquet"
@@ -70,11 +72,11 @@ def initialize_published(root: Path, clean_frame) -> str:
 def write_audit_publish(
     root: Path,
     run_id: str,
-    candidate_frame,
-    gate_report,
+    candidate_frame: Any,
+    gate_report: GateReport,
     *,
-    result_sink=None,
-) -> dict:
+    result_sink: ResultSink | None = None,
+) -> dict[str, object]:
     """Stage and audit a batch; quarantine blocking failures without changing Gold."""
     require_isolated_dataset(root.name)
     if not RUN_ID_PATTERN.fullmatch(run_id):
@@ -184,8 +186,8 @@ def release_quarantine(
     observation_date: date,
     *,
     release_reason: str,
-    result_sink=None,
-) -> dict:
+    result_sink: ResultSink | None = None,
+) -> dict[str, object]:
     """Deliberately re-audit and release a corrected local quarantined batch."""
     require_isolated_dataset(root.name)
     if not RUN_ID_PATTERN.fullmatch(run_id):
