@@ -10,6 +10,11 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 
 _SENSITIVE_KEY = re.compile(r"token|password|secret|authorization", re.IGNORECASE)
+_SENSITIVE_TEXT = re.compile(
+    r"(?i)(\b(?:token|password|secret|authorization)\b['\"]?\s*[:=]\s*)"
+    r"['\"]?(?:(?:bearer|basic)\s+)?([^\s,;\"']+)"
+)
+_BEARER_TEXT = re.compile(r"(?i)\b(bearer|basic)\s+([A-Za-z0-9._~+/=-]{8,})")
 _STANDARD_RECORD_FIELDS = frozenset(logging.makeLogRecord({}).__dict__) | {
     "asctime",
     "message",
@@ -26,6 +31,11 @@ def _redact_value(key: str, value: object) -> object:
     if isinstance(value, (list, tuple)):
         return [_redact_value("", child_value) for child_value in value]
     return value
+
+
+def _redact_exception_text(value: str) -> str:
+    redacted = _SENSITIVE_TEXT.sub(r"\1[REDACTED]", value)
+    return _BEARER_TEXT.sub(r"\1 [REDACTED]", redacted)
 
 
 class JsonFormatter(logging.Formatter):
@@ -48,6 +58,14 @@ class JsonFormatter(logging.Formatter):
             "phase": getattr(record, "phase", self.phase),
             "dataset": getattr(record, "dataset", self.dataset),
         }
+        if record.exc_info:
+            exception_type, exception_value, _ = record.exc_info
+            payload["exc_type"] = (
+                exception_type.__name__
+                if exception_type is not None
+                else type(exception_value).__name__
+            )
+            payload["exc"] = _redact_exception_text(self.formatException(record.exc_info))
         for key, value in record.__dict__.items():
             if key in _STANDARD_RECORD_FIELDS or key in _CONTEXT_FIELDS:
                 continue

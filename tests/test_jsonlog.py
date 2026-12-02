@@ -42,6 +42,32 @@ def test_json_formatter_includes_context_and_redacts_sensitive_extra_keys() -> N
     assert datetime.fromisoformat(event["ts"].replace("Z", "+00:00")).utcoffset().total_seconds() == 0
 
 
+def test_json_formatter_includes_redacted_exception_details() -> None:
+    try:
+        raise ValueError("token=exception-private-marker")
+    except ValueError as error:
+        exc_info = (type(error), error, error.__traceback__)
+
+    record = logging.LogRecord(
+        name="dataforge.http_source",
+        level=logging.ERROR,
+        pathname=__file__,
+        lineno=50,
+        msg="request failed",
+        args=(),
+        exc_info=exc_info,
+    )
+    record.authorization = "Bearer extra-private-marker"
+
+    event = json.loads(JsonFormatter("run-123", "extract", "orders").format(record))
+
+    assert event["exc_type"] == "ValueError"
+    assert "token=[REDACTED]" in event["exc"]
+    assert "exception-private-marker" not in event["exc"]
+    assert event["authorization"] == "[REDACTED]"
+    assert "extra-private-marker" not in json.dumps(event)
+
+
 def test_cli_json_logs_go_to_stderr_and_text_default_is_unchanged(tmp_path: Path) -> None:
     source_dir = tmp_path / "sources"
     source_dir.mkdir()
