@@ -77,3 +77,7 @@ Named profiles default to `.local/m2/data/<profile>-seed<seed>/`; daily includes
 ## HR extension interface
 
 `--domain hr` is a documented interface stub and raises `NotImplementedError` before creating output. The future domain uses `departments`, `positions`, `employees`, `employee_changes` with effective dates, and `compensation`. It shares the commerce seed and manifest format. Salary and national ID are predeclared as PII fields. The stub is in `contracts/hr/README.md`.
+
+## Measured profile runs
+
+The [profile run receipts](evidence/m2/generator_runs.json) record medium, daily, and two large runs. Both large runs produced 64,489,240 logical rows with the same manifest SHA-256. The retained dataset contains 365 data files (3,113,303,710 bytes); every file was verified after transfer. Linux and Windows medium manifests also match. Large peak resident memory was 2,333,835,264 bytes on the first run and 2,304,294,912 bytes on the second. These are synthetic data measurements.
