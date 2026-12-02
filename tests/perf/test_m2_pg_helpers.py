@@ -79,7 +79,8 @@ def test_explain_json_parser_extracts_timing_buffers_and_partitions() -> None:
         "top_plan_node_types": ["Append", "Seq Scan", "Index Scan"],
         "shared_hit_blocks": 40,
         "shared_read_blocks": 3,
-        "partitions_scanned": ["fct_order_item_2024_01", "fct_order_item_2024_02"],
+        "partitions_planned": ["fct_order_item_2024_01", "fct_order_item_2024_02"],
+        "partitions_executed": [],
         "subplans_removed": 20,
     }
     with pytest.raises(ValueError, match="missing its Plan"):
@@ -175,3 +176,14 @@ def test_q10b_uses_v2_window_without_modifying_legacy_sql() -> None:
     assert "20220101 AND 20220131" in legacy
     assert "20241101 AND 20241130" in supplement
     assert supplement[supplement.index("SELECT "):].replace("20241101 AND 20241130", "20220101 AND 20220131") == legacy[legacy.index("SELECT "): ]
+
+
+def test_runtime_pruning_excludes_never_executed_and_sums_nested_append() -> None:
+    parsed = parse_explain_json({"Execution Time": 1, "Planning Time": 0.1, "Plan": {
+        "Node Type": "Gather", "Plans": [{"Node Type": "Append", "Subplans Removed": 23,
+        "Plans": [{"Node Type": "Seq Scan", "Relation Name": "fct_order_item_2024_11", "Actual Loops": 3},
+                  {"Node Type": "Seq Scan", "Relation Name": "fct_order_item_2024_12", "Actual Loops": 0},
+                  {"Node Type": "Append", "Subplans Removed": 2}]}]}})
+    assert parsed["partitions_planned"] == ["fct_order_item_2024_11", "fct_order_item_2024_12"]
+    assert parsed["partitions_executed"] == ["fct_order_item_2024_11"]
+    assert parsed["subplans_removed"] == 25
