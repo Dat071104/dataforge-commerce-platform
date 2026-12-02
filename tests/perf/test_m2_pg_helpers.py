@@ -103,3 +103,24 @@ def test_timeout_is_recorded_above_nine_hundred_seconds() -> None:
     }
     with pytest.raises(ValueError, match="positive"):
         timeout_record("q01", "V0", timeout_seconds=0)
+
+
+def test_interruption_preserves_only_completed_query_checkpoint(tmp_path: Path) -> None:
+    import json
+
+    record = {
+        "timed_out": False, "execution_time_ms": 10.0, "planning_time_ms": 1.0,
+        "shared_hit_blocks": 2, "shared_read_blocks": 0,
+        "top_plan_node_types": ["Result"], "partitions_scanned": [],
+    }
+    with patch("scripts.m2_pg_scale._query_result_hash", side_effect=[("abc", 1, False), KeyboardInterrupt]), patch(
+        "scripts.m2_pg_scale._explain_once", return_value=record
+    ):
+        with pytest.raises(KeyboardInterrupt):
+            _measure_state(Mock(), "V0", {"q01": "SELECT 1", "q02": "SELECT 2"}, 2, 5, tmp_path, None)
+    saved = json.loads((tmp_path / "V0/state_checkpoint.json").read_text())
+    assert saved["status"] == "INCOMPLETE"
+    assert set(saved["queries"]) == {"q01"}
+    assert saved["queries"]["q01"]["result_sha256"] == "abc"
+    assert len(saved["queries"]["q01"]["runs"]) == 5
+    assert not (tmp_path / "V0/state_final.json").exists()
