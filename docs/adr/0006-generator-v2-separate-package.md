@@ -29,3 +29,5 @@ The default CLI remains backward compatible, and `small` can be used without loa
 - [Frozen small-profile fixture](../../tests/fixtures/generator_small_golden.json)
 - [Small-profile golden test](../../tests/generator_v2/test_small_golden.py)
 - [Generator v2 package](../../src/dataforge/generator_v2/)
+
+The frozen legacy marker uses native text newlines: CRLF on Windows and LF on POSIX. Its golden fixture records an exact byte hash for each OS; the eleven CSV byte hashes are shared. Both marker hashes are derived from the same frozen baseline content, and no fields are omitted from verification.
