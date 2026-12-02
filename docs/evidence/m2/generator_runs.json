@@ -193,7 +193,7 @@
         "same_timestamp_orders": 20083,
         "soft_deletes": 12040
       },
-      "command": ".venv/Scripts/python.exe scripts/m2_generate_profile.py --profile large --seed 42",
+      "command": ".venv/bin/python scripts/m2_generate_profile.py --profile large --out .local/m2/data/large-seed42",
       "data_file_bytes": 3113303710,
       "date": null,
       "exit_code": 0,
@@ -304,7 +304,8 @@
       },
       "total_bytes": 3113375900,
       "total_lines": 64489240,
-      "wall_seconds": 2393.071
+      "wall_seconds": 2393.071,
+      "command_note": "Actual VM invocation; the original helper emitted a fixed Windows reproduce command. Default seed is 42."
     },
     {
       "anomaly_counts": {
@@ -330,7 +331,7 @@
         "same_timestamp_orders": 20083,
         "soft_deletes": 12040
       },
-      "command": ".venv/Scripts/python.exe scripts/m2_generate_profile.py --profile large --seed 42",
+      "command": ".venv/bin/python scripts/m2_generate_profile.py --profile large --out .local/m2/data/large-seed42-run2",
       "data_file_bytes": 3113303710,
       "date": null,
       "exit_code": 0,
@@ -441,7 +442,8 @@
       },
       "total_bytes": 3113375900,
       "total_lines": 64489240,
-      "wall_seconds": 2366.954
+      "wall_seconds": 2366.954,
+      "command_note": "Actual VM invocation; the original helper emitted a fixed Windows reproduce command. Default seed is 42."
     }
   ],
   "cross_platform_medium_sha_equal": true,
