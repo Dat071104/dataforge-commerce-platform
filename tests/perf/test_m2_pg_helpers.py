@@ -124,3 +124,36 @@ def test_interruption_preserves_only_completed_query_checkpoint(tmp_path: Path) 
     assert saved["queries"]["q01"]["result_sha256"] == "abc"
     assert len(saved["queries"]["q01"]["runs"]) == 5
     assert not (tmp_path / "V0/state_final.json").exists()
+
+
+def test_subset_matrix_requires_baseline_and_skips_unrequested_variants(tmp_path: Path) -> None:
+    import json
+
+    from scripts.m2_pg_scale import ANALYSIS_DIR, run_matrix, validate_states
+
+    for invalid in [("V4",), ("V0", "V0"), ("V0", "V5"), ()]:
+        with pytest.raises(ValueError, match="include V0"):
+            validate_states(invalid)
+    manifest = tmp_path / "source"
+    manifest.mkdir()
+    (manifest / "_MANIFEST.json").write_text(json.dumps({"manifest_sha256": "fixed", "total_lines": 20_000_000}))
+    names = [p.stem for p in sorted(ANALYSIS_DIR.glob("q*.sql"))]
+    state_result = {"queries": {q: {"execution_time_ms": {"median": 1.0}} for q in names},
+                    "result_hashes": {q: "same" for q in names}}
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    connection.cursor.return_value.__enter__ = Mock(return_value=Mock())
+    connection.cursor.return_value.__exit__ = Mock(return_value=False)
+    with patch("psycopg.connect", return_value=connection), patch(
+        "scripts.m2_pg_scale._explain_once", return_value={"execution_time_ms": 1.0}
+    ), patch("scripts.m2_pg_scale._measure_state", return_value=state_result), patch(
+        "scripts.m2_pg_scale._relation_sizes", return_value={}
+    ), patch("scripts.m2_pg_scale._run_variant_index", return_value=state_result) as variant, patch(
+        "scripts.m2_pg_scale._setup_partitioned_copy", side_effect=AssertionError("V4 must not execute")
+    ), patch("scripts.m2_pg_scale.inspect_server", return_value={}):
+        result = run_matrix("m2_scale", manifest, tmp_path / "plans", ("V2", "V0"))
+    assert result["selected_states"] == ["V0", "V2"]
+    assert set(result["states"]) == {"V0", "V2"}
+    assert variant.call_count == 1
+    assert variant.call_args.args[1] == "V2"
