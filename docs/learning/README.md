@@ -13,8 +13,8 @@ Each note connects a syllabus resource to repository code and runnable local exe
 - [W8-05 — Kafka, Schema Registry, and Flink](w8-05-confluent-kafka-schema-registry-flink.md)
 
 ## M1.1 learning files
-- [DE roles and modern data stack](de_roles_modern_stack.md) — pending merge in PR #62.
-- [Git conflict exercise](conflict_exercise.md) — pending merge in PR #62.
+- [DE roles and modern data stack](de_roles_modern_stack.md) — merged in [PR #62](https://github.com/Dat071104/dataforge-commerce-platform/pull/62).
+- [Git conflict exercise](conflict_exercise.md) — merged in [PR #62](https://github.com/Dat071104/dataforge-commerce-platform/pull/62).
 
 ## M2 exercises
 
