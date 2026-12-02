@@ -36,7 +36,7 @@ Money: net ordered value includes all statuses; successful collections include o
 
 16. **hard, 4 min:** Find islands of consecutive active order dates.
 
-17. **hard, 4 min:** Compute monthly cohort retention by first purchase month.
+17. **hard, 4 min:** Compute monthly order-activity cohort retention by first order month (all order statuses, including cancelled and processing).
 
 18. **hard, 4 min:** Return median and 95th percentile order line counts.
 

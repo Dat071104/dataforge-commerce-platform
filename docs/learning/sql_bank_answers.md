@@ -68,7 +68,7 @@ Run against a disposable database loaded with v2 commerce data. Each linked file
 
 ## Q17
 
-[SQL](../../sql/learning/sql_bank/q17.sql) — Distinct monthly activity prevents multiple orders from inflating retention.
+[SQL](../../sql/learning/sql_bank/q17.sql) — This is an order-activity cohort: first order month and monthly activity include all order statuses, including cancelled and processing. Distinct monthly activity prevents multiple orders from inflating retention.
 
 ## Q18
 
