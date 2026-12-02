@@ -147,5 +147,6 @@
     "ram_gib": 32,
     "disk": "200 GiB pd-ssd",
     "os": "Debian 12"
-  }
+  },
+  "command_role": "Reproduction command; output destination normalized for the public receipt. The measurement used the same source and runs with a private output destination."
 }
