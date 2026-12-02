@@ -79,7 +79,8 @@ def test_explain_json_parser_extracts_timing_buffers_and_partitions() -> None:
         "top_plan_node_types": ["Append", "Seq Scan", "Index Scan"],
         "shared_hit_blocks": 40,
         "shared_read_blocks": 3,
-        "partitions_scanned": ["fct_order_item_2024_01", "fct_order_item_2024_02"],
+        "partitions_planned": ["fct_order_item_2024_01", "fct_order_item_2024_02"],
+        "partitions_executed": [],
         "subplans_removed": 20,
     }
     with pytest.raises(ValueError, match="missing its Plan"):
@@ -124,3 +125,65 @@ def test_interruption_preserves_only_completed_query_checkpoint(tmp_path: Path) 
     assert saved["queries"]["q01"]["result_sha256"] == "abc"
     assert len(saved["queries"]["q01"]["runs"]) == 5
     assert not (tmp_path / "V0/state_final.json").exists()
+
+
+def test_subset_matrix_requires_baseline_and_skips_unrequested_variants(tmp_path: Path) -> None:
+    import json
+
+    from scripts.m2_pg_scale import ANALYSIS_DIR, run_matrix, validate_states
+
+    for invalid in [("V4",), ("V0", "V0"), ("V0", "V5"), ()]:
+        with pytest.raises(ValueError, match="include V0"):
+            validate_states(invalid)
+    manifest = tmp_path / "source"
+    manifest.mkdir()
+    (manifest / "_MANIFEST.json").write_text(json.dumps({"manifest_sha256": "fixed", "total_lines": 20_000_000}))
+    names = [p.stem for p in sorted(ANALYSIS_DIR.glob("q*.sql"))]
+    state_result = {"queries": {q: {"execution_time_ms": {"median": 1.0}} for q in names},
+                    "result_hashes": {q: "same" for q in names}}
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    connection.cursor.return_value.__enter__ = Mock(return_value=Mock())
+    connection.cursor.return_value.__exit__ = Mock(return_value=False)
+    with patch("psycopg.connect", return_value=connection), patch(
+        "scripts.m2_pg_scale._explain_once", return_value={"execution_time_ms": 1.0}
+    ), patch("scripts.m2_pg_scale._measure_state", return_value=state_result), patch(
+        "scripts.m2_pg_scale._relation_sizes", return_value={}
+    ), patch("scripts.m2_pg_scale._run_variant_index", return_value=state_result) as variant, patch(
+        "scripts.m2_pg_scale._setup_partitioned_copy", side_effect=AssertionError("V4 must not execute")
+    ), patch("scripts.m2_pg_scale.inspect_server", return_value={}):
+        result = run_matrix("m2_scale", manifest, tmp_path / "plans", ("V2", "V0"))
+    assert result["method"]["projected_matrix_seconds"] == 0.1
+    assert result["selected_states"] == ["V0", "V2"]
+    assert set(result["states"]) == {"V0", "V2"}
+    assert variant.call_count == 1
+    assert variant.call_args.args[1] == "V2"
+
+
+def test_q10b_empty_result_fails_closed(tmp_path: Path) -> None:
+    with patch("scripts.m2_pg_scale._query_result_hash", return_value=("empty", 0, False)):
+        with pytest.raises(ValueError, match="q10b must return nonempty"):
+            _measure_state(Mock(), "V0", {"q10b_v2_window": "SELECT 1 WHERE false"}, 2, 5, tmp_path, None)
+    assert not (tmp_path / "V0/state_checkpoint.json").exists()
+
+
+def test_q10b_uses_v2_window_without_modifying_legacy_sql() -> None:
+    from scripts.m2_pg_scale import ANALYSIS_DIR, PERFORMANCE_DIR, _query_sql
+
+    legacy = _query_sql(ANALYSIS_DIR / "q10_explain_performance.sql")
+    supplement = _query_sql(PERFORMANCE_DIR / "q10b_v2_window.sql")
+    assert "20220101 AND 20220131" in legacy
+    assert "20241101 AND 20241130" in supplement
+    assert supplement[supplement.index("SELECT "):].replace("20241101 AND 20241130", "20220101 AND 20220131") == legacy[legacy.index("SELECT "): ]
+
+
+def test_runtime_pruning_excludes_never_executed_and_sums_nested_append() -> None:
+    parsed = parse_explain_json({"Execution Time": 1, "Planning Time": 0.1, "Plan": {
+        "Node Type": "Gather", "Plans": [{"Node Type": "Append", "Subplans Removed": 23,
+        "Plans": [{"Node Type": "Seq Scan", "Relation Name": "fct_order_item_2024_11", "Actual Loops": 3},
+                  {"Node Type": "Seq Scan", "Relation Name": "fct_order_item_2024_12", "Actual Loops": 0},
+                  {"Node Type": "Append", "Subplans Removed": 2}]}]}})
+    assert parsed["partitions_planned"] == ["fct_order_item_2024_11", "fct_order_item_2024_12"]
+    assert parsed["partitions_executed"] == ["fct_order_item_2024_11"]
+    assert parsed["subplans_removed"] == 25
