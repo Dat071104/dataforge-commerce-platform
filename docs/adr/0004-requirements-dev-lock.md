@@ -25,4 +25,4 @@ The file remains optional and is not used by CI, while its contents can be synce
 
 - `requirements-dev.lock`
 - `requirements-py311.lock`
-- `codex/runs/M1.3/lock-diff.txt`
+- Regeneration changed 0 existing pins in `requirements-py311.lock` and added 10 packages (mypy, pytest-cov, hypothesis and their dependencies).
