@@ -153,6 +153,7 @@ def test_subset_matrix_requires_baseline_and_skips_unrequested_variants(tmp_path
         "scripts.m2_pg_scale._setup_partitioned_copy", side_effect=AssertionError("V4 must not execute")
     ), patch("scripts.m2_pg_scale.inspect_server", return_value={}):
         result = run_matrix("m2_scale", manifest, tmp_path / "plans", ("V2", "V0"))
+    assert result["method"]["projected_matrix_seconds"] == 0.1
     assert result["selected_states"] == ["V0", "V2"]
     assert set(result["states"]) == {"V0", "V2"}
     assert variant.call_count == 1

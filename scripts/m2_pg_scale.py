@@ -561,7 +561,7 @@ def run_matrix(
         projected_seconds = sum(
             float(record.get("execution_time_ms") or 900_000)
             for record in probe_plans.values()
-        ) / 1000.0 * 5 * (5 + 2)
+        ) / 1000.0 * len(selected_states) * (5 + 2)
         warmups = 1 if projected_seconds > 6 * 60 * 60 else 2
 
         v0 = _measure_state(
