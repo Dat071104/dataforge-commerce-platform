@@ -275,6 +275,8 @@ def _measure_state(
             raise ValueError(f"{state}/{query_name}: result hash timeout; correctness UNVERIFIED")
         if expected_hashes is not None and (expected_hashes[query_name] is None or result_hash != expected_hashes[query_name]):
             raise ValueError(f"{state}/{query_name}: result hash differs from V0")
+        if query_name == "q10b_v2_window" and result_rows == 0:
+            raise ValueError("q10b must return nonempty results on the v2 window")
         result_hashes[query_name] = result_hash
         _save_checkpoint(checkpoint_dir / f"{query_name}_correctness.json", {
             "state": state, "query": query_name, "result_sha256": result_hash,
@@ -530,6 +532,7 @@ def validate_states(states: tuple[str, ...]) -> tuple[str, ...]:
 def run_matrix(
     database: str, source: Path, plan_root: Path,
     selected_states: tuple[str, ...] = ("V0", "V1", "V2", "V3", "V4"),
+    supplementary_only: bool = False,
 ) -> dict[str, Any]:
     """Run V0-V4 on one dedicated database, restoring baseline objects per state."""
     import psycopg
@@ -543,6 +546,11 @@ def run_matrix(
     }
     if len(statements) != 10:
         raise ValueError(f"expected 10 analytics queries, found {len(statements)}")
+    if supplementary_only:
+        if selected_states != ("V0", "V1", "V2", "V3", "V4"):
+            raise ValueError("supplementary q10b requires all five states")
+        path = PERFORMANCE_DIR / "q10b_v2_window.sql"
+        statements = {path.stem: _query_sql(path)}
     with psycopg.connect(dsn, autocommit=True) as connection:
         with connection.cursor() as cursor:
             cursor.execute("SET statement_timeout = '15min'")
@@ -634,6 +642,7 @@ def run_matrix(
                 else "two warm-ups; projected matrix is within six hours"
             ),
         },
+        "supplementary_only": supplementary_only,
         "selected_states": list(selected_states),
         "states": matrix,
         "best_by_query": best_by_query,
@@ -648,6 +657,7 @@ def main() -> int:
     parser.add_argument("--database", default="m2_scale")
     parser.add_argument("--source", type=Path, default=Path(".local/m2/data/large-seed42"))
     parser.add_argument("--output", type=Path, default=Path("codex/runs/M2.2/matrix_results.json"))
+    parser.add_argument("--supplementary-only", action="store_true", help="Measure nonempty q10b in all states")
     parser.add_argument("--states", default="V0,V1,V2,V3,V4", help="Comma-separated states; V0 is always required")
     args = parser.parse_args()
     if args.action == "preflight":
@@ -655,7 +665,7 @@ def main() -> int:
     elif args.action == "build-marts":
         result = build_marts(args.database)
     else:
-        result = run_matrix(args.database, args.source, args.output.parent / "plans", tuple(args.states.split(",")))
+        result = run_matrix(args.database, args.source, args.output.parent / "plans", tuple(args.states.split(",")), args.supplementary_only)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
     print(json.dumps(result, sort_keys=True, default=str))

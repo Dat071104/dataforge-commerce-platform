@@ -1,5 +1,5 @@
--- Target queries: q01_monthly_growth.sql and q10_explain_performance.sql.
--- Predicate: q10 filters order_date_key; q01 reads the date range through marts.
+-- Target queries: q01_monthly_growth.sql, q10_explain_performance.sql, q10b_v2_window.sql.
+-- Predicate: q10b filters November 2024 (11/11); legacy q10 filters empty 2022.
 -- Expected plan change: monthly range partitions allow pruning for constrained
 -- date queries. Keep the baseline B-tree access paths on the partitioned copy.
 CREATE TABLE dw.fct_order_item_m2_v4
