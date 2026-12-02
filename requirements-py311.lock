@@ -232,6 +232,7 @@ narwhals==2.29.0
 numpy==2.4.6
     # via
     #   -c requirements-py311.lock
+    #   dataforge-vn-commerce (pyproject.toml)
     #   great-expectations
     #   pandas
     #   scipy
@@ -454,7 +455,9 @@ types-pyyaml==6.0.12.20261122
     #   -c requirements-py311.lock
     #   dataforge-vn-commerce (pyproject.toml)
 types-requests==2.33.0.20261030
-    # via dataforge-vn-commerce (pyproject.toml)
+    # via
+    #   -c requirements-py311.lock
+    #   dataforge-vn-commerce (pyproject.toml)
 typing-extensions==4.16.0
     # via
     #   -c requirements-py311.lock

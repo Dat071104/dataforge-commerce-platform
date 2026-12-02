@@ -1,0 +1,31 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:sellers:v1
+name: sellers
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce sellers records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: sellers
+  physicalType: table
+  description: Commerce generator v2 table sellers.
+  dataGranularityDescription: One row per seller_id.
+  properties:
+  - name: seller_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce sellers.seller_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: seller_name
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce sellers.seller_name field.

@@ -1,0 +1,84 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:payments:v1
+name: payments
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce payments records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: payments
+  physicalType: table
+  description: Commerce generator v2 table payments.
+  dataGranularityDescription: One row per payment_id.
+  properties:
+  - name: payment_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce payments.payment_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: order_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce payments.order_id field.
+  - name: payment_date
+    logicalType: date
+    physicalType: DATE
+    required: true
+    description: Synthetic commerce payments.payment_date field.
+  - name: amount
+    logicalType: number
+    physicalType: DECIMAL
+    required: true
+    description: Synthetic commerce payments.amount field.
+  - name: status
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce payments.status field.
+    quality:
+    - id: commerce_payments_status_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - failed
+        - success
+      mustBe: 0
+      severity: error
+      description: status must use one of the declared payments values.
+  - name: method
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce payments.method field.
+    quality:
+    - id: commerce_payments_method_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - card
+        - COD
+        - wallet
+        - bank_transfer
+      mustBe: 0
+      severity: error
+      description: method must use one of the declared payments values.
+customProperties:
+- property: foreignKeys
+  value:
+  - columns:
+    - order_id
+    references:
+      table: orders
+      columns:
+      - order_id

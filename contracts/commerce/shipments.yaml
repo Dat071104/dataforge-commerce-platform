@@ -1,0 +1,83 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:shipments:v1
+name: shipments
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce shipments records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: shipments
+  physicalType: table
+  description: Commerce generator v2 table shipments.
+  dataGranularityDescription: One row per shipment_id.
+  properties:
+  - name: shipment_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce shipments.shipment_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: order_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce shipments.order_id field.
+  - name: ship_date
+    logicalType: date
+    physicalType: DATE
+    required: true
+    description: Synthetic commerce shipments.ship_date field.
+  - name: delivery_date
+    logicalType: date
+    physicalType: DATE
+    required: false
+    description: Synthetic commerce shipments.delivery_date field.
+  - name: status
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce shipments.status field.
+    quality:
+    - id: commerce_shipments_status_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - delivered
+      mustBe: 0
+      severity: error
+      description: status must use one of the declared shipments values.
+  - name: carrier
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce shipments.carrier field.
+    quality:
+    - id: commerce_shipments_carrier_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - GHN
+        - GHTK
+        - Viettel Post
+        - J&T Express
+      mustBe: 0
+      severity: error
+      description: carrier must use one of the declared shipments values.
+customProperties:
+- property: foreignKeys
+  value:
+  - columns:
+    - order_id
+    references:
+      table: orders
+      columns:
+      - order_id

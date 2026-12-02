@@ -1,0 +1,65 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:returns:v1
+name: returns
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce returns records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: returns
+  physicalType: table
+  description: Commerce generator v2 table returns.
+  dataGranularityDescription: One row per return_id.
+  properties:
+  - name: return_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce returns.return_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: order_item_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce returns.order_item_id field.
+  - name: return_date
+    logicalType: date
+    physicalType: DATE
+    required: true
+    description: Synthetic commerce returns.return_date field.
+  - name: refund_amount
+    logicalType: number
+    physicalType: DECIMAL
+    required: true
+    description: Synthetic commerce returns.refund_amount field.
+  - name: status
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce returns.status field.
+    quality:
+    - id: commerce_returns_status_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - completed
+      mustBe: 0
+      severity: error
+      description: status must use one of the declared returns values.
+customProperties:
+- property: foreignKeys
+  value:
+  - columns:
+    - order_item_id
+    references:
+      table: order_items
+      columns:
+      - order_item_id

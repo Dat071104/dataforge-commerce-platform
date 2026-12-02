@@ -1,0 +1,48 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:shipment_items:v1
+name: shipment_items
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce shipment_items records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: shipment_items
+  physicalType: table
+  description: Commerce generator v2 table shipment_items.
+  dataGranularityDescription: One row per shipment_id, order_item_id.
+  properties:
+  - name: shipment_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce shipment_items.shipment_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: order_item_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce shipment_items.order_item_id field.
+    primaryKey: true
+    primaryKeyPosition: 2
+customProperties:
+- property: foreignKeys
+  value:
+  - columns:
+    - shipment_id
+    references:
+      table: shipments
+      columns:
+      - shipment_id
+  - columns:
+    - order_item_id
+    references:
+      table: order_items
+      columns:
+      - order_item_id

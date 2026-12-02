@@ -1,0 +1,62 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:customers:v1
+name: customers
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce customers records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: customers
+  physicalType: table
+  description: Commerce generator v2 table customers.
+  dataGranularityDescription: One row per customer_id.
+  properties:
+  - name: customer_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce customers.customer_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: signup_date
+    logicalType: date
+    physicalType: DATE
+    required: true
+    description: Synthetic commerce customers.signup_date field.
+  - name: province_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce customers.province_id field.
+  - name: segment
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce customers.segment field.
+    quality:
+    - id: commerce_customers_segment_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - Regular
+        - VIP
+        - Premium
+      mustBe: 0
+      severity: error
+      description: segment must use one of the declared customers values.
+customProperties:
+- property: foreignKeys
+  value:
+  - columns:
+    - province_id
+    references:
+      table: geography
+      columns:
+      - province_id
