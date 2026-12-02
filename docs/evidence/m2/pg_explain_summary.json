@@ -1,0 +1,3314 @@
+{
+  "recorded_at_ict": "2026-12-03T05:51:12.269291+07:00",
+  "dataset_manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+  "total_lines": 64489240,
+  "method": {
+    "warmups": 2,
+    "n": 5,
+    "statement_timeout_seconds": 900,
+    "warm_cache": true,
+    "cache_flush": false,
+    "comparison_rule": "Each state median is from one VM. Speedup uses V0 from the same VM; samples are never pooled."
+  },
+  "supplementary_states": {
+    "V0": {
+      "machine": "VM2",
+      "status": "COMPLETE",
+      "query": {
+        "execution_time_display": null,
+        "execution_time_ms": {
+          "max": 152.767,
+          "median": 150.542,
+          "min": 149.45
+        },
+        "partitions_executed": [],
+        "partitions_planned": [],
+        "planning_time_ms": {
+          "max": 0.109,
+          "median": 0.1,
+          "min": 0.098
+        },
+        "result_rows": 10,
+        "result_sha256": "bc0e3dec432a9941337315f53ed4a196859e3ff06ce04551814a2529ded31b5d",
+        "result_timeout": false,
+        "shared_hit_blocks": {
+          "max": 13978.0,
+          "median": 13978.0,
+          "min": 13978.0
+        },
+        "shared_read_blocks": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "subplans_removed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "timeout_count": 0,
+        "top_plan_node_types": [
+          "Limit",
+          "Sort"
+        ],
+        "speedup_vs_same_vm_v0": 1.0
+      },
+      "inventory": {
+        "constraints": [
+          {
+            "definition": "PRIMARY KEY (order_item_id)",
+            "name": "fct_order_item_pkey",
+            "type": "p"
+          }
+        ],
+        "indexes": [
+          {
+            "definition": "CREATE INDEX fct_item_order_date_idx ON dw.fct_order_item USING btree (order_date_key)",
+            "name": "fct_item_order_date_idx"
+          },
+          {
+            "definition": "CREATE INDEX fct_item_order_idx ON dw.fct_order_item USING btree (order_id)",
+            "name": "fct_item_order_idx"
+          },
+          {
+            "definition": "CREATE INDEX fct_item_product_idx ON dw.fct_order_item USING btree (product_key)",
+            "name": "fct_item_product_idx"
+          },
+          {
+            "definition": "CREATE UNIQUE INDEX fct_order_item_pkey ON dw.fct_order_item USING btree (order_item_id)",
+            "name": "fct_order_item_pkey"
+          }
+        ]
+      },
+      "storage": {
+        "indexes_bytes": 1384759296,
+        "relation_bytes": 2634350592,
+        "total_bytes": 4019871744
+      }
+    },
+    "V1": {
+      "machine": "VM2",
+      "status": "COMPLETE",
+      "query": {
+        "execution_time_display": null,
+        "execution_time_ms": {
+          "max": 151.009,
+          "median": 150.259,
+          "min": 149.564
+        },
+        "partitions_executed": [],
+        "partitions_planned": [],
+        "planning_time_ms": {
+          "max": 0.115,
+          "median": 0.107,
+          "min": 0.104
+        },
+        "result_rows": 10,
+        "result_sha256": "bc0e3dec432a9941337315f53ed4a196859e3ff06ce04551814a2529ded31b5d",
+        "result_timeout": false,
+        "shared_hit_blocks": {
+          "max": 13978.0,
+          "median": 13978.0,
+          "min": 13978.0
+        },
+        "shared_read_blocks": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "subplans_removed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "timeout_count": 0,
+        "top_plan_node_types": [
+          "Limit",
+          "Sort"
+        ],
+        "speedup_vs_same_vm_v0": 1.001883414637393
+      },
+      "index_build_seconds": 7.358,
+      "index_size_bytes": 142499840,
+      "storage": {
+        "indexes_bytes": 1384759296,
+        "relation_bytes": 2634350592,
+        "total_bytes": 4019871744
+      }
+    },
+    "V2": {
+      "machine": "VM2",
+      "status": "COMPLETE",
+      "query": {
+        "execution_time_display": null,
+        "execution_time_ms": {
+          "max": 150.891,
+          "median": 150.411,
+          "min": 147.791
+        },
+        "partitions_executed": [],
+        "partitions_planned": [],
+        "planning_time_ms": {
+          "max": 0.122,
+          "median": 0.109,
+          "min": 0.104
+        },
+        "result_rows": 10,
+        "result_sha256": "bc0e3dec432a9941337315f53ed4a196859e3ff06ce04551814a2529ded31b5d",
+        "result_timeout": false,
+        "shared_hit_blocks": {
+          "max": 13978.0,
+          "median": 13978.0,
+          "min": 13978.0
+        },
+        "shared_read_blocks": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "subplans_removed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "timeout_count": 0,
+        "top_plan_node_types": [
+          "Limit",
+          "Sort"
+        ],
+        "speedup_vs_same_vm_v0": 1.0008709469387211
+      },
+      "index_build_seconds": 7.862,
+      "index_size_bytes": 203866112,
+      "storage": {
+        "indexes_bytes": 1384759296,
+        "relation_bytes": 2634350592,
+        "total_bytes": 4019871744
+      }
+    },
+    "V3": {
+      "machine": "VM2",
+      "status": "COMPLETE",
+      "query": {
+        "execution_time_display": null,
+        "execution_time_ms": {
+          "max": 109.763,
+          "median": 109.611,
+          "min": 108.865
+        },
+        "partitions_executed": [],
+        "partitions_planned": [],
+        "planning_time_ms": {
+          "max": 0.119,
+          "median": 0.103,
+          "min": 0.101
+        },
+        "result_rows": 10,
+        "result_sha256": "bc0e3dec432a9941337315f53ed4a196859e3ff06ce04551814a2529ded31b5d",
+        "result_timeout": false,
+        "shared_hit_blocks": {
+          "max": 230015.0,
+          "median": 230000.0,
+          "min": 229996.0
+        },
+        "shared_read_blocks": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "subplans_removed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "timeout_count": 0,
+        "top_plan_node_types": [
+          "Limit",
+          "Sort"
+        ],
+        "speedup_vs_same_vm_v0": 1.373420550857122
+      },
+      "index_build_seconds": 11.536,
+      "index_size_bytes": 637157376,
+      "storage": {
+        "indexes_bytes": 1384759296,
+        "relation_bytes": 2634350592,
+        "total_bytes": 4019871744
+      }
+    },
+    "V4": {
+      "machine": "VM2",
+      "status": "COMPLETE",
+      "query": {
+        "execution_time_display": null,
+        "execution_time_ms": {
+          "max": 118.229,
+          "median": 117.705,
+          "min": 117.458
+        },
+        "partitions_executed": [
+          "fct_order_item_m2_v4_2024_11"
+        ],
+        "partitions_planned": [
+          "fct_order_item_m2_v4_2024_11"
+        ],
+        "planning_time_ms": {
+          "max": 0.135,
+          "median": 0.133,
+          "min": 0.127
+        },
+        "result_rows": 10,
+        "result_sha256": "bc0e3dec432a9941337315f53ed4a196859e3ff06ce04551814a2529ded31b5d",
+        "result_timeout": false,
+        "shared_hit_blocks": {
+          "max": 736.0,
+          "median": 544.0,
+          "min": 352.0
+        },
+        "shared_read_blocks": {
+          "max": 12845.0,
+          "median": 12653.0,
+          "min": 12461.0
+        },
+        "subplans_removed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "timeout_count": 0,
+        "top_plan_node_types": [
+          "Limit",
+          "Sort"
+        ],
+        "speedup_vs_same_vm_v0": 1.2789771037763902
+      },
+      "after": [
+        20202632,
+        "15895059786500.00"
+      ],
+      "baseline_inventory": {
+        "constraints": [
+          {
+            "definition": "PRIMARY KEY (order_item_id)",
+            "name": "fct_order_item_pkey",
+            "type": "p"
+          }
+        ],
+        "indexes": [
+          {
+            "definition": "CREATE INDEX fct_item_order_date_idx ON dw.fct_order_item USING btree (order_date_key)",
+            "name": "fct_item_order_date_idx"
+          },
+          {
+            "definition": "CREATE INDEX fct_item_order_idx ON dw.fct_order_item USING btree (order_id)",
+            "name": "fct_item_order_idx"
+          },
+          {
+            "definition": "CREATE INDEX fct_item_product_idx ON dw.fct_order_item USING btree (product_key)",
+            "name": "fct_item_product_idx"
+          },
+          {
+            "definition": "CREATE UNIQUE INDEX fct_order_item_pkey ON dw.fct_order_item USING btree (order_item_id)",
+            "name": "fct_order_item_pkey"
+          }
+        ]
+      },
+      "before": [
+        20202632,
+        "15895059786500.00"
+      ],
+      "build_seconds": 193.03355490800004,
+      "distinct_order_item_ids": 20202632,
+      "index_build_seconds": 33.52260542500062,
+      "partitioned_inventory": {
+        "constraints": [
+          {
+            "definition": "PRIMARY KEY (order_item_id, order_date_key)",
+            "name": "fct_order_item_m2_v4_pkey",
+            "type": "p"
+          }
+        ],
+        "indexes": [
+          {
+            "definition": "CREATE UNIQUE INDEX fct_order_item_m2_v4_pkey ON ONLY dw.fct_order_item USING btree (order_item_id, order_date_key)",
+            "name": "fct_order_item_m2_v4_pkey"
+          },
+          {
+            "definition": "CREATE INDEX m2_v4_fct_item_order_date_idx ON ONLY dw.fct_order_item USING btree (order_date_key)",
+            "name": "m2_v4_fct_item_order_date_idx"
+          },
+          {
+            "definition": "CREATE INDEX m2_v4_fct_item_order_idx ON ONLY dw.fct_order_item USING btree (order_id)",
+            "name": "m2_v4_fct_item_order_idx"
+          },
+          {
+            "definition": "CREATE INDEX m2_v4_fct_item_product_idx ON ONLY dw.fct_order_item USING btree (product_key)",
+            "name": "m2_v4_fct_item_product_idx"
+          }
+        ]
+      },
+      "storage": {
+        "indexes_bytes": 1628561408,
+        "relation_bytes": 2634448896,
+        "total_bytes": 4264394752
+      },
+      "views_recreated": [
+        "vw_daily_sales",
+        "vw_order_reconciliation"
+      ]
+    }
+  },
+  "vm1_incomplete": {
+    "V3": [
+      "q01_monthly_growth",
+      "q02_category_top_products"
+    ],
+    "V4": []
+  },
+  "vm2_incomplete": {
+    "V1": [],
+    "V2": []
+  },
+  "supplementary_incomplete": {},
+  "status": "COMPLETE",
+  "legacy_runs": {
+    "VM1": {
+      "code_sha": "86a8361",
+      "states": {
+        "V0": {
+          "storage": {
+            "indexes_bytes": 1384759296,
+            "relation_bytes": 2634350592,
+            "total_bytes": 4019871744
+          },
+          "status": "COMPLETE",
+          "queries": {
+            "q01_monthly_growth": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3349.118,
+                "median": 3333.002,
+                "min": 3322.395
+              },
+              "planning_time_ms": {
+                "max": 0.417,
+                "median": 0.376,
+                "min": 0.373
+              },
+              "result_rows": 24,
+              "result_sha256": "99aa92c097c9a8c26cbe0770e13e7beba0c3fb7bc105e8fdeee96c7a8a99a0b9",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 13382.0,
+                "median": 13190.0,
+                "min": 12998.0
+              },
+              "shared_read_blocks": {
+                "max": 308631.0,
+                "median": 308439.0,
+                "min": 308247.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "WindowAgg",
+                "Subquery Scan"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q02_category_top_products": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 4906.358,
+                "median": 4878.315,
+                "min": 4856.31
+              },
+              "planning_time_ms": {
+                "max": 0.451,
+                "median": 0.416,
+                "min": 0.408
+              },
+              "result_rows": 20,
+              "result_sha256": "c8677ebba98f38338e284bea59e6c81d655781bb8ff72eb8dad832bb2656d460",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14195.0,
+                "median": 14003.0,
+                "min": 13811.0
+              },
+              "shared_read_blocks": {
+                "max": 307959.0,
+                "median": 307767.0,
+                "min": 307575.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Incremental Sort",
+                "WindowAgg"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q03_new_vs_returning": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 41591.058,
+                "median": 41053.045,
+                "min": 40148.307
+              },
+              "planning_time_ms": {
+                "max": 1.117,
+                "median": 0.974,
+                "min": 0.934
+              },
+              "result_rows": 43,
+              "result_sha256": "8e33c11801d24a067a6da4daf3cd1b4cad2436230ac37d0d630123e0b8347cde",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 2607132.0,
+                "median": 2508919.0,
+                "min": 2453290.0
+              },
+              "shared_read_blocks": {
+                "max": 1253818.0,
+                "median": 1198189.0,
+                "min": 1099976.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Gather Merge"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q04_return_rates": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 7563.649,
+                "median": 7329.197,
+                "min": 7221.898
+              },
+              "planning_time_ms": {
+                "max": 0.635,
+                "median": 0.446,
+                "min": 0.413
+              },
+              "result_rows": 4,
+              "result_sha256": "5863f57c5c69efddd6e327785e0b370eac60e6935036195e606ae9d9fcff6b75",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 19420.0,
+                "median": 18828.0,
+                "min": 18255.0
+              },
+              "shared_read_blocks": {
+                "max": 329372.0,
+                "median": 328799.0,
+                "min": 328207.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q05_delivery_p90": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3660.778,
+                "median": 3577.337,
+                "min": 3515.319
+              },
+              "planning_time_ms": {
+                "max": 0.147,
+                "median": 0.121,
+                "min": 0.101
+              },
+              "result_rows": 4,
+              "result_sha256": "c2eaafcc7592c0bd169b2051fd6c67e336716064ec67f150c4d4f4cf701f4a4f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 192.0,
+                "median": 128.0,
+                "min": 64.0
+              },
+              "shared_read_blocks": {
+                "max": 43860.0,
+                "median": 43796.0,
+                "min": 43732.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q06_customer_lifetime": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 28866.252,
+                "median": 27853.807,
+                "min": 27665.357
+              },
+              "planning_time_ms": {
+                "max": 0.354,
+                "median": 0.323,
+                "min": 0.311
+              },
+              "result_rows": 30,
+              "result_sha256": "11d06ebf4804fbecade87561dc976c53e7286ad6fa01129d91c796d908534faa",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14561.0,
+                "median": 14305.0,
+                "min": 14048.0
+              },
+              "shared_read_blocks": {
+                "max": 312651.0,
+                "median": 312394.0,
+                "min": 312138.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q07_cohort_retention": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 37164.819,
+                "median": 35343.894,
+                "min": 35275.859
+              },
+              "planning_time_ms": {
+                "max": 0.598,
+                "median": 0.532,
+                "min": 0.518
+              },
+              "result_rows": 280,
+              "result_sha256": "2fe3b5b9468fd9fff2348c677646e5b14484cef7d36312ba2fcd0a6dd7f78884",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14716.0,
+                "median": 14652.0,
+                "min": 14588.0
+              },
+              "shared_read_blocks": {
+                "max": 311940.0,
+                "median": 311876.0,
+                "min": 311812.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q08_order_payment_reconciliation": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 36795.725,
+                "median": 34986.766,
+                "min": 34720.643
+              },
+              "planning_time_ms": {
+                "max": 0.667,
+                "median": 0.624,
+                "min": 0.6
+              },
+              "result_rows": 100,
+              "result_sha256": "f3773b62e61637d1c9c9bc727e8f3505e1b0065c661e61e77e480999d9a1eb6f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 78963547.0,
+                "median": 78911372.0,
+                "min": 78854374.0
+              },
+              "shared_read_blocks": {
+                "max": 778844.0,
+                "median": 721846.0,
+                "min": 669670.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Gather Merge"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q09_inventory_stock_risk": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 2082.791,
+                "median": 2067.717,
+                "min": 2052.821
+              },
+              "planning_time_ms": {
+                "max": 0.552,
+                "median": 0.529,
+                "min": 0.5
+              },
+              "result_rows": 50,
+              "result_sha256": "00500ef199c261a9c6f36dc7d5e4c390c60e8699429a7acd9a1390875a720892",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 18329.0,
+                "median": 18137.0,
+                "min": 17945.0
+              },
+              "shared_read_blocks": {
+                "max": 308705.0,
+                "median": 308513.0,
+                "min": 308321.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q10_explain_performance": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 0.069,
+                "median": 0.046,
+                "min": 0.042
+              },
+              "planning_time_ms": {
+                "max": 0.14,
+                "median": 0.137,
+                "min": 0.131
+              },
+              "result_rows": 0,
+              "result_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 3.0,
+                "median": 3.0,
+                "min": 3.0
+              },
+              "shared_read_blocks": {
+                "max": 0.0,
+                "median": 0.0,
+                "min": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": null,
+              "interpretation": "0 rows on v2 range; no speed-up claim"
+            }
+          }
+        },
+        "V1": {
+          "index_build_seconds": 9.491,
+          "index_size_bytes": 142499840,
+          "storage": {
+            "indexes_bytes": 1384759296,
+            "relation_bytes": 2634350592,
+            "total_bytes": 4019871744
+          },
+          "status": "COMPLETE",
+          "queries": {
+            "q01_monthly_growth": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3361.341,
+                "median": 3350.842,
+                "min": 3340.039
+              },
+              "planning_time_ms": {
+                "max": 0.453,
+                "median": 0.388,
+                "min": 0.373
+              },
+              "result_rows": 24,
+              "result_sha256": "99aa92c097c9a8c26cbe0770e13e7beba0c3fb7bc105e8fdeee96c7a8a99a0b9",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14172.0,
+                "median": 13980.0,
+                "min": 13788.0
+              },
+              "shared_read_blocks": {
+                "max": 307841.0,
+                "median": 307649.0,
+                "min": 307457.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "WindowAgg",
+                "Subquery Scan"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.9946759650261039
+            },
+            "q02_category_top_products": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 4969.884,
+                "median": 4904.702,
+                "min": 4897.861
+              },
+              "planning_time_ms": {
+                "max": 0.466,
+                "median": 0.457,
+                "min": 0.419
+              },
+              "result_rows": 20,
+              "result_sha256": "c8677ebba98f38338e284bea59e6c81d655781bb8ff72eb8dad832bb2656d460",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 15007.0,
+                "median": 14815.0,
+                "min": 14623.0
+              },
+              "shared_read_blocks": {
+                "max": 307147.0,
+                "median": 306955.0,
+                "min": 306763.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Incremental Sort",
+                "WindowAgg"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.9946200605052049
+            },
+            "q03_new_vs_returning": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 133830.148,
+                "median": 128712.019,
+                "min": 128556.939
+              },
+              "planning_time_ms": {
+                "max": 1.456,
+                "median": 1.398,
+                "min": 1.262
+              },
+              "result_rows": 43,
+              "result_sha256": "8e33c11801d24a067a6da4daf3cd1b4cad2436230ac37d0d630123e0b8347cde",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 1907908.0,
+                "median": 1907896.0,
+                "min": 1907845.0
+              },
+              "shared_read_blocks": {
+                "max": 19553141.0,
+                "median": 19553090.0,
+                "min": 19553078.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.3189526923666701
+            },
+            "q04_return_rates": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 7205.061,
+                "median": 7066.199,
+                "min": 6982.093
+              },
+              "planning_time_ms": {
+                "max": 0.466,
+                "median": 0.446,
+                "min": 0.429
+              },
+              "result_rows": 4,
+              "result_sha256": "5863f57c5c69efddd6e327785e0b370eac60e6935036195e606ae9d9fcff6b75",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 27038.0,
+                "median": 25499.0,
+                "min": 25399.0
+              },
+              "shared_read_blocks": {
+                "max": 322228.0,
+                "median": 322128.0,
+                "min": 320589.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0372191612492092
+            },
+            "q05_delivery_p90": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3458.982,
+                "median": 3440.479,
+                "min": 3412.298
+              },
+              "planning_time_ms": {
+                "max": 0.129,
+                "median": 0.111,
+                "min": 0.106
+              },
+              "result_rows": 4,
+              "result_sha256": "c2eaafcc7592c0bd169b2051fd6c67e336716064ec67f150c4d4f4cf701f4a4f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 224.0,
+                "median": 160.0,
+                "min": 96.0
+              },
+              "shared_read_blocks": {
+                "max": 43828.0,
+                "median": 43764.0,
+                "min": 43700.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.039778763364055
+            },
+            "q06_customer_lifetime": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 101709.311,
+                "median": 100349.603,
+                "min": 97170.151
+              },
+              "planning_time_ms": {
+                "max": 0.593,
+                "median": 0.499,
+                "min": 0.435
+              },
+              "result_rows": 30,
+              "result_sha256": "11d06ebf4804fbecade87561dc976c53e7286ad6fa01129d91c796d908534faa",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 2403885.0,
+                "median": 2403882.0,
+                "min": 2403879.0
+              },
+              "shared_read_blocks": {
+                "max": 18653784.0,
+                "median": 18653781.0,
+                "min": 18653778.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.27756768504604845
+            },
+            "q07_cohort_retention": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 39297.545,
+                "median": 38835.131,
+                "min": 37350.709
+              },
+              "planning_time_ms": {
+                "max": 0.745,
+                "median": 0.667,
+                "min": 0.636
+              },
+              "result_rows": 280,
+              "result_sha256": "2fe3b5b9468fd9fff2348c677646e5b14484cef7d36312ba2fcd0a6dd7f78884",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 16161.0,
+                "median": 16155.0,
+                "min": 16140.0
+              },
+              "shared_read_blocks": {
+                "max": 310388.0,
+                "median": 310373.0,
+                "min": 310367.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.910101062875261
+            },
+            "q08_order_payment_reconciliation": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 36477.441,
+                "median": 35859.469,
+                "min": 35305.964
+              },
+              "planning_time_ms": {
+                "max": 0.74,
+                "median": 0.636,
+                "min": 0.579
+              },
+              "result_rows": 100,
+              "result_sha256": "f3773b62e61637d1c9c9bc727e8f3505e1b0065c661e61e77e480999d9a1eb6f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 79034579.0,
+                "median": 79002562.0,
+                "min": 78844308.0
+              },
+              "shared_read_blocks": {
+                "max": 788910.0,
+                "median": 630655.0,
+                "min": 598638.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Gather Merge"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.9756632481088888
+            },
+            "q09_inventory_stock_risk": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 2108.868,
+                "median": 2101.299,
+                "min": 2073.961
+              },
+              "planning_time_ms": {
+                "max": 0.559,
+                "median": 0.531,
+                "min": 0.515
+              },
+              "result_rows": 50,
+              "result_sha256": "00500ef199c261a9c6f36dc7d5e4c390c60e8699429a7acd9a1390875a720892",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 18422.0,
+                "median": 18230.0,
+                "min": 18038.0
+              },
+              "shared_read_blocks": {
+                "max": 308612.0,
+                "median": 308420.0,
+                "min": 308228.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.9840184571543603
+            },
+            "q10_explain_performance": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 0.049,
+                "median": 0.046,
+                "min": 0.044
+              },
+              "planning_time_ms": {
+                "max": 0.194,
+                "median": 0.164,
+                "min": 0.141
+              },
+              "result_rows": 0,
+              "result_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 3.0,
+                "median": 3.0,
+                "min": 3.0
+              },
+              "shared_read_blocks": {
+                "max": 0.0,
+                "median": 0.0,
+                "min": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": null,
+              "interpretation": "0 rows on v2 range; no speed-up claim"
+            }
+          }
+        },
+        "V2": {
+          "index_build_seconds": 10.267,
+          "index_size_bytes": 203866112,
+          "storage": {
+            "indexes_bytes": 1384759296,
+            "relation_bytes": 2634350592,
+            "total_bytes": 4019871744
+          },
+          "status": "COMPLETE",
+          "queries": {
+            "q01_monthly_growth": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3389.435,
+                "median": 3381.125,
+                "min": 3352.567
+              },
+              "planning_time_ms": {
+                "max": 0.44,
+                "median": 0.401,
+                "min": 0.382
+              },
+              "result_rows": 24,
+              "result_sha256": "99aa92c097c9a8c26cbe0770e13e7beba0c3fb7bc105e8fdeee96c7a8a99a0b9",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14297.0,
+                "median": 14105.0,
+                "min": 13913.0
+              },
+              "shared_read_blocks": {
+                "max": 307716.0,
+                "median": 307524.0,
+                "min": 307332.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "WindowAgg",
+                "Subquery Scan"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.9857671632962401
+            },
+            "q02_category_top_products": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 5219.645,
+                "median": 4952.035,
+                "min": 4915.915
+              },
+              "planning_time_ms": {
+                "max": 0.475,
+                "median": 0.451,
+                "min": 0.44
+              },
+              "result_rows": 20,
+              "result_sha256": "c8677ebba98f38338e284bea59e6c81d655781bb8ff72eb8dad832bb2656d460",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 15184.0,
+                "median": 14992.0,
+                "min": 14800.0
+              },
+              "shared_read_blocks": {
+                "max": 306970.0,
+                "median": 306778.0,
+                "min": 306586.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Incremental Sort",
+                "WindowAgg"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.9851131908397255
+            },
+            "q03_new_vs_returning": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 120498.641,
+                "median": 119780.101,
+                "min": 117944.913
+              },
+              "planning_time_ms": {
+                "max": 1.439,
+                "median": 1.232,
+                "min": 1.198
+              },
+              "result_rows": 43,
+              "result_sha256": "8e33c11801d24a067a6da4daf3cd1b4cad2436230ac37d0d630123e0b8347cde",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 1775085.0,
+                "median": 1775075.0,
+                "min": 1775072.0
+              },
+              "shared_read_blocks": {
+                "max": 16967497.0,
+                "median": 16967494.0,
+                "min": 16967484.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.34273677060933516
+            },
+            "q04_return_rates": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 7195.274,
+                "median": 7138.107,
+                "min": 7012.271
+              },
+              "planning_time_ms": {
+                "max": 0.479,
+                "median": 0.444,
+                "min": 0.43
+              },
+              "result_rows": 4,
+              "result_sha256": "5863f57c5c69efddd6e327785e0b370eac60e6935036195e606ae9d9fcff6b75",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 25339.0,
+                "median": 25172.0,
+                "min": 25106.0
+              },
+              "shared_read_blocks": {
+                "max": 322521.0,
+                "median": 322455.0,
+                "min": 322288.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0267704028533056
+            },
+            "q05_delivery_p90": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3434.028,
+                "median": 3423.546,
+                "min": 3413.034
+              },
+              "planning_time_ms": {
+                "max": 0.133,
+                "median": 0.105,
+                "min": 0.102
+              },
+              "result_rows": 4,
+              "result_sha256": "c2eaafcc7592c0bd169b2051fd6c67e336716064ec67f150c4d4f4cf701f4a4f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 224.0,
+                "median": 160.0,
+                "min": 96.0
+              },
+              "shared_read_blocks": {
+                "max": 43828.0,
+                "median": 43764.0,
+                "min": 43700.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0449215520983215
+            },
+            "q06_customer_lifetime": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 28808.073,
+                "median": 28019.829,
+                "min": 27470.293
+              },
+              "planning_time_ms": {
+                "max": 0.446,
+                "median": 0.353,
+                "min": 0.316
+              },
+              "result_rows": 30,
+              "result_sha256": "11d06ebf4804fbecade87561dc976c53e7286ad6fa01129d91c796d908534faa",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 16239.0,
+                "median": 16041.0,
+                "min": 15867.0
+              },
+              "shared_read_blocks": {
+                "max": 310832.0,
+                "median": 310658.0,
+                "min": 310460.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 0.9940748389292454
+            },
+            "q07_cohort_retention": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 32113.029,
+                "median": 31480.471,
+                "min": 31392.264
+              },
+              "planning_time_ms": {
+                "max": 0.687,
+                "median": 0.642,
+                "min": 0.62
+              },
+              "result_rows": 280,
+              "result_sha256": "2fe3b5b9468fd9fff2348c677646e5b14484cef7d36312ba2fcd0a6dd7f78884",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 3104347.0,
+                "median": 3104347.0,
+                "min": 3104347.0
+              },
+              "shared_read_blocks": {
+                "max": 29750.0,
+                "median": 29750.0,
+                "min": 29750.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.1227244344597005
+            },
+            "q08_order_payment_reconciliation": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 35217.04,
+                "median": 34917.54,
+                "min": 33992.51
+              },
+              "planning_time_ms": {
+                "max": 0.717,
+                "median": 0.604,
+                "min": 0.576
+              },
+              "result_rows": 100,
+              "result_sha256": "f3773b62e61637d1c9c9bc727e8f3505e1b0065c661e61e77e480999d9a1eb6f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 78931739.0,
+                "median": 78901916.0,
+                "min": 78889718.0
+              },
+              "shared_read_blocks": {
+                "max": 743500.0,
+                "median": 731302.0,
+                "min": 701479.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Gather Merge"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.001982556617677
+            },
+            "q09_inventory_stock_risk": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 2082.385,
+                "median": 2063.918,
+                "min": 2046.186
+              },
+              "planning_time_ms": {
+                "max": 0.554,
+                "median": 0.534,
+                "min": 0.518
+              },
+              "result_rows": 50,
+              "result_sha256": "00500ef199c261a9c6f36dc7d5e4c390c60e8699429a7acd9a1390875a720892",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 18451.0,
+                "median": 18259.0,
+                "min": 18067.0
+              },
+              "shared_read_blocks": {
+                "max": 308583.0,
+                "median": 308391.0,
+                "min": 308199.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": 1.0018406739027423
+            },
+            "q10_explain_performance": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 0.046,
+                "median": 0.041,
+                "min": 0.039
+              },
+              "planning_time_ms": {
+                "max": 0.156,
+                "median": 0.139,
+                "min": 0.128
+              },
+              "result_rows": 0,
+              "result_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 3.0,
+                "median": 3.0,
+                "min": 3.0
+              },
+              "shared_read_blocks": {
+                "max": 0.0,
+                "median": 0.0,
+                "min": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "partitions_planned": [],
+              "partitions_executed": [],
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "speedup_vs_same_vm_v0": null,
+              "interpretation": "0 rows on v2 range; no speed-up claim"
+            }
+          }
+        }
+      }
+    },
+    "VM2": {
+      "code_sha": "ecb363f",
+      "states": {
+        "V0": {
+          "inventory": {
+            "constraints": [
+              {
+                "definition": "PRIMARY KEY (order_item_id)",
+                "name": "fct_order_item_pkey",
+                "type": "p"
+              }
+            ],
+            "indexes": [
+              {
+                "definition": "CREATE INDEX fct_item_order_date_idx ON dw.fct_order_item USING btree (order_date_key)",
+                "name": "fct_item_order_date_idx"
+              },
+              {
+                "definition": "CREATE INDEX fct_item_order_idx ON dw.fct_order_item USING btree (order_id)",
+                "name": "fct_item_order_idx"
+              },
+              {
+                "definition": "CREATE INDEX fct_item_product_idx ON dw.fct_order_item USING btree (product_key)",
+                "name": "fct_item_product_idx"
+              },
+              {
+                "definition": "CREATE UNIQUE INDEX fct_order_item_pkey ON dw.fct_order_item USING btree (order_item_id)",
+                "name": "fct_order_item_pkey"
+              }
+            ]
+          },
+          "storage": {
+            "indexes_bytes": 1384759296,
+            "relation_bytes": 2634350592,
+            "total_bytes": 4019871744
+          },
+          "status": "COMPLETE",
+          "queries": {
+            "q01_monthly_growth": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3163.414,
+                "median": 3134.308,
+                "min": 3120.829
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.313,
+                "median": 0.307,
+                "min": 0.295
+              },
+              "result_rows": 24,
+              "result_sha256": "99aa92c097c9a8c26cbe0770e13e7beba0c3fb7bc105e8fdeee96c7a8a99a0b9",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 13382.0,
+                "median": 13190.0,
+                "min": 12998.0
+              },
+              "shared_read_blocks": {
+                "max": 308631.0,
+                "median": 308439.0,
+                "min": 308247.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "WindowAgg",
+                "Subquery Scan"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q02_category_top_products": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 4025.334,
+                "median": 4004.377,
+                "min": 3997.861
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.353,
+                "median": 0.326,
+                "min": 0.325
+              },
+              "result_rows": 20,
+              "result_sha256": "c8677ebba98f38338e284bea59e6c81d655781bb8ff72eb8dad832bb2656d460",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14195.0,
+                "median": 14003.0,
+                "min": 13811.0
+              },
+              "shared_read_blocks": {
+                "max": 307959.0,
+                "median": 307767.0,
+                "min": 307575.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Incremental Sort",
+                "WindowAgg"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q03_new_vs_returning": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 32967.167,
+                "median": 32354.101,
+                "min": 32026.073
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.784,
+                "median": 0.76,
+                "min": 0.735
+              },
+              "result_rows": 43,
+              "result_sha256": "8e33c11801d24a067a6da4daf3cd1b4cad2436230ac37d0d630123e0b8347cde",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 2764759.0,
+                "median": 2761601.0,
+                "min": 2753526.0
+              },
+              "shared_read_blocks": {
+                "max": 953582.0,
+                "median": 945507.0,
+                "min": 942349.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Gather Merge"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q04_return_rates": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 5657.66,
+                "median": 5619.741,
+                "min": 5607.441
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.347,
+                "median": 0.343,
+                "min": 0.339
+              },
+              "result_rows": 4,
+              "result_sha256": "5863f57c5c69efddd6e327785e0b370eac60e6935036195e606ae9d9fcff6b75",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 20825.0,
+                "median": 20116.0,
+                "min": 18443.0
+              },
+              "shared_read_blocks": {
+                "max": 329184.0,
+                "median": 327511.0,
+                "min": 326802.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q05_delivery_p90": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 2768.122,
+                "median": 2753.894,
+                "min": 2742.636
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.093,
+                "median": 0.088,
+                "min": 0.086
+              },
+              "result_rows": 4,
+              "result_sha256": "c2eaafcc7592c0bd169b2051fd6c67e336716064ec67f150c4d4f4cf701f4a4f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 192.0,
+                "median": 128.0,
+                "min": 64.0
+              },
+              "shared_read_blocks": {
+                "max": 43860.0,
+                "median": 43796.0,
+                "min": 43732.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q06_customer_lifetime": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 23564.941,
+                "median": 23494.792,
+                "min": 23456.927
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.25,
+                "median": 0.245,
+                "min": 0.236
+              },
+              "result_rows": 30,
+              "result_sha256": "11d06ebf4804fbecade87561dc976c53e7286ad6fa01129d91c796d908534faa",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14534.0,
+                "median": 14278.0,
+                "min": 14022.0
+              },
+              "shared_read_blocks": {
+                "max": 312677.0,
+                "median": 312421.0,
+                "min": 312165.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q07_cohort_retention": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 29390.769,
+                "median": 28670.638,
+                "min": 28303.644
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.528,
+                "median": 0.421,
+                "min": 0.4
+              },
+              "result_rows": 280,
+              "result_sha256": "2fe3b5b9468fd9fff2348c677646e5b14484cef7d36312ba2fcd0a6dd7f78884",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14681.0,
+                "median": 14617.0,
+                "min": 14553.0
+              },
+              "shared_read_blocks": {
+                "max": 311975.0,
+                "median": 311911.0,
+                "min": 311847.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q08_order_payment_reconciliation": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 26077.721,
+                "median": 25385.907,
+                "min": 25218.804
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.514,
+                "median": 0.487,
+                "min": 0.463
+              },
+              "result_rows": 100,
+              "result_sha256": "f3773b62e61637d1c9c9bc727e8f3505e1b0065c661e61e77e480999d9a1eb6f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 79108372.0,
+                "median": 79105683.0,
+                "min": 79089112.0
+              },
+              "shared_read_blocks": {
+                "max": 544106.0,
+                "median": 527535.0,
+                "min": 524846.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Gather Merge"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q09_inventory_stock_risk": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 1661.817,
+                "median": 1657.751,
+                "min": 1655.006
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.442,
+                "median": 0.427,
+                "min": 0.421
+              },
+              "result_rows": 50,
+              "result_sha256": "00500ef199c261a9c6f36dc7d5e4c390c60e8699429a7acd9a1390875a720892",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 18353.0,
+                "median": 18161.0,
+                "min": 17969.0
+              },
+              "shared_read_blocks": {
+                "max": 308681.0,
+                "median": 308489.0,
+                "min": 308297.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 1.0
+            },
+            "q10_explain_performance": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 0.036,
+                "median": 0.035,
+                "min": 0.031
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.122,
+                "median": 0.108,
+                "min": 0.104
+              },
+              "result_rows": 0,
+              "result_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 3.0,
+                "median": 3.0,
+                "min": 3.0
+              },
+              "shared_read_blocks": {
+                "max": 0.0,
+                "median": 0.0,
+                "min": 0.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": null,
+              "interpretation": "0 rows on v2 range; no speed-up claim"
+            }
+          }
+        },
+        "V3": {
+          "index_build_seconds": 11.032,
+          "index_size_bytes": 637157376,
+          "storage": {
+            "indexes_bytes": 1384759296,
+            "relation_bytes": 2634350592,
+            "total_bytes": 4019871744
+          },
+          "status": "COMPLETE",
+          "queries": {
+            "q01_monthly_growth": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3159.596,
+                "median": 3143.876,
+                "min": 3135.009
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.34,
+                "median": 0.32,
+                "min": 0.305
+              },
+              "result_rows": 24,
+              "result_sha256": "99aa92c097c9a8c26cbe0770e13e7beba0c3fb7bc105e8fdeee96c7a8a99a0b9",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14196.0,
+                "median": 14004.0,
+                "min": 13812.0
+              },
+              "shared_read_blocks": {
+                "max": 307817.0,
+                "median": 307625.0,
+                "min": 307433.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "WindowAgg",
+                "Subquery Scan"
+              ],
+              "speedup_vs_same_vm_v0": 0.996956622971135
+            },
+            "q02_category_top_products": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3993.458,
+                "median": 3982.554,
+                "min": 3977.963
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.345,
+                "median": 0.337,
+                "min": 0.332
+              },
+              "result_rows": 20,
+              "result_sha256": "c8677ebba98f38338e284bea59e6c81d655781bb8ff72eb8dad832bb2656d460",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 15070.0,
+                "median": 14878.0,
+                "min": 14686.0
+              },
+              "shared_read_blocks": {
+                "max": 307084.0,
+                "median": 306892.0,
+                "min": 306700.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Incremental Sort",
+                "WindowAgg"
+              ],
+              "speedup_vs_same_vm_v0": 1.0054796494912561
+            },
+            "q03_new_vs_returning": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 34049.199,
+                "median": 33510.14,
+                "min": 33100.035
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 1.447,
+                "median": 0.813,
+                "min": 0.776
+              },
+              "result_rows": 43,
+              "result_sha256": "8e33c11801d24a067a6da4daf3cd1b4cad2436230ac37d0d630123e0b8347cde",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 2770242.0,
+                "median": 2769693.0,
+                "min": 2759669.0
+              },
+              "shared_read_blocks": {
+                "max": 947439.0,
+                "median": 937415.0,
+                "min": 936866.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Gather Merge"
+              ],
+              "speedup_vs_same_vm_v0": 0.9655018152714372
+            },
+            "q04_return_rates": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 6320.788,
+                "median": 6201.367,
+                "min": 6099.073
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.422,
+                "median": 0.385,
+                "min": 0.366
+              },
+              "result_rows": 4,
+              "result_sha256": "5863f57c5c69efddd6e327785e0b370eac60e6935036195e606ae9d9fcff6b75",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 26668.0,
+                "median": 18846.0,
+                "min": 15410.0
+              },
+              "shared_read_blocks": {
+                "max": 332217.0,
+                "median": 328781.0,
+                "min": 320959.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "speedup_vs_same_vm_v0": 0.9062100340134683
+            },
+            "q05_delivery_p90": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 2827.587,
+                "median": 2812.112,
+                "min": 2807.825
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.106,
+                "median": 0.101,
+                "min": 0.096
+              },
+              "result_rows": 4,
+              "result_sha256": "c2eaafcc7592c0bd169b2051fd6c67e336716064ec67f150c4d4f4cf701f4a4f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 224.0,
+                "median": 160.0,
+                "min": 96.0
+              },
+              "shared_read_blocks": {
+                "max": 43828.0,
+                "median": 43764.0,
+                "min": 43700.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "speedup_vs_same_vm_v0": 0.9792974106294485
+            },
+            "q06_customer_lifetime": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 24683.316,
+                "median": 24316.792,
+                "min": 23968.736
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.388,
+                "median": 0.361,
+                "min": 0.271
+              },
+              "result_rows": 30,
+              "result_sha256": "11d06ebf4804fbecade87561dc976c53e7286ad6fa01129d91c796d908534faa",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 14666.0,
+                "median": 14410.0,
+                "min": 14154.0
+              },
+              "shared_read_blocks": {
+                "max": 312545.0,
+                "median": 312289.0,
+                "min": 312033.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 0.9661961989065005
+            },
+            "q07_cohort_retention": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 29709.99,
+                "median": 29398.637,
+                "min": 29296.888
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.433,
+                "median": 0.428,
+                "min": 0.424
+              },
+              "result_rows": 280,
+              "result_sha256": "2fe3b5b9468fd9fff2348c677646e5b14484cef7d36312ba2fcd0a6dd7f78884",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 15043.0,
+                "median": 14943.0,
+                "min": 14815.0
+              },
+              "shared_read_blocks": {
+                "max": 311713.0,
+                "median": 311585.0,
+                "min": 311485.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 0.9752369812246738
+            },
+            "q08_order_payment_reconciliation": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 25873.935,
+                "median": 25306.744,
+                "min": 25215.765
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.497,
+                "median": 0.49,
+                "min": 0.477
+              },
+              "result_rows": 100,
+              "result_sha256": "f3773b62e61637d1c9c9bc727e8f3505e1b0065c661e61e77e480999d9a1eb6f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 79107922.0,
+                "median": 79106832.0,
+                "min": 79104000.0
+              },
+              "shared_read_blocks": {
+                "max": 529217.0,
+                "median": 526386.0,
+                "min": 525296.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Gather Merge"
+              ],
+              "speedup_vs_same_vm_v0": 1.003128138491463
+            },
+            "q09_inventory_stock_risk": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 1679.683,
+                "median": 1655.94,
+                "min": 1651.621
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.445,
+                "median": 0.44,
+                "min": 0.43
+              },
+              "result_rows": 50,
+              "result_sha256": "00500ef199c261a9c6f36dc7d5e4c390c60e8699429a7acd9a1390875a720892",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 18451.0,
+                "median": 18259.0,
+                "min": 18067.0
+              },
+              "shared_read_blocks": {
+                "max": 308583.0,
+                "median": 308391.0,
+                "min": 308199.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 1.0010936386584055
+            },
+            "q10_explain_performance": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 0.046,
+                "median": 0.04,
+                "min": 0.029
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.096,
+                "median": 0.093,
+                "min": 0.091
+              },
+              "result_rows": 0,
+              "result_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 4.0,
+                "median": 4.0,
+                "min": 4.0
+              },
+              "shared_read_blocks": {
+                "max": 0.0,
+                "median": 0.0,
+                "min": 0.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": null,
+              "interpretation": "0 rows on v2 range; no speed-up claim"
+            }
+          }
+        },
+        "V4": {
+          "after": [
+            20202632,
+            "15895059786500.00"
+          ],
+          "baseline_inventory": {
+            "constraints": [
+              {
+                "definition": "PRIMARY KEY (order_item_id)",
+                "name": "fct_order_item_pkey",
+                "type": "p"
+              }
+            ],
+            "indexes": [
+              {
+                "definition": "CREATE INDEX fct_item_order_date_idx ON dw.fct_order_item USING btree (order_date_key)",
+                "name": "fct_item_order_date_idx"
+              },
+              {
+                "definition": "CREATE INDEX fct_item_order_idx ON dw.fct_order_item USING btree (order_id)",
+                "name": "fct_item_order_idx"
+              },
+              {
+                "definition": "CREATE INDEX fct_item_product_idx ON dw.fct_order_item USING btree (product_key)",
+                "name": "fct_item_product_idx"
+              },
+              {
+                "definition": "CREATE UNIQUE INDEX fct_order_item_pkey ON dw.fct_order_item USING btree (order_item_id)",
+                "name": "fct_order_item_pkey"
+              }
+            ]
+          },
+          "before": [
+            20202632,
+            "15895059786500.00"
+          ],
+          "build_seconds": 193.40493204599989,
+          "distinct_order_item_ids": 20202632,
+          "index_build_seconds": 33.57778450600017,
+          "partitioned_inventory": {
+            "constraints": [
+              {
+                "definition": "PRIMARY KEY (order_item_id, order_date_key)",
+                "name": "fct_order_item_m2_v4_pkey",
+                "type": "p"
+              }
+            ],
+            "indexes": [
+              {
+                "definition": "CREATE UNIQUE INDEX fct_order_item_m2_v4_pkey ON ONLY dw.fct_order_item USING btree (order_item_id, order_date_key)",
+                "name": "fct_order_item_m2_v4_pkey"
+              },
+              {
+                "definition": "CREATE INDEX m2_v4_fct_item_order_date_idx ON ONLY dw.fct_order_item USING btree (order_date_key)",
+                "name": "m2_v4_fct_item_order_date_idx"
+              },
+              {
+                "definition": "CREATE INDEX m2_v4_fct_item_order_idx ON ONLY dw.fct_order_item USING btree (order_id)",
+                "name": "m2_v4_fct_item_order_idx"
+              },
+              {
+                "definition": "CREATE INDEX m2_v4_fct_item_product_idx ON ONLY dw.fct_order_item USING btree (product_key)",
+                "name": "m2_v4_fct_item_product_idx"
+              }
+            ]
+          },
+          "storage": {
+            "indexes_bytes": 1628561408,
+            "relation_bytes": 2634448896,
+            "total_bytes": 4264591360
+          },
+          "views_recreated": [
+            "vw_daily_sales",
+            "vw_order_reconciliation"
+          ],
+          "status": "COMPLETE",
+          "queries": {
+            "q01_monthly_growth": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 3533.493,
+                "median": 3520.143,
+                "min": 3508.334
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 0.868,
+                "median": 0.863,
+                "min": 0.845
+              },
+              "result_rows": 24,
+              "result_sha256": "99aa92c097c9a8c26cbe0770e13e7beba0c3fb7bc105e8fdeee96c7a8a99a0b9",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 15504.0,
+                "median": 15440.0,
+                "min": 15408.0
+              },
+              "shared_read_blocks": {
+                "max": 306233.0,
+                "median": 306201.0,
+                "min": 306137.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "WindowAgg",
+                "Subquery Scan"
+              ],
+              "speedup_vs_same_vm_v0": 0.8903922369062848
+            },
+            "q02_category_top_products": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 4470.094,
+                "median": 4456.813,
+                "min": 4436.299
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 1.204,
+                "median": 1.011,
+                "min": 0.844
+              },
+              "result_rows": 20,
+              "result_sha256": "c8677ebba98f38338e284bea59e6c81d655781bb8ff72eb8dad832bb2656d460",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 15467.0,
+                "median": 15436.0,
+                "min": 15375.0
+              },
+              "shared_read_blocks": {
+                "max": 306407.0,
+                "median": 306346.0,
+                "min": 306315.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Incremental Sort",
+                "WindowAgg"
+              ],
+              "speedup_vs_same_vm_v0": 0.8984844102725422
+            },
+            "q03_new_vs_returning": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 36982.168,
+                "median": 35840.836,
+                "min": 34533.185
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 2.673,
+                "median": 2.504,
+                "min": 2.226
+              },
+              "result_rows": 43,
+              "result_sha256": "8e33c11801d24a067a6da4daf3cd1b4cad2436230ac37d0d630123e0b8347cde",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 2946258.0,
+                "median": 2824215.0,
+                "min": 2796785.0
+              },
+              "shared_read_blocks": {
+                "max": 910371.0,
+                "median": 882921.0,
+                "min": 760898.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Gather Merge"
+              ],
+              "speedup_vs_same_vm_v0": 0.9027161364204784
+            },
+            "q04_return_rates": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 6907.1,
+                "median": 6900.014,
+                "min": 6674.728
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 1.288,
+                "median": 1.076,
+                "min": 1.044
+              },
+              "result_rows": 4,
+              "result_sha256": "5863f57c5c69efddd6e327785e0b370eac60e6935036195e606ae9d9fcff6b75",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 20752.0,
+                "median": 18673.0,
+                "min": 16203.0
+              },
+              "shared_read_blocks": {
+                "max": 331436.0,
+                "median": 328966.0,
+                "min": 326887.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "speedup_vs_same_vm_v0": 0.8144535648768249
+            },
+            "q05_delivery_p90": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 2802.341,
+                "median": 2774.407,
+                "min": 2755.057
+              },
+              "partitions_executed": [],
+              "partitions_planned": [],
+              "planning_time_ms": {
+                "max": 0.114,
+                "median": 0.093,
+                "min": 0.09
+              },
+              "result_rows": 4,
+              "result_sha256": "c2eaafcc7592c0bd169b2051fd6c67e336716064ec67f150c4d4f4cf701f4a4f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 224.0,
+                "median": 160.0,
+                "min": 96.0
+              },
+              "shared_read_blocks": {
+                "max": 43828.0,
+                "median": 43764.0,
+                "min": 43700.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Sort",
+                "Aggregate"
+              ],
+              "speedup_vs_same_vm_v0": 0.9926063479511116
+            },
+            "q06_customer_lifetime": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 24312.132,
+                "median": 24305.973,
+                "min": 24203.197
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 0.808,
+                "median": 0.756,
+                "min": 0.722
+              },
+              "result_rows": 30,
+              "result_sha256": "11d06ebf4804fbecade87561dc976c53e7286ad6fa01129d91c796d908534faa",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 15703.0,
+                "median": 15479.0,
+                "min": 15435.0
+              },
+              "shared_read_blocks": {
+                "max": 311276.0,
+                "median": 311232.0,
+                "min": 311008.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 0.966626269189059
+            },
+            "q07_cohort_retention": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 30389.985,
+                "median": 30007.591,
+                "min": 29828.355
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 1.146,
+                "median": 1.128,
+                "min": 1.115
+              },
+              "result_rows": 280,
+              "result_sha256": "2fe3b5b9468fd9fff2348c677646e5b14484cef7d36312ba2fcd0a6dd7f78884",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 15620.0,
+                "median": 15465.0,
+                "min": 15435.0
+              },
+              "shared_read_blocks": {
+                "max": 311105.0,
+                "median": 311075.0,
+                "min": 310920.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Aggregate",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 0.9554461736032059
+            },
+            "q08_order_payment_reconciliation": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 34456.922,
+                "median": 34209.2,
+                "min": 34082.8
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 1.009,
+                "median": 0.961,
+                "min": 0.956
+              },
+              "result_rows": 100,
+              "result_sha256": "f3773b62e61637d1c9c9bc727e8f3505e1b0065c661e61e77e480999d9a1eb6f",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 16836127.0,
+                "median": 16832112.0,
+                "min": 16795780.0
+              },
+              "shared_read_blocks": {
+                "max": 892234.0,
+                "median": 855902.0,
+                "min": 851887.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Gather Merge"
+              ],
+              "speedup_vs_same_vm_v0": 0.7420783590379196
+            },
+            "q09_inventory_stock_risk": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 2476.399,
+                "median": 2467.905,
+                "min": 2451.096
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_2024_01",
+                "fct_order_item_m2_v4_2024_02",
+                "fct_order_item_m2_v4_2024_03",
+                "fct_order_item_m2_v4_2024_04",
+                "fct_order_item_m2_v4_2024_05",
+                "fct_order_item_m2_v4_2024_06",
+                "fct_order_item_m2_v4_2024_07",
+                "fct_order_item_m2_v4_2024_08",
+                "fct_order_item_m2_v4_2024_09",
+                "fct_order_item_m2_v4_2024_10",
+                "fct_order_item_m2_v4_2024_11",
+                "fct_order_item_m2_v4_2024_12",
+                "fct_order_item_m2_v4_2025_01",
+                "fct_order_item_m2_v4_2025_02",
+                "fct_order_item_m2_v4_2025_03",
+                "fct_order_item_m2_v4_2025_04",
+                "fct_order_item_m2_v4_2025_05",
+                "fct_order_item_m2_v4_2025_06",
+                "fct_order_item_m2_v4_2025_07",
+                "fct_order_item_m2_v4_2025_08",
+                "fct_order_item_m2_v4_2025_09",
+                "fct_order_item_m2_v4_2025_10",
+                "fct_order_item_m2_v4_2025_11",
+                "fct_order_item_m2_v4_2025_12",
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 0.906,
+                "median": 0.876,
+                "min": 0.861
+              },
+              "result_rows": 50,
+              "result_sha256": "00500ef199c261a9c6f36dc7d5e4c390c60e8699429a7acd9a1390875a720892",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 10956.0,
+                "median": 9266.0,
+                "min": 7602.0
+              },
+              "shared_read_blocks": {
+                "max": 319060.0,
+                "median": 317396.0,
+                "min": 315706.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": 0.6717239926172198
+            },
+            "q10_explain_performance": {
+              "execution_time_display": null,
+              "execution_time_ms": {
+                "max": 0.015,
+                "median": 0.014,
+                "min": 0.013
+              },
+              "partitions_executed": [
+                "fct_order_item_m2_v4_default"
+              ],
+              "partitions_planned": [
+                "fct_order_item_m2_v4_default"
+              ],
+              "planning_time_ms": {
+                "max": 0.067,
+                "median": 0.064,
+                "min": 0.059
+              },
+              "result_rows": 0,
+              "result_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "result_timeout": false,
+              "shared_hit_blocks": {
+                "max": 0.0,
+                "median": 0.0,
+                "min": 0.0
+              },
+              "shared_read_blocks": {
+                "max": 0.0,
+                "median": 0.0,
+                "min": 0.0
+              },
+              "subplans_removed": {
+                "median": 0.0,
+                "min": 0.0,
+                "max": 0.0
+              },
+              "timeout_count": 0,
+              "top_plan_node_types": [
+                "Limit",
+                "Sort"
+              ],
+              "speedup_vs_same_vm_v0": null,
+              "interpretation": "0 rows on v2 range; no speed-up claim"
+            }
+          }
+        }
+      }
+    }
+  }
+}
