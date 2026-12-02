@@ -29,6 +29,10 @@ def main(argv: list[str] | None = None) -> None:
     g = sub.add_parser("generate", help="Create deterministic synthetic Vietnam commerce CSVs")
     g.add_argument("--orders", type=int, default=3000)
     g.add_argument("--seed", type=int, default=42)
+    g.add_argument("--profile", choices=("small", "medium", "large", "daily"), default="small")
+    g.add_argument("--domain", choices=("commerce", "hr"), default="commerce")
+    g.add_argument("--out", type=Path, default=None)
+    g.add_argument("--date", type=date.fromisoformat, default=None)
     ing = sub.add_parser("ingest", help="Validate CSV and materialize content-addressed Parquet")
     ing.add_argument("--source-dir", type=Path, default=None)
     ing.add_argument("--sources", nargs="+", default=None)
@@ -85,8 +89,56 @@ def main(argv: list[str] | None = None) -> None:
         logging.getLogger(__name__).info("command started")
 
     if args.command == "generate":
-        from .generator import generate
-        _print(generate(count=args.orders, seed=args.seed))
+        if args.profile == "small":
+            if args.domain == "hr":
+                from .generator_v2.hr import raise_not_implemented
+
+                raise_not_implemented()
+            if args.out is not None:
+                parser.error("--out is supported only for medium, large, and daily profiles")
+            if args.date is not None:
+                parser.error("--date is supported only for the daily profile")
+            from .generator import generate
+
+            _print(generate(count=args.orders, seed=args.seed))
+        else:
+            if args.domain == "hr":
+                from .generator_v2.hr import raise_not_implemented
+
+                raise_not_implemented()
+            if args.orders != 3000:
+                parser.error("--orders applies only to the small legacy profile")
+            if args.profile == "daily" and args.date is None:
+                parser.error("--date is required for the daily profile")
+            if args.profile != "daily" and args.date is not None:
+                parser.error("--date is supported only for the daily profile")
+            default_out = Path(".local") / "m2" / "data" / f"{args.profile}-seed{args.seed}"
+            if args.profile == "daily" and args.date is not None:
+                default_out = default_out.with_name(f"daily-seed{args.seed}-{args.date.isoformat()}")
+            output = args.out or default_out
+            from .generator_v2 import generate_dataset
+
+            result = generate_dataset(
+                args.profile,
+                seed=args.seed,
+                output=output,
+                domain=args.domain,
+                business_date=args.date,
+            )
+            if result.get("noop") is True:
+                print("NOOP")
+            else:
+                _print({
+                    "dataset_class": result["dataset_class"],
+                    "profile": result["profile"],
+                    "domain": result["domain"],
+                    "seed": result["seed"],
+                    "manifest_sha256": result["manifest_sha256"],
+                    "total_lines": result["total_lines"],
+                    "tables": result["tables"],
+                    "anomaly_counts": result["anomaly_counts"],
+                    "metrics": result["metrics"],
+                })
     elif args.command == "ingest":
         from .ingestion import ingest
         _print(ingest(source_dir=args.source_dir or __import__("dataforge.settings", fromlist=["SOURCE"]).SOURCE,

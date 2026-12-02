@@ -2,6 +2,9 @@
 
 import hashlib
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 from dataforge.generator import generate
@@ -48,3 +51,26 @@ def test_generate_without_profile_keeps_legacy_path(
 
     assert calls == [(3000, 42)]
     assert _hash_files(output) == fixture["file_sha256"]
+
+
+def test_small_cli_does_not_import_numpy_or_polars() -> None:
+    script = """
+import sys
+import dataforge.generator as legacy
+from dataforge.cli import main
+legacy.generate = lambda **kwargs: {"legacy": 1}
+main(["generate", "--orders", "3000", "--seed", "42"])
+assert "numpy" not in sys.modules
+assert "polars" not in sys.modules
+"""
+    environment = os.environ.copy()
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).resolve().parents[2],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
