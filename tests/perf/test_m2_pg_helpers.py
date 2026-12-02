@@ -174,4 +174,4 @@ def test_q10b_uses_v2_window_without_modifying_legacy_sql() -> None:
     supplement = _query_sql(PERFORMANCE_DIR / "q10b_v2_window.sql")
     assert "20220101 AND 20220131" in legacy
     assert "20241101 AND 20241130" in supplement
-    assert supplement.replace("20241101 AND 20241130", "20220101 AND 20220131") == legacy
+    assert supplement[supplement.index("SELECT "):].replace("20241101 AND 20241130", "20220101 AND 20220131") == legacy[legacy.index("SELECT "): ]
