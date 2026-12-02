@@ -1,0 +1,1 @@
+WITH h AS (SELECT customer_id,segment,effective_from,lead(effective_from) OVER(PARTITION BY customer_id ORDER BY effective_from,version) AS valid_to FROM raw.customer_changes) SELECT o.order_id,h.segment FROM raw.orders o JOIN h ON o.customer_id=h.customer_id AND o.order_date>=h.effective_from AND (o.order_date<h.valid_to OR h.valid_to IS NULL) ORDER BY o.order_id;
