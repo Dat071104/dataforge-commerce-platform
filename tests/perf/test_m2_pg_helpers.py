@@ -1,15 +1,53 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 
 from scripts.m2_pg_scale import (
+    _measure_state,
+    _query_result_hash,
     median_min_max,
     parse_explain_json,
     result_sha256,
     timeout_record,
 )
+
+
+def test_result_timeout_never_satisfies_correctness_guard(tmp_path: Path) -> None:
+    import psycopg
+
+    connection = Mock()
+    connection.cursor.return_value.__enter__ = Mock(side_effect=psycopg.errors.QueryCanceled)
+    connection.cursor.return_value.__exit__ = Mock(return_value=False)
+    assert _query_result_hash(connection, "q01", "SELECT 1") == (None, 0, True)
+    with patch("scripts.m2_pg_scale._query_result_hash", return_value=(None, 0, True)):
+        with pytest.raises(ValueError, match="correctness UNVERIFIED"):
+            _measure_state(connection, "V1", {"q01": "SELECT 1"}, 0, 5, tmp_path, {"q01": None})
+    import json
+
+    receipt = json.loads((tmp_path / "V1/q01_result_timeout.json").read_text())
+    assert receipt["result_sha256"] is None
+    assert receipt["result_timeout"] is True
+
+
+def test_censored_sample_has_no_exact_median(tmp_path: Path) -> None:
+    from scripts.m2_pg_scale import exact_speedup
+
+    timeout = {"timed_out": True, "execution_time_ms": None,
+               "planning_time_ms": None, "shared_hit_blocks": None, "shared_read_blocks": None}
+    with patch("scripts.m2_pg_scale._query_result_hash", return_value=("a" * 64, 1, False)), \
+         patch("scripts.m2_pg_scale._explain_once", return_value=timeout):
+        result = _measure_state(Mock(), "V0", {"q01": "SELECT 1"}, 0, 5, tmp_path, None)
+    query = result["queries"]["q01"]
+    assert query["execution_time_ms"] is None
+    assert query["timeout_count"] == 5
+    assert ">900 s" in query["execution_time_display"]
+    assert exact_speedup(None, 12.0) is None
+    assert exact_speedup(12.0, None) is None
+    assert exact_speedup(12.0, 3.0) == 4.0
 
 
 def test_median_and_min_max_include_spread() -> None:

@@ -212,11 +212,11 @@ def _explain_once(
     except psycopg.errors.QueryCanceled:
         record = timeout_record(query_name, state)
         record["timed_out"] = True
-        record["execution_time_ms"] = 900_000.0
-        record["planning_time_ms"] = 0.0
+        record["execution_time_ms"] = None
+        record["planning_time_ms"] = None
         record["top_plan_node_types"] = []
-        record["shared_hit_blocks"] = 0
-        record["shared_read_blocks"] = 0
+        record["shared_hit_blocks"] = None
+        record["shared_read_blocks"] = None
         record["partitions_scanned"] = []
         plan_path.parent.mkdir(parents=True, exist_ok=True)
         plan_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -228,7 +228,7 @@ def _explain_once(
     return parsed
 
 
-def _query_result_hash(connection: Any, query_name: str, statement: str) -> tuple[str, int, bool]:
+def _query_result_hash(connection: Any, query_name: str, statement: str) -> tuple[str | None, int, bool]:
     import psycopg
 
     try:
@@ -236,7 +236,7 @@ def _query_result_hash(connection: Any, query_name: str, statement: str) -> tupl
             cursor.execute(statement)
             rows = cursor.fetchall()
     except psycopg.errors.QueryCanceled:
-        return ">900s result-hash timeout", 0, True
+        return None, 0, True
     return result_sha256(rows), len(rows), False
 
 
@@ -251,12 +251,19 @@ def _measure_state(
     initial_warmups: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     summaries: dict[str, Any] = {}
-    result_hashes: dict[str, str] = {}
+    result_hashes: dict[str, str | None] = {}
     for query_name, statement in statements.items():
         result_hash, result_rows, result_timeout = _query_result_hash(
             connection, query_name, statement
         )
-        if expected_hashes is not None and result_hash != expected_hashes[query_name]:
+        if result_timeout or result_hash is None:
+            failure = {"state": state, "query": query_name, "result_timeout": True,
+                       "result_sha256": None, "status": "UNVERIFIED"}
+            failure_path = plan_root / state / f"{query_name}_result_timeout.json"
+            failure_path.parent.mkdir(parents=True, exist_ok=True)
+            failure_path.write_text(json.dumps(failure, indent=2) + "\n", encoding="utf-8")
+            raise ValueError(f"{state}/{query_name}: result hash timeout; correctness UNVERIFIED")
+        if expected_hashes is not None and (expected_hashes[query_name] is None or result_hash != expected_hashes[query_name]):
             raise ValueError(f"{state}/{query_name}: result hash differs from V0")
         result_hashes[query_name] = result_hash
         plans: list[dict[str, Any]] = []
@@ -281,10 +288,12 @@ def _measure_state(
             )
             for index in range(measured_runs)
         ]
-        execution = [float(record["execution_time_ms"]) for record in runs]
-        planning = [float(record["planning_time_ms"]) for record in runs]
-        hit = [float(record["shared_hit_blocks"]) for record in runs]
-        read = [float(record["shared_read_blocks"]) for record in runs]
+        complete = [record for record in runs if not record.get("timed_out")]
+        censored = len(complete) != len(runs)
+        execution = [float(record["execution_time_ms"]) for record in complete]
+        planning = [float(record["planning_time_ms"]) for record in complete]
+        hit = [float(record["shared_hit_blocks"]) for record in complete]
+        read = [float(record["shared_read_blocks"]) for record in complete]
         node_counts = Counter(
             node
             for record in runs
@@ -299,16 +308,24 @@ def _measure_state(
             "result_sha256": result_hash,
             "result_rows": result_rows,
             "result_timeout": result_timeout,
-            "execution_time_ms": median_min_max(execution),
-            "planning_time_ms": median_min_max(planning),
-            "shared_hit_blocks": median_min_max(hit),
-            "shared_read_blocks": median_min_max(read),
+            "execution_time_ms": None if censored else median_min_max(execution),
+            "execution_time_display": ">900 s (censored sample; exact median unavailable)" if censored else None,
+            "planning_time_ms": None if censored else median_min_max(planning),
+            "shared_hit_blocks": None if censored else median_min_max(hit),
+            "shared_read_blocks": None if censored else median_min_max(read),
             "top_plan_node_types": [node for node, _ in node_counts.most_common(3)],
             "partitions_scanned": partitions,
             "timeout_count": sum(bool(record.get("timed_out")) for record in runs),
             "runs": runs,
         }
     return {"queries": summaries, "result_hashes": result_hashes}
+
+
+def exact_speedup(baseline: float | None, treatment: float | None) -> float | None:
+    """Censored or absent medians cannot support an exact ratio."""
+    if baseline is None or treatment is None or treatment <= 0:
+        return None
+    return baseline / treatment
 
 
 def _index_size(connection: Any, index_name: str) -> int:
@@ -511,7 +528,7 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
             for query_name, statement in statements.items()
         }
         projected_seconds = sum(
-            float(record.get("execution_time_ms", 900_000))
+            float(record.get("execution_time_ms") or 900_000)
             for record in probe_plans.values()
         ) / 1000.0 * 5 * (5 + 2)
         warmups = 1 if projected_seconds > 6 * 60 * 60 else 2
@@ -550,14 +567,16 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
         medians = {
             state: float(data["queries"][query_name]["execution_time_ms"]["median"])
             for state, data in matrix.items()
+            if data["queries"][query_name]["execution_time_ms"] is not None
         }
-        best_state = min(medians, key=lambda state: medians[state])
-        base = medians["V0"]
+        best_state = min(medians, key=lambda state: medians[state]) if medians else None
+        base = medians.get("V0")
         best_by_query[query_name] = {
             "best_state": best_state,
-            "best_median_ms": medians[best_state],
+            "best_median_ms": medians[best_state] if best_state else None,
             "v0_median_ms": base,
-            "speedup_vs_v0": (base / medians[best_state]) if medians[best_state] else None,
+            "speedup_vs_v0": exact_speedup(base, medians[best_state] if best_state else None),
+            "censored_states": [state for state in matrix if state not in medians],
         }
     return {
         "dataset_manifest_sha256": manifest["manifest_sha256"],
