@@ -240,6 +240,14 @@ def _query_result_hash(connection: Any, query_name: str, statement: str) -> tupl
     return result_sha256(rows), len(rows), False
 
 
+def _save_checkpoint(path: Path, value: dict[str, Any]) -> None:
+    """Publish complete JSON atomically so interruption preserves the last receipt."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
 def _measure_state(
     connection: Any,
     state: str,
@@ -250,6 +258,8 @@ def _measure_state(
     expected_hashes: dict[str, str] | None,
     initial_warmups: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    checkpoint_dir = plan_root / state
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
     summaries: dict[str, Any] = {}
     result_hashes: dict[str, str | None] = {}
     for query_name, statement in statements.items():
@@ -266,6 +276,10 @@ def _measure_state(
         if expected_hashes is not None and (expected_hashes[query_name] is None or result_hash != expected_hashes[query_name]):
             raise ValueError(f"{state}/{query_name}: result hash differs from V0")
         result_hashes[query_name] = result_hash
+        _save_checkpoint(checkpoint_dir / f"{query_name}_correctness.json", {
+            "state": state, "query": query_name, "result_sha256": result_hash,
+            "result_rows": result_rows, "matches_v0": expected_hashes is not None,
+        })
         plans: list[dict[str, Any]] = []
         remaining_warmups = warmups
         if initial_warmups and query_name in initial_warmups:
@@ -318,6 +332,11 @@ def _measure_state(
             "timeout_count": sum(bool(record.get("timed_out")) for record in runs),
             "runs": runs,
         }
+        _save_checkpoint(checkpoint_dir / "state_checkpoint.json", {
+            "state": state, "status": "COMPLETE" if len(summaries) == len(statements) else "INCOMPLETE",
+            "warmups": warmups, "measured_runs": measured_runs,
+            "queries": summaries, "result_hashes": result_hashes,
+        })
     return {"queries": summaries, "result_hashes": result_hashes}
 
 
@@ -540,6 +559,7 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
         v0["storage"] = _relation_sizes(connection, "dw.fct_order_item")
         expected_hashes = v0["result_hashes"]
         matrix: dict[str, Any] = {"V0": v0}
+        _save_checkpoint(plan_root / "V0" / "state_final.json", v0)
         variant_specs = (
             ("V1", "01_btree.sql", "m2_q06_customer_btree_idx"),
             ("V2", "02_partial.sql", "m2_q07_delivered_partial_idx"),
@@ -551,6 +571,8 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
                 warmups, 5, plan_root, expected_hashes,
             )
 
+            _save_checkpoint(plan_root / state / "state_final.json", matrix[state])
+
         view_sql = _read_view_definitions(connection)
         partition_build = _setup_partitioned_copy(connection)
         try:
@@ -559,6 +581,7 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
             )
             matrix["V4"].update(partition_build)
             matrix["V4"]["storage"] = _partition_sizes(connection, "dw.fct_order_item")
+            _save_checkpoint(plan_root / "V4" / "state_final.json", matrix["V4"])
         finally:
             _restore_partitioned_copy(connection, view_sql)
 
