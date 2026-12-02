@@ -1,0 +1,1 @@
+WITH n AS (SELECT order_id,count(*) AS lines FROM raw.order_items GROUP BY order_id) SELECT percentile_cont(0.5) WITHIN GROUP(ORDER BY lines) AS median_lines,percentile_cont(0.95) WITHIN GROUP(ORDER BY lines) AS p95_lines FROM n;

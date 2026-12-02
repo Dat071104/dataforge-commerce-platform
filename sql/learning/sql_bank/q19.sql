@@ -1,0 +1,1 @@
+WITH i AS (SELECT order_id,sum(quantity*unit_price*(1-discount_pct)) AS net FROM raw.order_items GROUP BY order_id), p AS (SELECT order_id,sum(amount) AS collected FROM raw.payments WHERE status='success' GROUP BY order_id) SELECT o.order_id,i.net,coalesce(p.collected,0) AS collected FROM raw.orders o JOIN i USING(order_id) LEFT JOIN p USING(order_id) ORDER BY o.order_id;

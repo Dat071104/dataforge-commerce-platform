@@ -15,3 +15,8 @@ Each note connects a syllabus resource to repository code and runnable local exe
 ## M1.1 learning files
 - [DE roles and modern data stack](de_roles_modern_stack.md) — pending merge in PR #62.
 - [Git conflict exercise](conflict_exercise.md) — pending merge in PR #62.
+
+## M2 exercises
+
+- [Normalization walkthrough](../modeling/normalization_walkthrough.md)
+- [SQL practice bank](sql_bank.md) and [separate answers](sql_bank_answers.md)
