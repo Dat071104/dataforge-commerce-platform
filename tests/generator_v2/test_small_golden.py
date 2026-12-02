@@ -27,7 +27,9 @@ def test_small_profile_matches_frozen_legacy_hashes(tmp_path: Path) -> None:
     counts = generate(count=fixture["count"], seed=fixture["seed"], dest=output)
 
     assert len(counts) == 11
-    assert _hash_files(output) == fixture["file_sha256"]
+    expected = dict(fixture["file_sha256"])
+    expected["_DATAFORGE_SOURCE.json"] = fixture["marker_sha256_by_os"][os.name]
+    assert _hash_files(output) == expected
 
 
 def test_generate_without_profile_keeps_legacy_path(
@@ -50,7 +52,9 @@ def test_generate_without_profile_keeps_legacy_path(
     capsys.readouterr()
 
     assert calls == [(3000, 42)]
-    assert _hash_files(output) == fixture["file_sha256"]
+    expected = dict(fixture["file_sha256"])
+    expected["_DATAFORGE_SOURCE.json"] = fixture["marker_sha256_by_os"][os.name]
+    assert _hash_files(output) == expected
 
 
 def test_small_cli_does_not_import_numpy_or_polars() -> None:
