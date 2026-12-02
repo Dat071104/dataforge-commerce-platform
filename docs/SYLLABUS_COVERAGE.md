@@ -1,6 +1,6 @@
 # Canonical syllabus coverage · Weeks 1–9
 
-This matrix records the canonical W1–W9 coverage rows. The 18/11 report counts 56 IDs; W8-05 was added as NOT_RUN on 2026-12-01, bringing this table to 57 rows. Snapshot updated 2026-12-02 (ICT). The temporary Airflow VM remains off, and written mentor confirmation of the GCP/synthetic/change_seq substitution remains pending.
+This matrix records the canonical W1–W9 coverage rows. The 18/11 report counts 56 IDs; W8-05 was added as NOT_RUN on 2026-12-01, bringing this table to 57 rows. Snapshot updated 2026-12-03 (ICT). The temporary Airflow VM remains off, and written mentor confirmation of the GCP/synthetic/change_seq substitution remains pending.
 
 ## Status definitions and count
 
@@ -12,8 +12,8 @@ This matrix records the canonical W1–W9 coverage rows. The 18/11 report counts
 
 | Status | Rows |
 |---|---:|
-| MET | 34 |
-| PARTIAL | 12 |
+| MET | 35 |
+| PARTIAL | 11 |
 | NOT_RUN | 6 |
 | MENTOR_CONFIRMATION_PENDING | 3 |
 | OUT_OF_SCOPE | 2 |
@@ -38,7 +38,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 |---|---|---|---|
 | W2-01 | Python, typing, classes, exception handling, and logging | Typed Python packages, structured modules, and unit/integration tests exist under [src](../src/) and [tests](../tests/). Repository CI includes the Python regression suite. This is bounded code evidence, not course completion. | **MET** |
 | W2-02 | CSV/JSON/Parquet, APIs, pagination, retries, and rate limits | The [weather adapter](../src/dataforge/weather.py), [weather tests](../tests/test_weather.py), and [Mini3 API contract](cloud/week7/closure/mini3_api_contract.md) cover typed API responses, bounded retries, CSV/Parquet use, and JSON provenance. The [HTTP source guide](ingestion_http_source.md), [pagination evidence](evidence/m1/w2_github_pagination.json), and [HTTP source tests](../tests/test_http_source.py) demonstrate cursor/link pagination, bounded retries, and rate-limit handling. | **MET** |
-| W2-03 | Pandas vs Polars read/write/filter/join/groupby and trade-offs | Merged Lane D parity code reads CSV, filters, joins, groups, and round-trips Parquet in both libraries. The deterministic parity test passed in PR [#13](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) exact-head CI; [Week 7 attempt 2](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006) passed eight jobs with one expected keyless-compile skip. Timings use an eight-row fixture and are not a speedup claim. | **MET** |
+| W2-03 | Pandas vs Polars read/write/filter/join/groupby and trade-offs | Merged Lane D parity code reads CSV, filters, joins, groups, and round-trips Parquet in both libraries. The deterministic parity test passed in PR [#13](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) exact-head CI; [Week 7 attempt 2](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006) passed eight jobs with one expected keyless-compile skip. Timings use an eight-row fixture and are not a speedup claim. [Medium-profile benchmark](perf/pandas_vs_polars_medium.md) adds five-run fresh-process timing and exact eager/lazy group parity. | **MET** |
 | W2-04 | Ruff, pytest, and project structure | The project has configured source/tests and CI quality checks. Merge-SHA base CI [43606510616](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43606510616) and Week 7 merge-SHA CI [43606510673](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43606510673) passed on f4d340f. | **MET** |
 | W2-05 | Mini1 public API to cleaned Parquet with unit tests | [Weather adapter tests](../tests/test_weather.py) cover the reusable Mini1 client; [Mini3 contract](cloud/week7/closure/mini3_api_contract.md) and [API-to-Gold receipt](cloud/week7/closure/api_to_gold_e2e_receipt.json) record its bounded reuse for one historical date and three locations. This does not imply a recurring API service. | **MET** |
 | W2-06 | Python for Data Engineers video playlist | The [course tracker](course_tracker.md) links a supplemental Python reference and the [study note](learning/w2-06-python-for-data-engineers.md); the exact playlist and completion evidence are absent. | **NOT_RUN** |
@@ -48,12 +48,12 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | ID | Requirement | Evidence and verification | Status |
 |---|---|---|---|
 | W3-01 | PostgreSQL CTE/window/subquery/index/EXPLAIN | Existing SQL analyses and indexes are in [sql](../sql/). Merged Lane D's disposable PostgreSQL 16 test captured before/after q10 EXPLAIN plans; base Postgres job 132417202516 includes those plans. The planner kept using the baseline index, so no causal speedup is claimed. [PR #13](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) and [exact-head checks](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006). | **MET** |
-| W3-02 | 1NF–3NF vs denormalization; OLTP vs OLAP | [Modeling decisions](MODELING_DECISIONS.md), [architecture](architecture.md), and the normalized [SQL schema](../sql/schema/001_init.sql) compare 3NF transactional design with dimensional analytics. The prose does not explicitly walk through 1NF and 2NF. | **PARTIAL** |
+| W3-02 | 1NF–3NF vs denormalization; OLTP vs OLAP | [Walkthrough](modeling/normalization_walkthrough.md) and [five self-contained SQL files](../sql/learning/normalization/) demonstrate repeating groups, partial and transitive dependencies, bidirectional lossless joins, and star grain/FK/measure assertions. [PostgreSQL test](../tests/learning/test_normalization_sql.py) executes all five; [CI run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/46934255935) passed on head d83ca54. | **MET** |
 | W3-03 | Kimball facts/dimensions, star/snowflake, SCD1/SCD2 | The local commerce model separates fact grains; the [Week 7 dbt contract](cloud/week7/dbt_model_contract.md) and [SCD2 receipt](cloud/week7/closure/dbt_scd2_history_receipt.json) show three observed synthetic order-state versions. The snapshot is observation history, not a customer dimension; an SCD1 example has not been separately audited. | **PARTIAL** |
 | W3-04 | Data Vault and One Big Table comparison | [Modeling decisions](MODELING_DECISIONS.md) records trade-offs and why Kimball marts are used for this bounded commerce portfolio. | **MET** |
 | W3-05 | Power BI cardinality, direction, inactive/role-playing dates, bridge, and RLS | Merged Lane D's read-only [TMDL audit report](https://github.com/Dat071104/dataforge-commerce-platform/blob/3d3b4e47c015fe20b8f1e1e987bdca7388c48fc0/docs/process/lanes/d.md) found 15 relationships, an inactive delivery-date relationship, USERELATIONSHIP measures, one RLS role, and no bridge. Cardinality/direction are not explicitly declared, so full feature coverage is not claimed. [Exact-head Week 7 run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006) passed. | **PARTIAL** |
 | W3-06 | Mini2 retail star, PostgreSQL, ten queries, and Power BI revenue report | [P6.2 release record](releases/v1.0-local.md), [SQL analyses](../sql/analysis/), [PBIP project](../dashboards/P5/DataForge/DataForge.pbip), and retained screenshots evidence the synthetic Mini2. Fulfilled sales is a proxy, not accounting revenue. | **MET** |
-| W3-07 | 60-minute SQL test and mentor Mini1/Mini2 review | No timed-test result, mentor attendance, or review record was found. | **MENTOR_CONFIRMATION_PENDING** |
+| W3-07 | 60-minute SQL test and mentor Mini1/Mini2 review | [Twenty-question practice bank](learning/sql_bank.md), [separate answers](learning/sql_bank_answers.md), and executable v2 SQL are prepared and tested. No timed-test result, mentor attendance, or review record was found. | **MENTOR_CONFIRMATION_PENDING** |
 | W3-08 | SQL/Power BI videos and Kimball reading | Links and the [study note](learning/w3-08-sql-powerbi-kimball.md) are in the [course tracker](course_tracker.md); no completion evidence is present. | **NOT_RUN** |
 
 ## Week 4 — Cloud platform and GCP mapping
