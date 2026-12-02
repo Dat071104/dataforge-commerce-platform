@@ -71,8 +71,14 @@ def parse_explain_json(
         "top_plan_node_types": top_nodes,
         "shared_hit_blocks": int(root.get("Shared Hit Blocks", 0)),
         "shared_read_blocks": int(root.get("Shared Read Blocks", 0)),
-        "partitions_scanned": relation_names,
-        "subplans_removed": int(root.get("Subplans Removed", 0)),
+        "partitions_planned": relation_names,
+        "partitions_executed": sorted({
+            str(node["Relation Name"]) for node in nodes
+            if isinstance(node.get("Relation Name"), str)
+            and str(node["Relation Name"]).startswith(partition_prefix)
+            and float(node.get("Actual Loops", 0)) > 0
+        }),
+        "subplans_removed": sum(int(node.get("Subplans Removed", 0)) for node in nodes),
     }
 
 
@@ -217,7 +223,9 @@ def _explain_once(
         record["top_plan_node_types"] = []
         record["shared_hit_blocks"] = None
         record["shared_read_blocks"] = None
-        record["partitions_scanned"] = []
+        record["partitions_planned"] = []
+        record["partitions_executed"] = []
+        record["subplans_removed"] = 0
         plan_path.parent.mkdir(parents=True, exist_ok=True)
         plan_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         return record
@@ -318,7 +326,7 @@ def _measure_state(
         partitions = sorted({
             partition
             for record in runs
-            for partition in record.get("partitions_scanned", [])
+            for partition in record.get("partitions_executed", [])
         })
         summaries[query_name] = {
             "result_sha256": result_hash,
@@ -330,7 +338,9 @@ def _measure_state(
             "shared_hit_blocks": None if censored else median_min_max(hit),
             "shared_read_blocks": None if censored else median_min_max(read),
             "top_plan_node_types": [node for node, _ in node_counts.most_common(3)],
-            "partitions_scanned": partitions,
+            "partitions_executed": partitions,
+            "partitions_planned": sorted({p for record in runs for p in record.get("partitions_planned", [])}),
+            "subplans_removed": median_min_max([float(record.get("subplans_removed", 0)) for record in runs]),
             "timeout_count": sum(bool(record.get("timed_out")) for record in runs),
             "runs": runs,
         }
