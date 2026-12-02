@@ -71,8 +71,14 @@ def parse_explain_json(
         "top_plan_node_types": top_nodes,
         "shared_hit_blocks": int(root.get("Shared Hit Blocks", 0)),
         "shared_read_blocks": int(root.get("Shared Read Blocks", 0)),
-        "partitions_scanned": relation_names,
-        "subplans_removed": int(root.get("Subplans Removed", 0)),
+        "partitions_planned": relation_names,
+        "partitions_executed": sorted({
+            str(node["Relation Name"]) for node in nodes
+            if isinstance(node.get("Relation Name"), str)
+            and str(node["Relation Name"]).startswith(partition_prefix)
+            and float(node.get("Actual Loops", 0)) > 0
+        }),
+        "subplans_removed": sum(int(node.get("Subplans Removed", 0)) for node in nodes),
     }
 
 
@@ -217,7 +223,9 @@ def _explain_once(
         record["top_plan_node_types"] = []
         record["shared_hit_blocks"] = None
         record["shared_read_blocks"] = None
-        record["partitions_scanned"] = []
+        record["partitions_planned"] = []
+        record["partitions_executed"] = []
+        record["subplans_removed"] = 0
         plan_path.parent.mkdir(parents=True, exist_ok=True)
         plan_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         return record
@@ -275,6 +283,8 @@ def _measure_state(
             raise ValueError(f"{state}/{query_name}: result hash timeout; correctness UNVERIFIED")
         if expected_hashes is not None and (expected_hashes[query_name] is None or result_hash != expected_hashes[query_name]):
             raise ValueError(f"{state}/{query_name}: result hash differs from V0")
+        if query_name == "q10b_v2_window" and result_rows == 0:
+            raise ValueError("q10b must return nonempty results on the v2 window")
         result_hashes[query_name] = result_hash
         _save_checkpoint(checkpoint_dir / f"{query_name}_correctness.json", {
             "state": state, "query": query_name, "result_sha256": result_hash,
@@ -316,7 +326,7 @@ def _measure_state(
         partitions = sorted({
             partition
             for record in runs
-            for partition in record.get("partitions_scanned", [])
+            for partition in record.get("partitions_executed", [])
         })
         summaries[query_name] = {
             "result_sha256": result_hash,
@@ -328,7 +338,9 @@ def _measure_state(
             "shared_hit_blocks": None if censored else median_min_max(hit),
             "shared_read_blocks": None if censored else median_min_max(read),
             "top_plan_node_types": [node for node, _ in node_counts.most_common(3)],
-            "partitions_scanned": partitions,
+            "partitions_executed": partitions,
+            "partitions_planned": sorted({p for record in runs for p in record.get("partitions_planned", [])}),
+            "subplans_removed": median_min_max([float(record.get("subplans_removed", 0)) for record in runs]),
             "timeout_count": sum(bool(record.get("timed_out")) for record in runs),
             "runs": runs,
         }
@@ -519,10 +531,23 @@ def _run_variant_index(
     return result
 
 
-def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
+def validate_states(states: tuple[str, ...]) -> tuple[str, ...]:
+    """Require a same-machine baseline and reject typos rather than skip work."""
+    allowed = ("V0", "V1", "V2", "V3", "V4")
+    if not states or "V0" not in states or len(set(states)) != len(states) or set(states) - set(allowed):
+        raise ValueError("states must be unique V0-V4 names and include V0")
+    return tuple(state for state in allowed if state in states)
+
+
+def run_matrix(
+    database: str, source: Path, plan_root: Path,
+    selected_states: tuple[str, ...] = ("V0", "V1", "V2", "V3", "V4"),
+    supplementary_only: bool = False,
+) -> dict[str, Any]:
     """Run V0-V4 on one dedicated database, restoring baseline objects per state."""
     import psycopg
 
+    selected_states = validate_states(selected_states)
     dsn = _database_dsn(database)
     manifest = json.loads((source / "_MANIFEST.json").read_text(encoding="utf-8"))
     statements = {
@@ -531,6 +556,11 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
     }
     if len(statements) != 10:
         raise ValueError(f"expected 10 analytics queries, found {len(statements)}")
+    if supplementary_only:
+        if selected_states != ("V0", "V1", "V2", "V3", "V4"):
+            raise ValueError("supplementary q10b requires all five states")
+        path = PERFORMANCE_DIR / "q10b_v2_window.sql"
+        statements = {path.stem: _query_sql(path)}
     with psycopg.connect(dsn, autocommit=True) as connection:
         with connection.cursor() as cursor:
             cursor.execute("SET statement_timeout = '15min'")
@@ -549,7 +579,7 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
         projected_seconds = sum(
             float(record.get("execution_time_ms") or 900_000)
             for record in probe_plans.values()
-        ) / 1000.0 * 5 * (5 + 2)
+        ) / 1000.0 * len(selected_states) * (5 + 2)
         warmups = 1 if projected_seconds > 6 * 60 * 60 else 2
 
         v0 = _measure_state(
@@ -566,6 +596,8 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
             ("V3", "03_covering.sql", "m2_q10_sales_covering_idx"),
         )
         for state, filename, index_name in variant_specs:
+            if state not in selected_states:
+                continue
             matrix[state] = _run_variant_index(
                 connection, state, filename, index_name, statements,
                 warmups, 5, plan_root, expected_hashes,
@@ -573,17 +605,18 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
 
             _save_checkpoint(plan_root / state / "state_final.json", matrix[state])
 
-        view_sql = _read_view_definitions(connection)
-        partition_build = _setup_partitioned_copy(connection)
-        try:
-            matrix["V4"] = _measure_state(
-                connection, "V4", statements, warmups, 5, plan_root, expected_hashes
-            )
-            matrix["V4"].update(partition_build)
-            matrix["V4"]["storage"] = _partition_sizes(connection, "dw.fct_order_item")
-            _save_checkpoint(plan_root / "V4" / "state_final.json", matrix["V4"])
-        finally:
-            _restore_partitioned_copy(connection, view_sql)
+        if "V4" in selected_states:
+            view_sql = _read_view_definitions(connection)
+            partition_build = _setup_partitioned_copy(connection)
+            try:
+                matrix["V4"] = _measure_state(
+                    connection, "V4", statements, warmups, 5, plan_root, expected_hashes
+                )
+                matrix["V4"].update(partition_build)
+                matrix["V4"]["storage"] = _partition_sizes(connection, "dw.fct_order_item")
+                _save_checkpoint(plan_root / "V4" / "state_final.json", matrix["V4"])
+            finally:
+                _restore_partitioned_copy(connection, view_sql)
 
     best_by_query: dict[str, Any] = {}
     for query_name in statements:
@@ -619,6 +652,8 @@ def run_matrix(database: str, source: Path, plan_root: Path) -> dict[str, Any]:
                 else "two warm-ups; projected matrix is within six hours"
             ),
         },
+        "supplementary_only": supplementary_only,
+        "selected_states": list(selected_states),
         "states": matrix,
         "best_by_query": best_by_query,
     }
@@ -632,13 +667,15 @@ def main() -> int:
     parser.add_argument("--database", default="m2_scale")
     parser.add_argument("--source", type=Path, default=Path(".local/m2/data/large-seed42"))
     parser.add_argument("--output", type=Path, default=Path("codex/runs/M2.2/matrix_results.json"))
+    parser.add_argument("--supplementary-only", action="store_true", help="Measure nonempty q10b in all states")
+    parser.add_argument("--states", default="V0,V1,V2,V3,V4", help="Comma-separated states; V0 is always required")
     args = parser.parse_args()
     if args.action == "preflight":
         result: dict[str, Any] = {"server_settings": inspect_server(args.database)}
     elif args.action == "build-marts":
         result = build_marts(args.database)
     else:
-        result = run_matrix(args.database, args.source, args.output.parent / "plans")
+        result = run_matrix(args.database, args.source, args.output.parent / "plans", tuple(args.states.split(",")), args.supplementary_only)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
     print(json.dumps(result, sort_keys=True, default=str))

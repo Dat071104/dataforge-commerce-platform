@@ -22,6 +22,8 @@ Five runs per operation, each in a fresh subprocess. The OS file cache is warmed
 | polars.read | 0.3050 | 0.2925–0.3552 | 194.8 |
 | polars.write | 0.4415 | 0.4375–0.5190 | 465.9 |
 
+Operation semantics: read concatenates all orders and order-item CSV parts; filter selects delivered orders in 2024-Q1; join is items to orders by order_id; groupby sums integer net amount and counts distinct orders by province/month; write emits joined rows to zstd-compressed Parquet in a temporary directory. Each transformation reads its own inputs.
+
 ## Correctness and interpretation
 
 The group-by outputs (province × month, integer amount and order count) were sorted and compared exactly across all five pandas and Polars runs. Equality passed; shared result SHA-256 is `5e63825df7bcc5711d0f330b83561a69231f93ec7adc1f5d96ca42dba88b65ee`. Decimal amounts are converted to integer monetary units before aggregation. All five lazy-pipeline group outputs were also checked against the same pandas rows and match. Read consumes physical rows including exact redeliveries; filter, join, groupby and write deduplicate keys before analysis. The lazy pipeline is an additional complete pipeline, not an isolated operator comparison.
