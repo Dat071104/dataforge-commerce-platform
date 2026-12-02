@@ -1,7 +1,9 @@
 -- Target queries: q01_monthly_growth.sql, q10_explain_performance.sql, q10b_v2_window.sql.
 -- Predicate: q10b filters November 2024 (11/11); legacy q10 filters empty 2022.
 -- Expected plan change: monthly range partitions allow pruning for constrained
--- date queries. Keep the baseline B-tree access paths on the partitioned copy.
+-- date queries. Keep baseline leading B-tree access paths on the partitioned copy.
+-- Composite PK(order_item_id,order_date_key) is weaker than the original ID-only PK;
+-- the runner separately verifies global order_item_id uniqueness before swapping.
 CREATE TABLE dw.fct_order_item_m2_v4
   (LIKE dw.fct_order_item INCLUDING DEFAULTS)
   PARTITION BY RANGE (order_date_key);
@@ -34,3 +36,5 @@ CREATE TABLE dw.fct_order_item_m2_v4_default PARTITION OF dw.fct_order_item_m2_v
 
 -- After copying data, the runner recreates the three baseline B-tree paths on
 -- this parent and records their build times and sizes as the write-cost side.
+
+ALTER TABLE dw.fct_order_item_m2_v4 ADD PRIMARY KEY (order_item_id, order_date_key);

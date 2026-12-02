@@ -381,6 +381,22 @@ def _relation_sizes(connection: Any, qualified_name: str) -> dict[str, int]:
     }
 
 
+def _index_constraint_inventory(connection: Any, table: str) -> dict[str, Any]:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname='dw' AND tablename=%s ORDER BY indexname",
+            (table,),
+        )
+        indexes = [{"name": str(name), "definition": str(definition)} for name, definition in cursor.fetchall()]
+        cursor.execute(
+            "SELECT conname, contype, pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conrelid=%s::regclass ORDER BY conname", (f"dw.{table}",),
+        )
+        constraints = [{"name": str(name), "type": str(kind), "definition": str(definition)}
+                       for name, kind, definition in cursor.fetchall()]
+    return {"indexes": indexes, "constraints": constraints}
+
+
 def _partition_sizes(connection: Any, parent_name: str) -> dict[str, int]:
     with connection.cursor() as cursor:
         cursor.execute(
@@ -440,6 +456,7 @@ def _setup_partitioned_copy(connection: Any) -> dict[str, Any]:
     from psycopg import sql
 
     before = _row_total(connection, "fct_order_item")
+    baseline_inventory = _index_constraint_inventory(connection, "fct_order_item")
     views = _read_view_definitions(connection)
     started = time.perf_counter()
     index_build_seconds = 0.0
@@ -464,6 +481,10 @@ def _setup_partitioned_copy(connection: Any) -> dict[str, Any]:
                 )
             index_build_seconds = time.perf_counter() - index_started
             cursor.execute("ANALYZE dw.fct_order_item_m2_v4")
+            cursor.execute("SELECT count(*), count(DISTINCT order_item_id) FROM dw.fct_order_item_m2_v4")
+            copy_rows, distinct_ids = cursor.fetchone()
+            if copy_rows != distinct_ids:
+                raise ValueError("V4 copy has duplicate global order_item_id values")
             copied = _row_total(connection, "fct_order_item_m2_v4")
             if copied != before:
                 raise ValueError(f"V4 partition copy changed row count or sales total: {before} -> {copied}")
@@ -483,6 +504,9 @@ def _setup_partitioned_copy(connection: Any) -> dict[str, Any]:
         "before": before,
         "after": after,
         "views_recreated": sorted(views),
+        "distinct_order_item_ids": int(distinct_ids),
+        "baseline_inventory": baseline_inventory,
+        "partitioned_inventory": _index_constraint_inventory(connection, "fct_order_item"),
     }
 
 
@@ -587,6 +611,7 @@ def run_matrix(
             initial_warmups=probe_plans,
         )
         v0["storage"] = _relation_sizes(connection, "dw.fct_order_item")
+        v0["inventory"] = _index_constraint_inventory(connection, "fct_order_item")
         expected_hashes = v0["result_hashes"]
         matrix: dict[str, Any] = {"V0": v0}
         _save_checkpoint(plan_root / "V0" / "state_final.json", v0)

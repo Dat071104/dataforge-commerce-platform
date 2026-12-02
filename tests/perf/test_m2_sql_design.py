@@ -26,3 +26,9 @@ def test_q10_source_analysis_is_unwrapped_for_common_explain_runner() -> None:
     query = _query_sql(ROOT / "sql" / "analysis" / "q10_explain_performance.sql")
     assert "EXPLAIN" not in query.upper()
     assert "FROM dw.fct_order_item" in query
+
+
+def test_partition_copy_keeps_id_leading_primary_key_with_explicit_limitation() -> None:
+    sql = (M2_SQL / "04_partition_fct_order_item.sql").read_text(encoding="utf-8")
+    assert "PRIMARY KEY (order_item_id, order_date_key)" in sql
+    assert "weaker than the original ID-only PK" in sql
