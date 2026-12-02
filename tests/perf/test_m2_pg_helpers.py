@@ -158,3 +158,20 @@ def test_subset_matrix_requires_baseline_and_skips_unrequested_variants(tmp_path
     assert set(result["states"]) == {"V0", "V2"}
     assert variant.call_count == 1
     assert variant.call_args.args[1] == "V2"
+
+
+def test_q10b_empty_result_fails_closed(tmp_path: Path) -> None:
+    with patch("scripts.m2_pg_scale._query_result_hash", return_value=("empty", 0, False)):
+        with pytest.raises(ValueError, match="q10b must return nonempty"):
+            _measure_state(Mock(), "V0", {"q10b_v2_window": "SELECT 1 WHERE false"}, 2, 5, tmp_path, None)
+    assert not (tmp_path / "V0/state_checkpoint.json").exists()
+
+
+def test_q10b_uses_v2_window_without_modifying_legacy_sql() -> None:
+    from scripts.m2_pg_scale import ANALYSIS_DIR, PERFORMANCE_DIR, _query_sql
+
+    legacy = _query_sql(ANALYSIS_DIR / "q10_explain_performance.sql")
+    supplement = _query_sql(PERFORMANCE_DIR / "q10b_v2_window.sql")
+    assert "20220101 AND 20220131" in legacy
+    assert "20241101 AND 20241130" in supplement
+    assert supplement.replace("20241101 AND 20241130", "20220101 AND 20220131") == legacy
