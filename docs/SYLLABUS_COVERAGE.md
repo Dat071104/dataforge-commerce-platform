@@ -1,6 +1,6 @@
 # Canonical syllabus coverage · Weeks 1–9
 
-This matrix records the canonical W1–W9 coverage rows. The 18/11 report counts 56 IDs; W8-05 was added as NOT_RUN on 2026-12-01, bringing this table to 57 rows. Snapshot updated 2026-12-01 (ICT). The temporary Airflow VM remains off, and written mentor confirmation of the GCP/synthetic/change_seq substitution remains pending.
+This matrix records the canonical W1–W9 coverage rows. The 18/11 report counts 56 IDs; W8-05 was added as NOT_RUN on 2026-12-01, bringing this table to 57 rows. Snapshot updated 2026-12-02 (ICT). The temporary Airflow VM remains off, and written mentor confirmation of the GCP/synthetic/change_seq substitution remains pending.
 
 ## Status definitions and count
 
@@ -12,9 +12,9 @@ This matrix records the canonical W1–W9 coverage rows. The 18/11 report counts
 
 | Status | Rows |
 |---|---:|
-| MET | 29 |
-| PARTIAL | 16 |
-| NOT_RUN | 7 |
+| MET | 34 |
+| PARTIAL | 12 |
+| NOT_RUN | 6 |
 | MENTOR_CONFIRMATION_PENDING | 3 |
 | OUT_OF_SCOPE | 2 |
 | **Total** | **57** |
@@ -25,23 +25,23 @@ The count is a row-status roll-up only. It does not imply course completion, men
 
 | ID | Requirement | Evidence and verification | Status |
 |---|---|---|---|
-| W1-01 | Linux navigation, pipes, grep/awk/sed, permissions, cron, and SSH | The merged Lane D shell fixture uses pipe/grep/awk/sed, permissions, and a local CSV. Its README has an illustrative crontab entry and SSH security explanation. PR [#13](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) and its [exact-head Week 7 run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006) passed; an earlier [base CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43569053596) also records the Linux CLI test. The syllabus minimum does not require a real cron schedule or SSH host. | **MET** |
-| W1-02 | Branch, conventional commit, PR, review, and conflict | Repository history and PRs [#8](https://github.com/Dat071104/dataforge-commerce-platform/pull/8), [#10](https://github.com/Dat071104/dataforge-commerce-platform/pull/10), [#11](https://github.com/Dat071104/dataforge-commerce-platform/pull/11), [#9](https://github.com/Dat071104/dataforge-commerce-platform/pull/9), and [#13](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) show branch/PR work. A dedicated safe conflict-resolution exercise and independent reviewer verdict are not recorded. | **PARTIAL** |
-| W1-03 | VS Code, venv/uv, and Docker | The repository has a [Windows bootstrap](../scripts/bootstrap_windows.ps1), [operations runbook](operations_runbook.md), and Docker-based labs. An exact VS Code/uv setup or doctor/version receipt is not retained. | **PARTIAL** |
-| W1-04 | Explain Data Engineer vs Analyst/DS/ML Engineer and modern data stack | No concise verified explain-back or tool-role table was found in the reviewed artifacts. | **NOT_RUN** |
-| W1-05 | Public CSV fetch, row count, gzip, date folder, and PR | [Fetch script](../scripts/week1_fetch_csv.sh) and [fixture tests](../tests/week1/test_week1_fetch_csv.py) verify HTTPS URL rules, row counts, gzip, date partitioning, provenance, replay, and failure behavior. Tests serve a loopback fixture; no retained receipt proves a public fetch during the lane. PR [#8](https://github.com/Dat071104/dataforge-commerce-platform/pull/8) is merged. | **PARTIAL** |
-| W1-06 | MIT Missing Semester lessons | The [course tracker](course_tracker.md) has the official course link and intentionally empty completion/evidence cells. No completion is claimed. | **NOT_RUN** |
+| W1-01 | Linux navigation, pipes, grep/awk/sed, permissions, cron, and SSH | The merged Lane D shell fixture uses pipe/grep/awk/sed, permissions, and a local CSV. Its README has an illustrative crontab entry and SSH security explanation. PR [#13](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) and its [exact-head Week 7 run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006) passed; an earlier [base CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43569053596) also records the Linux CLI test. The [public-fetch receipt](evidence/m1/w1_public_fetch.json) records a real CSV download and replay. The syllabus minimum does not require a real cron schedule or SSH host. | **MET** |
+| W1-02 | Branch, conventional commit, PR, review, and conflict | Repository history and PRs [#8](https://github.com/Dat071104/dataforge-commerce-platform/pull/8), [#10](https://github.com/Dat071104/dataforge-commerce-platform/pull/10), [#11](https://github.com/Dat071104/dataforge-commerce-platform/pull/11), [#9](https://github.com/Dat071104/dataforge-commerce-platform/pull/9), and [#13](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) show branch/PR work. The [conflict exercise](learning/conflict_exercise.md) records a safe resolution; a [review comment on #62](https://github.com/Dat071104/dataforge-commerce-platform/pull/62#issuecomment-7319763716) covers the exercise and role map. | **MET** |
+| W1-03 | VS Code, venv/uv, and Docker | The [UV setup receipt](evidence/m1/env_uv_setup.txt), [Windows doctor receipt](evidence/m1/env_doctor_windows.txt), and [Git Bash doctor receipt](evidence/m1/env_doctor_gitbash.txt) record Python 3.11, uv, VS Code, and Docker checks; the [Windows bootstrap](../scripts/bootstrap_windows.ps1) and [operations runbook](operations_runbook.md) document setup. | **MET** |
+| W1-04 | Explain Data Engineer vs Analyst/DS/ML Engineer and modern data stack | The [role and modern-stack note](learning/de_roles_modern_stack.md) documents responsibilities, tools, handoffs, and service boundaries; a [review comment on #62](https://github.com/Dat071104/dataforge-commerce-platform/pull/62#issuecomment-7319763716) records review of the role map. | **MET** |
+| W1-05 | Public CSV fetch, row count, gzip, date folder, and PR | The [public-fetch receipt](evidence/m1/w1_public_fetch.json) records HTTP 200, 265 rows, gzip output, the dated partition, and a successful idempotent replay. The [fetch script](../scripts/week1_fetch_csv.sh) and [fixture tests](../tests/week1/test_week1_fetch_csv.py) verify HTTPS URL rules, row counts, gzip, date partitioning, provenance, and failure behavior; PR [#8](https://github.com/Dat071104/dataforge-commerce-platform/pull/8) is merged. | **MET** |
+| W1-06 | MIT Missing Semester lessons | The [course tracker](course_tracker.md) links the resource and the [study note](learning/w1-06-missing-semester.md); owner completion and evidence are intentionally empty. No completion is claimed. | **NOT_RUN** |
 
 ## Week 2 — Python for Data Engineering
 
 | ID | Requirement | Evidence and verification | Status |
 |---|---|---|---|
 | W2-01 | Python, typing, classes, exception handling, and logging | Typed Python packages, structured modules, and unit/integration tests exist under [src](../src/) and [tests](../tests/). Repository CI includes the Python regression suite. This is bounded code evidence, not course completion. | **MET** |
-| W2-02 | CSV/JSON/Parquet, APIs, pagination, retries, and rate limits | The [weather adapter](../src/dataforge/weather.py), [tests](../tests/test_weather.py), and [Mini3 API contract](cloud/week7/closure/mini3_api_contract.md) cover typed API responses, bounded retries, CSV/Parquet use, and JSON provenance. Pagination and a rate-limit fixture are not demonstrated for the selected API. | **PARTIAL** |
+| W2-02 | CSV/JSON/Parquet, APIs, pagination, retries, and rate limits | The [weather adapter](../src/dataforge/weather.py), [weather tests](../tests/test_weather.py), and [Mini3 API contract](cloud/week7/closure/mini3_api_contract.md) cover typed API responses, bounded retries, CSV/Parquet use, and JSON provenance. The [HTTP source guide](ingestion_http_source.md), [pagination evidence](evidence/m1/w2_github_pagination.json), and [HTTP source tests](../tests/test_http_source.py) demonstrate cursor/link pagination, bounded retries, and rate-limit handling. | **MET** |
 | W2-03 | Pandas vs Polars read/write/filter/join/groupby and trade-offs | Merged Lane D parity code reads CSV, filters, joins, groups, and round-trips Parquet in both libraries. The deterministic parity test passed in PR [#13](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) exact-head CI; [Week 7 attempt 2](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006) passed eight jobs with one expected keyless-compile skip. Timings use an eight-row fixture and are not a speedup claim. | **MET** |
 | W2-04 | Ruff, pytest, and project structure | The project has configured source/tests and CI quality checks. Merge-SHA base CI [43606510616](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43606510616) and Week 7 merge-SHA CI [43606510673](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43606510673) passed on f4d340f. | **MET** |
 | W2-05 | Mini1 public API to cleaned Parquet with unit tests | [Weather adapter tests](../tests/test_weather.py) cover the reusable Mini1 client; [Mini3 contract](cloud/week7/closure/mini3_api_contract.md) and [API-to-Gold receipt](cloud/week7/closure/api_to_gold_e2e_receipt.json) record its bounded reuse for one historical date and three locations. This does not imply a recurring API service. | **MET** |
-| W2-06 | Python for Data Engineers video playlist | The [course tracker](course_tracker.md) has a supplemental official Python reference; the exact video playlist and completion evidence are absent. | **NOT_RUN** |
+| W2-06 | Python for Data Engineers video playlist | The [course tracker](course_tracker.md) links a supplemental Python reference and the [study note](learning/w2-06-python-for-data-engineers.md); the exact playlist and completion evidence are absent. | **NOT_RUN** |
 
 ## Week 3 — SQL, modeling, and Power BI
 
@@ -54,7 +54,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | W3-05 | Power BI cardinality, direction, inactive/role-playing dates, bridge, and RLS | Merged Lane D's read-only [TMDL audit report](https://github.com/Dat071104/dataforge-commerce-platform/blob/3d3b4e47c015fe20b8f1e1e987bdca7388c48fc0/docs/process/lanes/d.md) found 15 relationships, an inactive delivery-date relationship, USERELATIONSHIP measures, one RLS role, and no bridge. Cardinality/direction are not explicitly declared, so full feature coverage is not claimed. [Exact-head Week 7 run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006) passed. | **PARTIAL** |
 | W3-06 | Mini2 retail star, PostgreSQL, ten queries, and Power BI revenue report | [P6.2 release record](releases/v1.0-local.md), [SQL analyses](../sql/analysis/), [PBIP project](../dashboards/P5/DataForge/DataForge.pbip), and retained screenshots evidence the synthetic Mini2. Fulfilled sales is a proxy, not accounting revenue. | **MET** |
 | W3-07 | 60-minute SQL test and mentor Mini1/Mini2 review | No timed-test result, mentor attendance, or review record was found. | **MENTOR_CONFIRMATION_PENDING** |
-| W3-08 | SQL/Power BI videos and Kimball reading | Links are in the [course tracker](course_tracker.md); no completion evidence is present. | **NOT_RUN** |
+| W3-08 | SQL/Power BI videos and Kimball reading | Links and the [study note](learning/w3-08-sql-powerbi-kimball.md) are in the [course tracker](course_tracker.md); no completion evidence is present. | **NOT_RUN** |
 
 ## Week 4 — Cloud platform and GCP mapping
 
@@ -66,7 +66,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | W4-04 | Key Vault/managed identity and least privilege | [IAM matrix](cloud/iam_matrix.md), [Week 7 security notes](cloud/week7/security_iam.md), and [security receipt](cloud/week7/security_iam_receipt.json) record keyless identities and scoped roles. No Secret Manager secret was needed for the retained keyless design; current effective permissions were not live-audited here. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: written mentor confirmation of the GCP, synthetic-data and change_seq substitutions is pending. | **MET** |
 | W4-05 | Mini1 Parquet to object storage and query in a warehouse | The [Mini3 API-to-Gold receipt](cloud/week7/closure/api_to_gold_e2e_receipt.json) records a real bounded weather request, immutable GCS Parquet/manifest, BigQuery landing, dbt, and three-row Gold result. This proves one historical slice, not a recurring service. | **MET** |
 | W4-06 | Cost model and budget alert | Historical usage and gross estimates are in [Week 7 cost and cleanup](cloud/week7/closure/iam_cost_cleanup.md) and [demo cost table](demo/week7_checkpoint/cost_table.md). The project budget alert (USD 20/month equivalent in the billing currency, alert-only, delivery not tested) is recorded in the [Week 7 operations record](cloud/week7/ops/README.md) and is the safety net in the [cost design](finops/cost_design.md). Reconciliation against a billing export is not claimed. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: written mentor confirmation of the GCP, synthetic-data and change_seq substitutions is pending. Billing-export reconciliation is a later follow-up. | **MET** |
-| W4-07 | AZ/DP learning material or adjacent cloud study | The [course tracker](course_tracker.md) includes a GCP-adjacent official learning path. No training completion or certification is recorded. | **NOT_RUN** |
+| W4-07 | AZ/DP learning material or adjacent cloud study | The [course tracker](course_tracker.md) includes a GCP-adjacent official learning path and the [study note](learning/w4-07-azure-fabric-certifications.md). No training completion or certification is recorded. | **NOT_RUN** |
 
 ## Week 5 — ETL/ELT and data architecture
 
@@ -76,7 +76,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | W5-02 | Parquet, Avro, ORC, Delta, and Iceberg | Parquet is used by the ingestion/Spark work; a local Delta operation is recorded in [table-format demo](cloud/week6/table_format_demo.md). Avro, ORC, and Iceberg are not demonstrated. | **PARTIAL** |
 | W5-03 | Partitioning, idempotency, incremental processing, and backfill | [Week 5 acceptance](cloud/week5/acceptance_matrix.md), recovery reports, and batch receipts record partitioned immutable data, sequence-based incremental loads, replay, tombstones, and backfill scenarios. | **MET** |
 | W5-04 | PostgreSQL updated_at incremental flow to date-partitioned Parquet/GCP Bronze | Merged Lane D's same-timestamp [cursor counterexample](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) shows why the accepted path uses monotonic change_seq. The updated_at baseline and full date-partitioned output are not complete as a literal syllabus exercise. | **PARTIAL** |
-| W5-05 | Kimball ETL Toolkit/freeCodeCamp learning materials | Resources are listed in the [course tracker](course_tracker.md); no completion evidence is recorded. | **NOT_RUN** |
+| W5-05 | Kimball ETL Toolkit/freeCodeCamp learning materials | Resources and the [study note](learning/w5-05-de-course-etl-toolkit.md) are listed in the [course tracker](course_tracker.md); no completion evidence is recorded. | **NOT_RUN** |
 
 ## Week 6 — Spark
 
@@ -86,7 +86,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | W6-02 | Broadcast/shuffle, skew/cache, partition tuning, and Spark UI | [Benchmark](cloud/week6/benchmark.md) records the measured broadcast result: 19.8% slower by median despite lower shuffle bytes. Event/plan evidence is retained; no authentic Spark UI screenshot is claimed, and skew/cache are not fully demonstrated. | **PARTIAL** |
 | W6-03 | NYC Taxi at scale, hour/zone aggregate, and Delta/Iceberg output | The local workload processed 13,069,067 rows, reconciled outputs, and wrote partitioned Parquet plus a local Delta example. Managed execution is tracked separately. [Final report](cloud/week6/final_report.md). | **MET** |
 | W6-04 | Run Spark locally and on a managed service | Local Spark acceptance plus the separately authorized S7-R Dataproc a4 batch: 2,964,624 input / 2,875,519 accepted / 89,105 rejected / 72,604 groups; checksum 1f298ea714cf125aa3f3bea601308baf74ee45222155fd892ff8528f1de50732. Driver/history, receipt and usage estimates are in [S7-R evidence](cloud/week6/evidence/c7-s7-a4-result-20261118.md), [cost log](cloud/week6/evidence/c7-s7-a4-cost-20261118.log), and [driver output](cloud/week6/evidence/c7-s7-a4-driver-history-summary.md). Invoice unavailable. | **MET** |
-| W6-05 | PySpark video courses | Courses/certificates excluded by F13; not tracked. | **OUT_OF_SCOPE** |
+| W6-05 | PySpark video courses | The [study note](learning/w6-05-pyspark.md) records the excluded course boundary; courses/certificates are OUT_OF_SCOPE under F13 and are not tracked as completed. | **OUT_OF_SCOPE** |
 
 ## Week 7 — Airflow, dbt, Mini3, and checkpoint
 
@@ -98,7 +98,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | W7-04 | dbt models/tests/snapshot/docs/lineage | The dbt project, lineage and SCD2 receipt are retained. Live dbt build/tests passed 49/49; Gold publication and same-run NO_OP evidence are recorded in Week 7 receipts. Warehouse catalog/Pages publication is not claimed. | **PARTIAL** |
 | W7-05 | Airflow orchestrates dbt | The 18/11 natural scheduled run completed the Airflow-to-Cloud Run dbt build and Gold publication; the S6 run and retry are also evidenced. The temporary VM was destroyed after acceptance; no current Airflow host is claimed. | **MET** |
 | W7-06 | Daily Mini3 Airflow wholly on GCP, with real error notification | One natural scheduled run plus the S3/S4 backfill and S6 retry completed on the temporary GCP VM; Monitoring incidents and receipt status are summarized in W7-02. The VM is torn down, so no recurring daily hosted Airflow is claimed. | **PARTIAL** |
-| W7-07 | Astronomer Airflow 101 and dbt Fundamentals | Courses and certificates are excluded by F13 and are not tracked. | **OUT_OF_SCOPE** |
+| W7-07 | Astronomer Airflow 101 and dbt Fundamentals | The [study note](learning/w7-07-airflow-dbt-fundamentals.md) records the excluded course boundary; courses and certificates are OUT_OF_SCOPE under F13 and are not tracked as completed. | **OUT_OF_SCOPE** |
 | W7-08 | Final mentor/team demo, architecture, and cost review | The walkthrough, technical defense and updated [cost table](demo/week7_checkpoint/cost_table.md) are ready with measured usage and a conservative gross estimate. No mentor/team presentation or feedback is recorded. | **MENTOR_CONFIRMATION_PENDING** |
 
 ## Cross-cutting limits
@@ -117,7 +117,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | W8-02 | Schema Registry with Avro/Protobuf and Debezium CDC | The [Week 8 ADR](week8/adr_cdc_streaming.md) and exact-head [T1–T7 CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/44109255554) verify Debezium Avro subjects, a nullable schema addition flowing through Spark/Delta, and rejection of a breaking schema (T6). Protobuf is not implemented. | **PARTIAL** |
 | W8-03 | Spark Structured Streaming or introductory Flink, including window, watermark, and state | T5 evidence in exact-head [T1–T7 CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/44109255554) records the 5-minute revenue window, 10-minute watermark, state operators, and exactly two rows dropped by the watermark in this synthetic fixture. Spark Structured Streaming is used; Flink is not part of this exercise. | **MET** |
 | W8-04 | Postgres CDC through Debezium, Kafka, Spark Streaming, and Delta/Iceberg with near-real-time updates | Exact-head [T1–T7 CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/44109255554) verifies Postgres-to-Silver row-hash parity (T1), restart/replay behavior (T2–T3), per-key LSN ordering (T4), windowed Gold updates (T5), schema evolution (T6), and matched Spark/Kafka offsets with lag-free catch-up (T7). [Retained evidence](week8/evidence/README.md) records the outcomes. This is a bounded local Compose exercise in CI, not a production service. | **MET** |
-| W8-05 | Confluent Kafka 101, Schema Registry 101, Flink 101[^w8-05] | [Apache Kafka 101](https://developer.confluent.io/courses/apache-kafka/events/) · [Schema Registry 101](https://developer.confluent.io/courses/schema-registry/key-concepts/) · [Apache Flink 101](https://developer.confluent.io/courses/apache-flink/intro/) | **NOT_RUN** |
+| W8-05 | Confluent Kafka 101, Schema Registry 101, Flink 101[^w8-05] | [Apache Kafka 101](https://developer.confluent.io/courses/apache-kafka/events/); [Schema Registry 101](https://developer.confluent.io/courses/schema-registry/key-concepts/); [Apache Flink 101](https://developer.confluent.io/courses/apache-flink/intro/); [study note](learning/w8-05-confluent-kafka-schema-registry-flink.md) | **NOT_RUN** |
 
 ## Week 9 — Data quality, observability, governance, DataOps (Mini-project 4, Checkpoint GĐ3)
 
