@@ -15,5 +15,9 @@
     "weather_daily.csv": "0309382961e6ee602a8f098c6922f66a25e55306f1dfd14aa98bf396fd0e7cff"
   },
   "generator": "dataforge.generator.generate",
-  "seed": 42
+  "seed": 42,
+  "marker_sha256_by_os": {
+    "nt": "0d41c217abf850d8ad1e8c97e80e312864113707e544472ba005b197e5384145",
+    "posix": "d1bf75f0f8e13d371571a7457e3ed7f7dcf6693dbeef847036b846b0e12b1f32"
+  }
 }
