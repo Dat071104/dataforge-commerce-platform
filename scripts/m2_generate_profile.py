@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import importlib
 import json
 import os
 import subprocess
@@ -32,27 +33,31 @@ class _ProcessMemoryCounters(ctypes.Structure):
     ]
 
 
-def _peak_working_set_bytes() -> int:
-    if os.name != "nt":
-        raise RuntimeError("M2 generator run receipts require Windows GetProcessMemoryInfo")
-    from ctypes import wintypes
+def _peak_working_set_bytes() -> tuple[int, str]:
+    if os.name == "nt":
+        from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    psapi = ctypes.WinDLL("psapi", use_last_error=True)
-    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-    psapi.GetProcessMemoryInfo.argtypes = (
-        wintypes.HANDLE,
-        ctypes.POINTER(_ProcessMemoryCounters),
-        wintypes.DWORD,
-    )
-    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
-    counters = _ProcessMemoryCounters()
-    counters.cb = ctypes.sizeof(counters)
-    if not psapi.GetProcessMemoryInfo(
-        kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
-    ):
-        raise ctypes.WinError(ctypes.get_last_error())
-    return int(counters.PeakWorkingSetSize)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi.GetProcessMemoryInfo.argtypes = (
+            wintypes.HANDLE,
+            ctypes.POINTER(_ProcessMemoryCounters),
+            wintypes.DWORD,
+        )
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+        counters = _ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        if not psapi.GetProcessMemoryInfo(
+            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return int(counters.PeakWorkingSetSize), "GetProcessMemoryInfo.PeakWorkingSetSize"
+    resource = importlib.import_module("resource")
+    usage = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    scale = 1 if sys.platform == "darwin" else 1024
+    method = "resource.getrusage.ru_maxrss_bytes" if scale == 1 else "resource.getrusage.ru_maxrss_kib"
+    return usage * scale, method
 
 
 def _default_output(profile: str, seed: int, run_date: date | None) -> Path:
@@ -98,6 +103,7 @@ def main() -> int:
         capture_output=True,
         text=True,
     ).stdout.strip()
+    peak_working_set_bytes, peak_memory_method = _peak_working_set_bytes()
     receipt = {
         "command": f".venv/Scripts/python.exe scripts/m2_generate_profile.py --profile {args.profile} --seed {args.seed}"
         + (f" --date {args.date.isoformat()}" if args.date is not None else ""),
@@ -107,7 +113,8 @@ def main() -> int:
         "seed": args.seed,
         "date": args.date.isoformat() if args.date is not None else None,
         "wall_seconds": round(wall_seconds, 3),
-        "peak_working_set_bytes": _peak_working_set_bytes(),
+        "peak_working_set_bytes": peak_working_set_bytes,
+        "peak_memory_method": peak_memory_method,
         "tables": manifest["tables"],
         "total_lines": manifest["total_lines"],
         "total_bytes": total_bytes + manifest_bytes,

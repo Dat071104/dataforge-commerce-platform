@@ -29,6 +29,8 @@ Order dates are sampled within each month using compound daily multipliers:
 
 Each table and month receives an independent NumPy PCG64 stream derived from `(seed, table ID, month)`. Generation writes one business month at a time. Item line counts are sampled from 2 through 8 with a mean of 5.05. The line rows use integer VND prices and discounts stored at four decimal places.
 
+Run receipts measure peak working set with the Windows `GetProcessMemoryInfo` counter. The Part X Linux VM uses the standard-library `resource.getrusage(RUSAGE_SELF).ru_maxrss` value, converted to bytes; the receipt records which counter was used.
+
 Product selection follows Zipf popularity with `s=1.1`. Two hot sellers own the second and third ranked products; their expected combined item share at the large product count is 12.1%. The most popular product remains with another marketplace seller so the hot-seller share stays within the 12–18% target without flattening product popularity.
 
 Customer province weights are HCM 0.36, HN 0.30, DN 0.08, and 0.052 for each of the other five provinces. These use the eight province IDs already present in DataForge weather data. At large scale the observed order shares are checked against each weight within one percentage point.
