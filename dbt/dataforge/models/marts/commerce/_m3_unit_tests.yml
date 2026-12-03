@@ -183,3 +183,5 @@ unit_tests:
       completed_refund_amount: 15
       return_count: 2
       collection_variance: 0
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
