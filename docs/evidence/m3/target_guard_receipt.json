@@ -62,5 +62,57 @@
       "out-of-window time travel",
       "provenance rewrite prevention"
     ]
+  },
+  "fix_round_2": {
+    "recorded_at_utc": "2026-12-03T06:16:21.460203+00:00",
+    "exit_code": 0,
+    "source_base_commit": "c2eb773db365d2b45aad6574b348a4e132736885",
+    "source_snapshot_sha256": "b969fe9b23efcc9601a095e00f698ba70479d19aa9a38e2488a71d8ae13c8c50",
+    "source_files": [
+      "scripts/m3_dbt.py",
+      "scripts/m3_preflight.py",
+      "scripts/m3_load_raw.py",
+      "dbt/dataforge/macros/generate_schema_name.sql",
+      "dbt/dataforge/macros/m3_target_guard.sql",
+      "dbt/dataforge/profiles.example.yml"
+    ],
+    "command_template": "python -m pytest tests/m3; python scripts/m3_dbt.py --profiles-dir <profile-dir> --check-only build",
+    "focused_tests_passed": 47,
+    "mypy": "PASS",
+    "sql_parser": "sqlglot 30.33.0 (locked repository environment)",
+    "query_allowlist": "One understood BigQuery SELECT/WITH query; all nonempty SQL headers and unapproved hooks/operations rejected; compiled query mandatory before write lifecycle",
+    "negative_controls": [
+      "sql_header INSERT",
+      "DELETE without FROM",
+      "multiple statements",
+      "MERGE",
+      "EXECUTE IMMEDIATE",
+      "unknown hook",
+      "unknown operation",
+      "unknown query template calls",
+      "missing original job",
+      "missing time travel"
+    ],
+    "real_m32_offline_compile_guard": {
+      "initial": {
+        "status": "PASS",
+        "target_name": "m3_dev",
+        "enabled_nodes": 44,
+        "enabled_m3_nodes": 42,
+        "incremental_nodes": 7,
+        "snapshot_nodes": 1,
+        "compile_mode": "Credential-free; adapter execute raises; get_relation mocked absent/present to exercise both branches"
+      },
+      "incremental": {
+        "status": "PASS",
+        "target_name": "m3_dev",
+        "enabled_nodes": 44,
+        "enabled_m3_nodes": 42,
+        "incremental_nodes": 7,
+        "snapshot_nodes": 1,
+        "compile_mode": "Credential-free; adapter execute raises; get_relation mocked absent/present to exercise both branches"
+      }
+    },
+    "compile_limit": "Credential-free compilation uses adapter execute rejection and mocks only relation existence; this verifies initial/incremental compilation and parser compatibility, not BigQuery execution. No live build/run."
   }
 }

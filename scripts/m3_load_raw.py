@@ -474,6 +474,9 @@ def load_gcs_csvs_to_bigquery(
     table_id = f"{project_id}.{dataset_id}.{table_name}"
     try:
         existing = bq_client.get_table(table_id)
+    except NotFound:
+        existing = None
+    if existing is not None:
         actual_rows = int(existing.num_rows or 0)
         if actual_rows == expected_rows:
             if not initial_load or not initial_load.get('job_id'):
@@ -515,8 +518,6 @@ def load_gcs_csvs_to_bigquery(
             f"existing table {table_id} has {actual_rows} rows != expected {expected_rows}; "
             "refusing blind append"
         )
-    except NotFound:
-        pass
 
     job_config = bigquery.LoadJobConfig(
         schema=schema,
