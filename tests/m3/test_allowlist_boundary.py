@@ -58,6 +58,19 @@ def test_unknown_operation_rejected():
         validate_manifest_boundary(data, expected_target_name='m3_dev', expected_project='p1')
 
 
+@pytest.mark.parametrize('name', ['not_null', 'unique', 'relationships', 'accepted_values'])
+def test_exact_standard_generic_test_template_compiles_to_read_only(name):
+    data = manifest('SELECT 1 AS violation', kind='test')
+    data['nodes']['model.dataforge.probe']['raw_code'] = (
+        '{{ test_' + name + '(**_dbt_generic_test_kwargs) }}{{ config(enabled=True) }}')
+    assert validate_manifest_boundary(data, expected_target_name='m3_dev',
+        expected_project='p1', require_compiled=True)['status'] == 'PASS'
+    data['nodes']['model.dataforge.probe']['compiled_code'] = 'DELETE target WHERE TRUE'
+    with pytest.raises(BoundaryViolationError):
+        validate_manifest_boundary(data, expected_target_name='m3_dev',
+                                  expected_project='p1', require_compiled=True)
+
+
 @pytest.mark.parametrize('missing', ['job', 'time_travel'])
 def test_missing_verification_never_submits_load_or_update(missing, monkeypatch):
     now = datetime.now(timezone.utc)
