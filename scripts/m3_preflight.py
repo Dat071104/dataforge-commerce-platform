@@ -105,10 +105,20 @@ def _node_enabled(node: dict[str, Any]) -> bool:
     return True
 
 
-def _assert_no_external_sql_writes(node_id: str, sql_text: str) -> None:
-    for match in _SQL_QUALIFIED_DATASET_RE.finditer(sql_text):
-        target_schema = match.group(1)
-        if target_schema != M3_DATASET:
+def _assert_no_external_sql_writes(
+    node_id: str, sql_text: str, expected_project: str | None = None
+) -> None:
+    pattern = re.compile(
+        r"\b(?:create\s+(?:or\s+replace\s+)?(?:table|view|schema)|"
+        r"insert\s+(?:into\s+)?|merge\s+(?:into\s+)?|delete\s+from\s+|"
+        r"update\s+|truncate\s+table\s+|drop\s+(?:table|view|schema)\s+|"
+        r"alter\s+(?:table|view|schema)\s+)\s*([`\w.\-]+)", re.I
+    )
+    for match in pattern.finditer(sql_text):
+        parts = match.group(1).replace('`', '').split('.')
+        target_schema = parts[-2] if len(parts) >= 2 else ''
+        if (target_schema != M3_DATASET or len(parts) not in (2, 3)
+                or (len(parts) == 3 and expected_project and parts[0] != expected_project)):
             raise BoundaryViolationError(
                 f"compiled DDL/DML in {node_id} writes outside {M3_DATASET}: {target_schema}"
             )
@@ -172,6 +182,12 @@ def validate_manifest_boundary(
                 )
             config = node.get("config") or {}
             if isinstance(config, dict):
+                for hook_key in ('pre-hook', 'post-hook', 'pre_hook', 'post_hook'):
+                    for hook in config.get(hook_key) or []:
+                        text = hook.get('sql', '') if isinstance(hook, dict) else str(hook)
+                        # M3 has no approved model hooks. Reject opaque macro calls too.
+                        if text.strip():
+                            raise BoundaryViolationError(f'unapproved hook in {node_id}: {hook_key}')
                 cfg_schema = config.get("schema")
                 if cfg_schema is not None and str(cfg_schema) != M3_DATASET:
                     # Wait: in dbt, custom config.schema is transformed by generate_schema_name into node.schema.
@@ -184,7 +200,7 @@ def validate_manifest_boundary(
             for sql_field in ("compiled_code", "raw_code"):
                 sql_text = node.get(sql_field)
                 if isinstance(sql_text, str) and sql_text:
-                    _assert_no_external_sql_writes(node_id, sql_text)
+                    _assert_no_external_sql_writes(node_id, sql_text, expected_project)
         elif expected_target_name in LEGACY_TARGETS:
             if enabled_m3_nodes:
                 raise BoundaryViolationError(
