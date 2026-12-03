@@ -36,5 +36,21 @@ Because `--target m3_dev` isolates the entire M3 warehouse inside one BigQuery d
 
 ## 5. Cloud isolation & raw GCS partitioning
 
+Every live warehouse command uses `scripts/m3_dbt.py --profiles-dir <private-profile-dir> build`
+(or `run`, `test`, `snapshot`, `docs generate`) with the pinned dbt Python environment.
+The wrapper parses and validates every enabled node's project/schema and rejects model hooks
+before dbt enters its schema-creation lifecycle. It then compiles, checks SQL destinations,
+and invokes the same target and variables. Direct live M3 commands fail during schema-name
+generation. The on-run-start guard is defense in depth, not the pre-write boundary.
+Use the wrapper's `--vars '<JSON>'` option before the command for bounded reruns.
+
+Raw-load resume requires matching private batch creation identities and unchanged approved
+resource configuration. Existing raw tables require exact schema, labels, original expiry,
+manifest and original successful WRITE_EMPTY job/source URIs. When modification metadata
+cannot establish immutability, duplicate-sensitive count, fingerprint sum and XOR controls
+compare current content with the original load-time snapshot; later destination writes are
+rejected. A missing seven-day time-travel snapshot fails closed. Verification runs preserve
+initial provenance and never refresh its expiry.
+
 - **Dataset boundary (`m3_dev`):** Target `m3_dev` routes all models/tests/snapshots/hooks to the single `m3_dev` dataset via `generate_schema_name.sql`, disables `DATAFORGE_DQ_RESULTS_ENABLED` (failing closed if enabled), sets `maximum_bytes_billed = 53687091200` (50 GiB runaway guard), `job_execution_timeout_seconds = 900`, and applies 30-day table expiration + synthetic labels.
 - **GCS landing prefix:** `m3/large-seed42/<manifest_sha>/table=<entity>/dt=<YYYY-MM-DD>/<file>.csv`. Monthly source files `part-YYYY-MM.csv` map to `dt=YYYY-MM-01` as an ingestion file-grouping key (not a per-row business date); static tables use `dt=2024-01-01`.
