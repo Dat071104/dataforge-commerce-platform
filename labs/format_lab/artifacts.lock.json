@@ -1,0 +1,38 @@
+{
+  "recorded_at": "2026-12-03T16:14:17.295988+00:00",
+  "artifacts": [
+    {
+      "artifact": "spark-avro_2.12",
+      "version": "3.5.9",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/spark/spark-avro_2.12/3.5.9/spark-avro_2.12-3.5.9.jar",
+      "sha512": "bdadbb21f06ae80555f5d802613e4c461d6e5fff3f04f1378fe586dcabcb5d81bb76cad37d2a604854d4a040d3de9dd4fd38e119c12cb5dd6b4f9fd1cc0d9660",
+      "publisher_sha1": "19e60546b565dd068f907540f6318c05cac2367a"
+    },
+    {
+      "artifact": "iceberg-spark-runtime-3.5_2.12",
+      "version": "1.10.0",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/iceberg/iceberg-spark-runtime-3.5_2.12/1.10.0/iceberg-spark-runtime-3.5_2.12-1.10.0.jar",
+      "sha512": "2ce6c02c8104a8ca2412a261abba7413964677db74ad96d25bd58e25abb7c27cbf94c7dc4cfa33eb12d05a2df04cb0074344983b09abbc43e4a1b4e4abf2b5e1",
+      "publisher_sha1": "e9e56f219ee65d302a96d598470365733b824018"
+    },
+    {
+      "artifact": "delta-spark_2.12",
+      "version": "3.3.3",
+      "url": "https://repo.maven.apache.org/maven2/io/delta/delta-spark_2.12/3.3.3/delta-spark_2.12-3.3.3.jar",
+      "sha512": "82b682cc9758dc3c387c96746d72397fdf740f456a3e3427431a824609f050b658bb145af27f1a7d2631c25e87ceccd90318ebca36ebfca5b2766a6515807660",
+      "publisher_sha1": "8083a378e42f6d04c5a78cb6e8566f59f4e9ed1c"
+    },
+    {
+      "artifact": "delta-storage",
+      "version": "3.3.3",
+      "url": "https://repo.maven.apache.org/maven2/io/delta/delta-storage/3.3.3/delta-storage-3.3.3.jar",
+      "sha512": "21f278567548e61d2c3808b3888af3529ada834ec78f6353c0cff3b7093d778eafa6c7bfdd1674cd313e68ef13e092adb22bbc26e966dd86c3e33a3c3e8781ec",
+      "publisher_sha1": "a5bf8cebb3a669f83b14a8f4a707545ed861303d"
+    }
+  ],
+  "compatibility_sources": [
+    "https://dlcdn.apache.org/spark/docs/3.5.9/",
+    "https://iceberg.apache.org/multi-engine-support/",
+    "https://iceberg.apache.org/releases/"
+  ]
+}
