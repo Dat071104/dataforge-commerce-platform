@@ -1,4 +1,4 @@
-"""Mandatory entry point for live M3 dbt commands, using the pinned dbt Python."""
+"""Repository-Python controller for live M3 commands using the pinned dbt CLI."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profiles-dir', type=Path, required=True)
     parser.add_argument('--vars', default='{}', help='Same JSON variables for validation and execution')
+    parser.add_argument('--check-only', action='store_true', help='Validate/compile without starting the write lifecycle')
     parser.add_argument('command', choices=['build', 'run', 'test', 'snapshot', 'docs'])
     parser.add_argument('args', nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -45,7 +46,9 @@ def main() -> int:
             return code
         manifest = json.loads((Path(tmp) / 'manifest.json').read_text(encoding='utf-8'))
         validate_manifest_boundary(manifest, expected_target_name='m3_dev',
-                                   expected_project=cfg['project_id'])
+                                   expected_project=cfg['project_id'], require_compiled=command == 'compile')
+    if args.check_only:
+        return 0
     return subprocess.call([str(executable), args.command, *common, *args.args], env=env)
 
 

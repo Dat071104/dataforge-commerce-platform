@@ -51,13 +51,7 @@ LEGACY_TARGETS = frozenset(
         "scd2_proof",
     }
 )
-_SQL_QUALIFIED_DATASET_RE = re.compile(
-    r"(?:create\s+(?:or\s+replace\s+)?(?:table|view)|insert\s+into|merge\s+into|"
-    r"delete\s+from|update\s+|truncate\s+table)\s+"
-    r"[`\"]?(?:[A-Za-z0-9_-]+)[`\"]?\."
-    r"[`\"]?([A-Za-z_][A-Za-z0-9_]*)[`\"]?\.",
-    re.IGNORECASE,
-)
+
 
 
 class BoundaryViolationError(RuntimeError):
@@ -105,23 +99,68 @@ def _node_enabled(node: dict[str, Any]) -> bool:
     return True
 
 
-def _assert_no_external_sql_writes(
-    node_id: str, sql_text: str, expected_project: str | None = None
+def _assert_read_only_query(
+    node_id: str, sql_text: str, *, template: bool = False
 ) -> None:
-    pattern = re.compile(
-        r"\b(?:create\s+(?:or\s+replace\s+)?(?:table|view|schema)|"
-        r"insert\s+(?:into\s+)?|merge\s+(?:into\s+)?|delete\s+from\s+|"
-        r"update\s+|truncate\s+table\s+|drop\s+(?:table|view|schema)\s+|"
-        r"alter\s+(?:table|view|schema)\s+)\s*([`\w.\-]+)", re.I
-    )
-    for match in pattern.finditer(sql_text):
-        parts = match.group(1).replace('`', '').split('.')
-        target_schema = parts[-2] if len(parts) >= 2 else ''
-        if (target_schema != M3_DATASET or len(parts) not in (2, 3)
-                or (len(parts) == 3 and expected_project and parts[0] != expected_project)):
-            raise BoundaryViolationError(
-                f"compiled DDL/DML in {node_id} writes outside {M3_DATASET}: {target_schema}"
-            )
+    """Only a single understood BigQuery SELECT/WITH query may reach dbt."""
+    try:
+        import sqlglot
+        from sqlglot import exp
+        from sqlglot.errors import ErrorLevel
+        from sqlglot.tokens import TokenType
+    except ImportError as exc:
+        raise BoundaryViolationError('SQL allowlist requires locked repository Python/sqlglot') from exc
+    try:
+        templated = template and ('{{' in sql_text or '{%' in sql_text)
+        if templated:
+            from jinja2 import Environment, TemplateSyntaxError
+            from jinja2 import nodes as jinja_nodes
+            allowed_calls = {
+                'config', 'ref', 'source', 'var', 'is_incremental',
+                'm3_surrogate_key', 'm3_unknown_key', 'm3_inferred_key',
+                'm3_dedupe_qualify', 'm3_scd2_intervals', 'm3_incremental_date_filter',
+            }
+            try:
+                template_tree = Environment().parse(sql_text)
+            except TemplateSyntaxError as exc:
+                raise ValueError('unsupported query template') from exc
+            for call in template_tree.find_all(jinja_nodes.Call):
+                if not isinstance(call.node, jinja_nodes.Name) or call.node.name not in allowed_calls:
+                    raise ValueError('unapproved query-template call')
+            for item in template_tree.find_all((jinja_nodes.Import, jinja_nodes.FromImport,
+                                                jinja_nodes.Include, jinja_nodes.Extends,
+                                                jinja_nodes.Assign, jinja_nodes.AssignBlock,
+                                                jinja_nodes.Macro, jinja_nodes.CallBlock)):
+                raise ValueError('unapproved query-template construct')
+            sql_text = re.sub(r'\{#.*?#\}|\{%.*?%\}', ' ', sql_text, flags=re.S)
+            sql_text = re.sub(r'\{\{\s*config\b.*?\}\}', ' ', sql_text, flags=re.S)
+            sql_text = re.sub(r'\{\{.*?\}\}', '__m3_expression__', sql_text, flags=re.S)
+        tokens = sqlglot.Dialect.get_or_raise('bigquery').tokenize(sql_text)
+        if not tokens or tokens[0].token_type not in (TokenType.SELECT, TokenType.WITH):
+            raise ValueError('statement must start with SELECT or WITH')
+        for index, token in enumerate(tokens):
+            if token.token_type == TokenType.SEMICOLON and index != len(tokens) - 1:
+                raise ValueError('multiple statements')
+            if token.token_type not in (TokenType.STRING, TokenType.IDENTIFIER):
+                if token.text.upper() in {
+                    'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'TRUNCATE', 'CREATE', 'DROP',
+                    'ALTER', 'EXPORT', 'LOAD', 'CALL', 'EXECUTE', 'BEGIN', 'DECLARE', 'SET',
+                    'INTO', 'COMMIT', 'ROLLBACK', 'GRANT', 'REVOKE',
+                }:
+                    raise ValueError('write or scripting keyword')
+        if templated:
+            # Only compilation can expand dbt expressions; the next mandatory pass
+            # parses the resulting complete query, before the write lifecycle.
+            return
+        statements = sqlglot.parse(sql_text, read='bigquery', error_level=ErrorLevel.RAISE)
+        if len(statements) != 1 or not isinstance(statements[0], exp.Query):
+            raise ValueError('not an understood read-only query')
+        if any(isinstance(node, exp.Command) for node in statements[0].walk()):
+            raise ValueError('unrecognized SQL command')
+    except (ValueError, sqlglot.errors.SqlglotError) as exc:
+        raise BoundaryViolationError(
+            f'SQL in {node_id} is outside m3_dev read-only SELECT/WITH allowlist: {exc}'
+        ) from exc
 
 
 def validate_manifest_boundary(
@@ -130,6 +169,7 @@ def validate_manifest_boundary(
     expected_target_name: str,
     expected_project: str | None = None,
     dq_results_enabled: bool = False,
+    require_compiled: bool = False,
 ) -> dict[str, Any]:
     """Validate dbt manifest target isolation, schemas, hooks, and store_failures."""
     metadata = manifest.get("metadata")
@@ -182,6 +222,9 @@ def validate_manifest_boundary(
                 )
             config = node.get("config") or {}
             if isinstance(config, dict):
+                header = config.get('sql_header')
+                if header is not None and (not isinstance(header, str) or header.strip()):
+                    raise BoundaryViolationError(f'unapproved sql_header in {node_id}')
                 for hook_key in ('pre-hook', 'post-hook', 'pre_hook', 'post_hook'):
                     for hook in config.get(hook_key) or []:
                         text = hook.get('sql', '') if isinstance(hook, dict) else str(hook)
@@ -197,10 +240,28 @@ def validate_manifest_boundary(
                         raise BoundaryViolationError(
                             f"store_failures test {node_id} declares external config.schema '{cfg_schema}'"
                         )
+            if node.get('resource_type') == 'operation':
+                known_operations = {
+                    'operation.dataforge.dataforge-on-run-start-0': '{{ m3_assert_isolated_target() }}',
+                    'operation.dataforge.dataforge-on-run-end-0': '{{ dq_write_run_results(results) }}',
+                }
+                if node_id not in known_operations or node.get('raw_code') != known_operations[node_id]:
+                    raise BoundaryViolationError(f'unapproved operation in {node_id}')
+                compiled_operation = node.get('compiled_code') or ''
+                if re.sub(r'/\*.*?\*/|--[^\n]*', '', compiled_operation, flags=re.S).strip():
+                    raise BoundaryViolationError(f'unapproved compiled operation in {node_id}')
+                continue
+            if node.get('resource_type') not in ('model', 'snapshot', 'seed', 'test'):
+                raise BoundaryViolationError(f'unapproved resource type in {node_id}')
+            if require_compiled and node.get('resource_type') != 'seed':
+                if not isinstance(node.get('compiled_code'), str) or not node['compiled_code'].strip():
+                    raise BoundaryViolationError(f'missing compiled read-only query in {node_id}')
             for sql_field in ("compiled_code", "raw_code"):
                 sql_text = node.get(sql_field)
                 if isinstance(sql_text, str) and sql_text:
-                    _assert_no_external_sql_writes(node_id, sql_text, expected_project)
+                    _assert_read_only_query(
+                        node_id, sql_text, template=sql_field == 'raw_code'
+                    )
         elif expected_target_name in LEGACY_TARGETS:
             if enabled_m3_nodes:
                 raise BoundaryViolationError(

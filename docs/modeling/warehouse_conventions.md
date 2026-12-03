@@ -31,15 +31,18 @@ Because `--target m3_dev` isolates the entire M3 warehouse inside one BigQuery d
 ## 4. Partitioning, lookback, and idempotency
 
 - **Large transaction facts (`fct_order_line`, `fct_payment`, `fct_return`):** `materialized='incremental'`, `incremental_strategy='insert_overwrite'`, partitioned by event `DATE` (`order_date`, `payment_date`, `return_date`), `require_partition_filter = true`, `on_schema_change = 'fail'`.
-- **Deterministic lookback (`as_of_date`):** Controlled by dbt var `m3_as_of_date` (pinned to the bulk fixture's max order date `2025-12-31`, never `CURRENT_DATE()` against 2024–2025 fixtures) and `m3_lookback_days` (default `3`, covering `[D-2, D-1, D]`). Initial full build scans full history; incremental reruns replace only the declared lookback partitions. Corrections older than `D-2` or event-date movements require explicit partition backfill (`m3_backfill_start_date` / `m3_backfill_end_date`) and are bounded by a fail-closed check.
+- **Deterministic lookback (`as_of_date`):** Controlled by dbt var `m3_as_of_date` (pinned to the bulk fixture's max order date `2025-12-31`, never `CURRENT_DATE()` against 2024â€“2025 fixtures) and `m3_lookback_days` (default `3`, covering `[D-2, D-1, D]`). Initial full build scans full history; incremental reruns replace only the declared lookback partitions. Corrections older than `D-2` or event-date movements require explicit partition backfill (`m3_backfill_start_date` / `m3_backfill_end_date`) and are bounded by a fail-closed check.
 - **Accumulating snapshot (`fct_order_fulfillment`):** `incremental_strategy='merge'` on `unique_key='order_id'`, partitioned by `ordered_date`, clustered by `province_id, order_status`.
 
 ## 5. Cloud isolation & raw GCS partitioning
 
 Every live warehouse command uses `scripts/m3_dbt.py --profiles-dir <private-profile-dir> build`
-(or `run`, `test`, `snapshot`, `docs generate`) with the pinned dbt Python environment.
+(or `run`, `test`, `snapshot`, `docs generate`). Run the controller with the repository
+Python environment; it invokes the designated pinned dbt CLI. The SQL allowlist uses
+the sqlglot version already pinned in the repository dependency locks.
 The wrapper parses and validates every enabled node's project/schema and rejects model hooks
-before dbt enters its schema-creation lifecycle. It then compiles, checks SQL destinations,
+before dbt enters its schema-creation lifecycle. Nonempty SQL headers and unknown start/end
+operations are rejected. It then compiles, accepts only one understood SELECT/WITH query,
 and invokes the same target and variables. Direct live M3 commands fail during schema-name
 generation. The on-run-start guard is defense in depth, not the pre-write boundary.
 Use the wrapper's `--vars '<JSON>'` option before the command for bounded reruns.
