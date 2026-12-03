@@ -1,0 +1,39 @@
+version: 2
+
+models:
+  - name: mart_sales_weather_daily
+    description: Contracted v1 province-day sales proxy and synthetic weather mart.
+    latest_version: 1
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: precipitation_mm
+        data_type: numeric
+      - name: temp_max_c
+        data_type: numeric
+      - name: is_rain_day
+        data_type: bool
+      - name: date_key
+        data_type: int64
+      - name: calendar_date
+        data_type: date
+      - name: province_key
+        data_type: string
+      - name: province_id
+        data_type: int64
+      - name: delivered_order_count
+        data_type: int64
+      - name: fulfilled_sales_proxy
+        data_type: numeric
+      - name: fulfilled_cogs_proxy
+        data_type: numeric
+      - name: gross_margin_proxy
+        data_type: numeric
+      - name: weather_source
+        data_type: string
+    versions:
+      - v: 1
+        defined_in: mart_sales_weather_daily
+        config:
+          alias: mart_sales_weather_daily

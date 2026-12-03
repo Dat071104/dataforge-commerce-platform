@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: int_commerce__orders_current
+    description: Current order snapshot reconciled with latest order_changes.
+  - name: int_commerce__customer_base_events
+    description: Ephemeral union of customer change events and base customers.
+  - name: int_commerce__customer_scd2_history
+    description: Effective-dated SCD2 customer intervals with key retention.
+  - name: int_commerce__product_enriched
+    description: Catalog products enriched with primary seller attributes.
+  - name: int_commerce__order_payments_agg
+    description: Pre-aggregated payment attempts and collections per order.
+  - name: int_commerce__order_shipments_agg
+    description: Pre-aggregated shipment and item delivery status per order.
+  - name: int_commerce__order_returns_agg
+    description: Pre-aggregated return counts and refunds per order.
+  - name: int_weather__daily_synthetic
+    description: Validated synthetic daily weather observations with null flags.

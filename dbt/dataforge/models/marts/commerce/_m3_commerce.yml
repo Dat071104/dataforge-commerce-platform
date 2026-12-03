@@ -1,0 +1,53 @@
+version: 2
+
+models:
+  - name: mart_order_reconciliation
+    description: Contracted v1 per-order financial reconciliation mart.
+    latest_version: 1
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: order_id
+        data_type: string
+      - name: order_date_key
+        data_type: int64
+      - name: order_date
+        data_type: date
+      - name: customer_key
+        data_type: string
+      - name: province_key
+        data_type: string
+      - name: province_id
+        data_type: int64
+      - name: order_status
+        data_type: string
+      - name: is_deleted
+        data_type: bool
+      - name: net_ordered_value
+        data_type: numeric
+      - name: fulfilled_sales_proxy
+        data_type: numeric
+      - name: fulfilled_cogs_proxy
+        data_type: numeric
+      - name: gross_margin_proxy
+        data_type: numeric
+      - name: attempted_payment_amount
+        data_type: numeric
+      - name: collected_amount
+        data_type: numeric
+      - name: payment_attempt_count
+        data_type: int64
+      - name: refund_amount
+        data_type: numeric
+      - name: completed_refund_amount
+        data_type: numeric
+      - name: return_count
+        data_type: int64
+      - name: collection_variance
+        data_type: numeric
+    versions:
+      - v: 1
+        defined_in: mart_order_reconciliation
+        config:
+          alias: mart_order_reconciliation

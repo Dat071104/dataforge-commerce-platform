@@ -1,0 +1,75 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: Conformed Vietnamese calendar dimension with Tet and public holidays.
+  - name: dim_province
+    description: Conformed province dimension shared across commerce and weather.
+  - name: dim_product
+    description: Product catalog dimension with primary seller and inferred member support.
+  - name: dim_customer
+    description: Effective-dated SCD2 customer dimension with inferred key retention.
+  - name: dim_promotion
+    description: Promotional campaign dimension with unknown sentinel.
+  - name: dim_junk_flags
+    description: Low-cardinality domain status and soft-delete flag dimension.
+  - name: bridge_order_promotion
+    description: Deduplicated order-to-promotion bridge with allocation weights.
+  - name: fct_order_line
+    description: Partitioned transaction fact at order_item_id grain with additivity metadata.
+    meta:
+      partition_column: order_date
+      require_partition_filter: true
+      lookback_days: 3
+      measures:
+        quantity: additive
+        unit_price: non_additive
+        discount_pct: non_additive
+        gross_item_value: additive
+        discount_amount: additive
+        net_order_value: additive
+        fulfilled_sales_proxy: additive
+        fulfilled_cogs_proxy: additive
+        gross_margin_proxy: additive
+  - name: fct_payment
+    description: Partitioned payment attempt fact covering failed retries and collections.
+    meta:
+      partition_column: payment_date
+      require_partition_filter: true
+      lookback_days: 3
+      measures:
+        payment_amount: additive
+        collected_amount: additive
+        attempt_count: additive
+  - name: fct_return
+    description: Partitioned completed return and refund fact at return_id grain.
+    meta:
+      partition_column: return_date
+      require_partition_filter: true
+      lookback_days: 3
+      measures:
+        refund_amount: additive
+        completed_refund_amount: additive
+        return_count: additive
+  - name: fct_order_fulfillment
+    description: Accumulating snapshot fact tracking order payment, shipping, and delivery milestones.
+    meta:
+      partition_column: ordered_date
+      measures:
+        order_item_count: additive
+        shipped_item_count: additive
+        delivered_item_count: additive
+        shipment_count: additive
+        days_order_to_first_paid: non_additive
+        days_order_to_first_ship: non_additive
+        days_ship_to_last_delivery: non_additive
+        is_late_over_3_days: non_additive
+  - name: fct_inventory_daily
+    description: Global daily product stock snapshot fact with semi-additive quantities.
+    meta:
+      partition_column: snapshot_date
+      require_partition_filter: true
+      measures:
+        quantity_in_stock: semi_additive
+        reorder_point: semi_additive
+        is_below_reorder: non_additive
