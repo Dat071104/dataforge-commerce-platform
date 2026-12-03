@@ -31,7 +31,7 @@ Because `--target m3_dev` isolates the entire M3 warehouse inside one BigQuery d
 ## 4. Partitioning, lookback, and idempotency
 
 - **Large transaction facts (`fct_order_line`, `fct_payment`, `fct_return`):** `materialized='incremental'`, `incremental_strategy='insert_overwrite'`, partitioned by event `DATE` (`order_date`, `payment_date`, `return_date`), `require_partition_filter = true`, `on_schema_change = 'fail'`.
-- **Deterministic lookback (`as_of_date`):** Controlled by dbt var `m3_as_of_date` (pinned to the bulk fixture's max order date `2025-12-31`, never `CURRENT_DATE()` against 2024â€“2025 fixtures) and `m3_lookback_days` (default `3`, covering `[D-2, D-1, D]`). Initial full build scans full history; incremental reruns replace only the declared lookback partitions. Corrections older than `D-2` or event-date movements require explicit partition backfill (`m3_backfill_start_date` / `m3_backfill_end_date`) and are bounded by a fail-closed check.
+- **Deterministic lookback (`as_of_date`):** Controlled by dbt var `m3_as_of_date` (pinned to the bulk fixture's max order date `2025-12-31`, never `CURRENT_DATE()` against 2024-2025 fixtures) and `m3_lookback_days` (default `3`, covering `[D-2, D-1, D]`). Initial full build scans full history; incremental reruns replace only the declared lookback partitions. Corrections older than `D-2` or event-date movements require explicit partition backfill (`m3_backfill_start_date` / `m3_backfill_end_date`) and are bounded by a fail-closed check.
 - **Accumulating snapshot (`fct_order_fulfillment`):** `incremental_strategy='merge'` on `unique_key='order_id'`, partitioned by `ordered_date`, clustered by `province_id, order_status`.
 
 ## 5. Cloud isolation & raw GCS partitioning
