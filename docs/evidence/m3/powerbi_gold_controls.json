@@ -1,6 +1,6 @@
 {
-  "status": "PASS",
-  "timestamp": "2026-12-03T08:04:41.071101+00:00",
+  "status": "SQL_EQUIVALENT_CONTROLS_PASS",
+  "timestamp": "2026-12-03T11:56:01.901611+00:00",
   "import_start": "2025-12-25",
   "import_end": "2025-12-31",
   "controls": {
@@ -11,6 +11,7 @@
       "delivered_orders": "33500",
       "average_order_value": "4604217.328358209",
       "collected_payments": "174344032500",
+      "collections_by_order_date": "174344032500",
       "completed_refunds": "14029993500",
       "delivered_orders_by_delivery_date": "33599",
       "rain_days": "33",
@@ -24,6 +25,7 @@
       "delivered_orders": "11927",
       "average_order_value": "4598333.361281127",
       "collected_payments": "62159062500",
+      "collections_by_order_date": "62159062500",
       "completed_refunds": "4998105000",
       "delivered_orders_by_delivery_date": "11960",
       "rain_days": "6",
@@ -34,6 +36,8 @@
   "exit_code": 0,
   "source_commit": "91f569a",
   "command_template": "Bounded SELECT controls on version1 consumer views for imported week, all provinces and HCM role; global inventory intentionally unchanged.",
-  "desktop_equality": "NOT VERIFIED until H-5 plugin refresh and DAX comparison",
-  "bytes_billed": 182452224
+  "desktop_equality": "NOT VERIFIED; SQL-equivalent controls only, no DAX-engine execution",
+  "bytes_billed": 182452224,
+  "context_receipt": "./powerbi_h5_replacement.json",
+  "evaluation_context": "Committed PBIP/TMDL as-is: native fact import ranges only, full calendar, no report/page/visual date filter; measure filters and HCM RLS applied where declared."
 }
