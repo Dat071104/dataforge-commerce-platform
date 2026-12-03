@@ -18,6 +18,20 @@ LABELS = {"team": "dataforge", "phase": "m4", "managed_by": "codex",
 FIELDS = "pk,updated_at,business_date,amount,status,is_deleted"
 
 
+def verify_recorded_object(blob: Any, expected: dict[str, Any], payload: bytes) -> None:
+    """Read-only replay check; missing recorded objects never gain new provenance."""
+    from google.api_core.exceptions import NotFound
+
+    try:
+        blob.reload()
+    except NotFound as exc:
+        raise ValueError("recorded transport object disappeared; refusing recreation") from exc
+    if (str(blob.generation) != expected["generation"]
+            or blob.time_created.isoformat() != expected["created"]
+            or blob.download_as_bytes(if_generation_match=int(blob.generation)) != payload):
+        raise ValueError("recorded immutable object provenance/content changed")
+
+
 def main() -> None:
     import pyarrow.parquet as pq  # type: ignore[import-untyped]
     from google.api_core.exceptions import NotFound, PreconditionFailed
@@ -124,6 +138,10 @@ def main() -> None:
     for name, payload in [(plan["objects"][0], parquet_bytes),
                           (plan["objects"][1], json.dumps(record, sort_keys=True).encode())]:
         blob = bucket.blob(name)
+        expected = provenance["objects"].get(name)
+        if expected is not None:
+            verify_recorded_object(blob, expected, payload)
+            continue
         try:
             blob.upload_from_string(payload, if_generation_match=0)
             blob.reload()
