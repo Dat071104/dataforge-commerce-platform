@@ -104,5 +104,31 @@
       "cleanup_deadline": "2027-01-02T00:00:00Z",
       "soft_delete_days": 7
     }
-  ]
+  ],
+  "execution_context": {
+    "command_template": ".venv/Scripts/python.exe scripts/m4_updated_at.py --parquet <verified-local-poll.parquet> --provenance <private-creation-record.json> --receipt <private-poll-receipt.json> --execute [--fail-after upload|load|publish]",
+    "source_command_template": "PYTHONPATH=src <vm-venv>/python scripts/m4_updated_at_source.py extract --output <new-poll.parquet> [--cursor <verified-cursor.json>]",
+    "poll_exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "source_extract_exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "injected_failure_exit_codes": {
+      "upload": 1,
+      "load": 1,
+      "publish_before_checkpoint": 1
+    },
+    "failure_timestamps_utc": {
+      "upload": "2026-12-03T16:14:55.964121+00:00",
+      "load": "2026-12-03T16:15:14.873782+00:00"
+    },
+    "publish_recovery_timestamp": "exact command timestamp not retained; original server jobs and collection timestamp remain recorded",
+    "poll2_poll3_timestamps": "per-command start/end not retained; no accepted cloud work rerun",
+    "context_limit": "command and exit metadata reconstructed from private stdout/stderr/.exit files; missing timing context explicitly unavailable"
+  }
 }
