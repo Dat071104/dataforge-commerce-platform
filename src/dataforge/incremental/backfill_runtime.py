@@ -32,7 +32,10 @@ def execute_plan(
     from google.api_core.exceptions import NotFound
     from google.cloud import bigquery
 
-    if plan["dataset"] != "m3_dev" or plan["entity"] != "m4_backfill_payments":
+    if plan["dataset"] != "m3_dev" or plan["entity"] not in {
+        "m4_backfill_payments",
+        "m4_backfill_payments_fix1",
+    }:
         raise ValueError("unapproved exact destination")
     if (
         isinstance(lease_seconds, bool)
@@ -46,9 +49,10 @@ def execute_plan(
     code_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     project = json.loads(Path("docs/cloud/target.json").read_text(encoding="utf-8"))["project_id"]
     dataset = project + ".m3_dev"
-    target = dataset + ".m4_backfill_payments"
-    lock = dataset + ".m4_backfill_writer"
-    checkpoints = dataset + ".m4_backfill_checkpoint"
+    suffix = "_fix1" if plan["entity"] == "m4_backfill_payments_fix1" else ""
+    target = dataset + ".m4_backfill_payments" + suffix
+    lock = dataset + ".m4_backfill_writer" + suffix
+    checkpoints = dataset + ".m4_backfill_checkpoint" + suffix
     original = json.loads(
         Path("codex/runs/M4/m4_resource_provenance.json").read_text(encoding="utf-8")
     )
@@ -106,8 +110,14 @@ def execute_plan(
     def save() -> None:
         receipt_path.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
 
-    def query(sql: str, job_id: str | None = None) -> list[Any]:
+    def query(
+        sql: str, job_id: str | None = None, frozen_rows_json: str | None = None
+    ) -> list[Any]:
         config = bigquery.QueryJobConfig(maximum_bytes_billed=50 * 1024**3, labels=LABELS)
+        if frozen_rows_json is not None:
+            config.query_parameters = [
+                bigquery.ScalarQueryParameter("frozen_rows_json", "STRING", frozen_rows_json)
+            ]
         if job_id:
             try:
                 job = bq.get_job(job_id)
@@ -196,6 +206,64 @@ def execute_plan(
     )
     if new_lock:
         query(f"INSERT INTO `{lock}` VALUES(NULL,0,TIMESTAMP '1970-01-01',NULL)")
+
+    def values(sql: str) -> tuple[SourceRow, ...]:
+        rows = []
+        for record in query(sql):
+            data = dict(record.items())
+            if data["amount"] is not None:
+                cents = data["amount"].quantize(Decimal("0.01"))
+                if cents != data["amount"]:
+                    raise ValueError("fractional cent loss")
+                data["amount"] = cents
+            rows.append(SourceRow(**data))
+        return tuple(rows)
+
+    from datetime import date
+
+    selected_dates = {date.fromisoformat(p["date"]) for p in plan["partitions"]}
+    before = values(
+        f"SELECT {FIELDS} FROM `{target}` WHERE business_date "
+        "BETWEEN DATE '2024-01-01' AND DATE '2025-12-31'"
+    )
+    full_source = values(f"SELECT {FIELDS} FROM `{stage}`")
+    if rows_hash(full_source) != plan["source_row_hash"]:
+        raise ValueError("warehouse source snapshot differs from frozen local plan")
+    # The managed footprint is explicit durable operation metadata. Legacy
+    # initialization is derived only from recorded completed partition receipts.
+    if "managed_dates" not in provenance:
+        completed_dates = query(f"SELECT DISTINCT partition_date FROM `{checkpoints}`")
+        provenance["managed_dates"] = sorted(
+            row.partition_date.isoformat() for row in completed_dates
+        )
+    managed_dates = {date.fromisoformat(day) for day in provenance["managed_dates"]}
+    if any(row.business_date not in managed_dates for row in before):
+        raise ValueError("target contains rows outside recorded managed footprint")
+    source_keys = {row.pk: row for row in full_source}
+    if any(
+        row.pk in source_keys and source_keys[row.pk].business_date != row.business_date
+        for row in before
+    ):
+        raise ValueError(
+            "date movement requires atomic linked-date rebuild; refused before publication"
+        )
+    candidate = [row for row in full_source if row.business_date in managed_dates | selected_dates]
+    validate_replacement(before, candidate, selected_dates)
+    # Verify all partitions before the first lease or data/checkpoint write,
+    # including backwards moves whose empty old date sorts after the new date.
+    for day in selected_dates:
+        if any(row.business_date == day for row in before) and not any(
+            row.business_date == day for row in candidate
+        ):
+            raise ValueError("empty replacement requires explicit rebuild before publication")
+    result["managed_footprint_before"] = sorted(day.isoformat() for day in managed_dates)
+    result["source_coverage"] = {
+        "minimum": min(row.business_date for row in full_source).isoformat(),
+        "maximum": max(row.business_date for row in full_source).isoformat(),
+    }
+    provenance["managed_dates"] = sorted(day.isoformat() for day in managed_dates | selected_dates)
+    provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+    save()
     # Immutable-source negatives can fail before taking a writer lease. Keep
     # the in-lease scalar and value checks below as well; a preflight alone is
     # not a publication boundary.
@@ -246,18 +314,6 @@ def execute_plan(
         f"(SELECT owner='{owner}' AND fence={fence} AND lease>CURRENT_TIMESTAMP() FROM `{lock}`)"
     )
 
-    def values(sql: str) -> tuple[SourceRow, ...]:
-        rows = []
-        for record in query(sql):
-            data = dict(record.items())
-            if data["amount"] is not None:
-                cents = data["amount"].quantize(Decimal("0.01"))
-                if cents != data["amount"]:
-                    raise ValueError("fractional cent loss")
-                data["amount"] = cents
-            rows.append(SourceRow(**data))
-        return tuple(rows)
-
     # Unconditional full bounded-source scalar controls precede date loops.
     query(f"""ASSERT (SELECT COUNT(*) FROM `{stage}`)>0 AS 'empty current source';
       ASSERT NOT EXISTS(SELECT pk FROM `{stage}` GROUP BY pk HAVING COUNT(*)>1)
@@ -271,22 +327,16 @@ def execute_plan(
         raise ValueError("warehouse source snapshot differs from frozen local plan")
     source_keys = {row.pk: row for row in full_source}
     for previous in before:
-        candidate = source_keys.get(previous.pk)
-        if candidate is not None and candidate.business_date != previous.business_date:
+        source_candidate = source_keys.get(previous.pk)
+        if (
+            source_candidate is not None
+            and source_candidate.business_date != previous.business_date
+        ):
             if (
-                not {previous.business_date.isoformat(), candidate.business_date.isoformat()}
+                not {previous.business_date.isoformat(), source_candidate.business_date.isoformat()}
                 <= outside_dates
             ):
                 raise ValueError("date movement crosses undeclared partitions")
-    selected_source = [row for row in full_source if row.business_date.isoformat() in outside_dates]
-    from datetime import date
-
-    validate_replacement(
-        before,
-        [row for row in before if row.business_date.isoformat() not in outside_dates]
-        + selected_source,
-        [date.fromisoformat(day) for day in outside_dates],
-    )
     untouched = [row for row in before if row.business_date.isoformat() not in outside_dates]
     result["untouched_before_hash"] = rows_hash(untouched)
     save()
@@ -320,8 +370,21 @@ def execute_plan(
             AS 'source count changed';
           ASSERT NOT EXISTS(SELECT pk FROM `{stage}` WHERE {where} GROUP BY pk HAVING COUNT(*)>1)
             AS 'duplicate candidate';
+          ASSERT NOT EXISTS((SELECT {FIELDS} FROM `{stage}` WHERE {where}) EXCEPT DISTINCT
+            (SELECT pk,updated_at,business_date,amount,status,is_deleted FROM
+              UNNEST(JSON_QUERY_ARRAY(@frozen_rows_json)) j,
+              UNNEST([STRUCT(JSON_VALUE(j,'$.pk') AS pk,
+                TIMESTAMP(JSON_VALUE(j,'$.updated_at')) AS updated_at,
+                DATE(JSON_VALUE(j,'$.business_date')) AS business_date,
+                CAST(JSON_VALUE(j,'$.amount') AS NUMERIC) AS amount,
+                JSON_VALUE(j,'$.status') AS status,
+                CAST(JSON_VALUE(j,'$.is_deleted') AS BOOL) AS is_deleted)])))
+            AS 'frozen typed partition mismatch';
           DELETE FROM `{target}` WHERE {where};
           INSERT INTO `{target}` ({FIELDS}) SELECT {FIELDS} FROM `{stage}` WHERE {where};
+          ASSERT NOT EXISTS(SELECT pk FROM `{target}`
+            WHERE business_date BETWEEN DATE '2024-01-01' AND DATE '2025-12-31'
+            GROUP BY pk HAVING COUNT(*)>1) AS 'global target duplicate key';
           ASSERT NOT EXISTS((SELECT {FIELDS} FROM `{target}` WHERE {where}) EXCEPT DISTINCT
              (SELECT {FIELDS} FROM `{stage}` WHERE {where})) AS 'published mismatch';
           ASSERT NOT EXISTS((SELECT {FIELDS} FROM `{stage}` WHERE {where}) EXCEPT DISTINCT
@@ -331,7 +394,25 @@ def execute_plan(
           UPDATE `{lock}` SET lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL {lease_seconds} SECOND)
             WHERE owner='{owner}' AND fence={fence};
           COMMIT TRANSACTION;"""
-        query(sql, job_id)
+        frozen = [
+            {
+                "pk": row.pk,
+                "updated_at": row.updated_at.isoformat(),
+                "business_date": row.business_date.isoformat(),
+                "amount": None if row.amount is None else str(row.amount),
+                "status": row.status,
+                "is_deleted": row.is_deleted,
+            }
+            for row in full_source
+            if row.business_date.isoformat() == day
+        ]
+        if (
+            len(frozen) != partition["rows"]
+            or rows_hash(row for row in full_source if row.business_date.isoformat() == day)
+            != partition["hash"]
+        ):
+            raise ValueError("frozen local partition plan differs before submission")
+        query(sql, job_id, json.dumps(frozen, sort_keys=True, separators=(",", ":")))
         actual = values(f"SELECT {FIELDS} FROM `{target}` WHERE {where}")
         if len(actual) != partition["rows"] or rows_hash(actual) != partition["hash"]:
             raise ValueError("postpublication typed hash mismatch")
