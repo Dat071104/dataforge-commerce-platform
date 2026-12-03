@@ -120,6 +120,8 @@ def _assert_read_only_query(
                 'm3_surrogate_key', 'm3_unknown_key', 'm3_inferred_key',
                 'm3_dedupe_qualify', 'm3_scd2_intervals', 'm3_incremental_date_filter',
                 'm3_assert_scalar',
+                'test_not_null', 'test_unique', 'test_relationships',
+                'test_accepted_values',
             }
             try:
                 template_tree = Environment().parse(sql_text)
@@ -140,6 +142,11 @@ def _assert_read_only_query(
             sql_text = re.sub(r'\{\{\s*m3_assert_scalar\(validation_sql\)\s*\}\}', ' ', sql_text)
             sql_text = re.sub(r'\{#.*?#\}|\{%.*?%\}', ' ', sql_text, flags=re.S)
             sql_text = re.sub(r'\{\{\s*config\b.*?\}\}', ' ', sql_text, flags=re.S)
+            sql_text = re.sub(
+                r'\{\{\s*test_(?:not_null|unique|relationships|accepted_values)'
+                r'\(\*\*_dbt_generic_test_kwargs\)\s*\}\}',
+                'select 1', sql_text,
+            )
             sql_text = re.sub(r'\{\{.*?\}\}', '__m3_expression__', sql_text, flags=re.S)
         tokens = sqlglot.Dialect.get_or_raise('bigquery').tokenize(sql_text)
         if not tokens or tokens[0].token_type not in (TokenType.SELECT, TokenType.WITH):

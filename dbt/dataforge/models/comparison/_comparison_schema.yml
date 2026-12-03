@@ -1,0 +1,104 @@
+version: 2
+models:
+- name: cmp_obt_order_line
+  description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
+  columns:
+  - name: order_item_id
+    description: Unique non-null comparison grain key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: order_date between date '2024-01-01' and date '2025-12-31'
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: order_date between date '2024-01-01' and date '2025-12-31'
+- name: cmp_hub_customer
+  description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
+  columns:
+  - name: customer_hub_key
+    description: Unique non-null comparison grain key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+- name: cmp_hub_product
+  description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
+  columns:
+  - name: product_hub_key
+    description: Unique non-null comparison grain key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+- name: cmp_hub_order
+  description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
+  columns:
+  - name: order_hub_key
+    description: Unique non-null comparison grain key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+- name: cmp_sat_customer
+  description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
+  columns:
+  - name: customer_version_key
+    description: Unique non-null comparison grain key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+- name: cmp_sat_product
+  description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
+  columns:
+  - name: product_hub_key
+    description: Unique non-null comparison grain key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+- name: cmp_sat_order
+  description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
+  columns:
+  - name: order_hub_key
+    description: Unique non-null comparison grain key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: order_date between date '2024-01-01' and date '2025-12-31'
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: order_date between date '2024-01-01' and date '2025-12-31'
+- name: cmp_link_order_line
+  description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
+  columns:
+  - name: order_line_link_key
+    description: Unique non-null comparison grain key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: order_date between date '2024-01-01' and date '2025-12-31'
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: order_date between date '2024-01-01' and date '2025-12-31'

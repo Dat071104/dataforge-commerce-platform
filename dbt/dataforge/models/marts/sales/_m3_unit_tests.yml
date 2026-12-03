@@ -1,0 +1,113 @@
+unit_tests:
+- name: sales_weather_daily_uses_conformed_grain_and_weather_rules
+  model: mart_sales_weather_daily
+  given:
+  - input: ref('fct_order_line')
+    rows:
+    - order_item_id: I-DAY-1
+      order_id: O-DAY-1
+      order_date_key: 20250102
+      order_date: '2025-01-02'
+      customer_key: CKEY-1
+      product_key: PKEY-1
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-1
+      customer_id: C-1
+      product_id: P-1
+      province_id: P-1
+      order_status: delivered
+      is_deleted: false
+      quantity: 2
+      unit_price: 50
+      discount_pct: 0.1
+      gross_item_value: 100
+      discount_amount: 10
+      net_order_value: 90
+      fulfilled_sales_proxy: 90
+      fulfilled_cogs_proxy: 40
+      gross_margin_proxy: 50
+    - order_item_id: I-DAY-2
+      order_id: O-DAY-2
+      order_date_key: 20250103
+      order_date: '2025-01-03'
+      customer_key: CKEY-1
+      product_key: PKEY-1
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-1
+      customer_id: C-1
+      product_id: P-1
+      province_id: P-1
+      order_status: delivered
+      is_deleted: false
+      quantity: 1
+      unit_price: 25
+      discount_pct: 0
+      gross_item_value: 25
+      discount_amount: 0
+      net_order_value: 25
+      fulfilled_sales_proxy: 25
+      fulfilled_cogs_proxy: 10
+      gross_margin_proxy: 15
+  - input: ref('fct_weather_daily')
+    rows:
+    - province_key: PRKEY-1
+      province_id: P-1
+      observation_date: '2025-01-02'
+      precipitation_mm: 12.5
+      temp_max_c: 30
+      is_rain_day: true
+      observation_date_key: 20250102
+      weather_source: synthetic
+    - province_key: PRKEY-1
+      province_id: P-1
+      observation_date: '2025-01-03'
+      precipitation_mm: 0
+      temp_max_c: 29
+      is_rain_day: false
+      observation_date_key: 20250103
+      weather_source: synthetic
+    - province_key: PRKEY-1
+      province_id: P-1
+      observation_date: '2025-01-04'
+      precipitation_mm: null
+      temp_max_c: null
+      is_rain_day: null
+      observation_date_key: 20250104
+      weather_source: synthetic
+  expect:
+    rows:
+    - calendar_date: '2025-01-02'
+      date_key: 20250102
+      province_id: P-1
+      delivered_order_count: 1
+      fulfilled_sales_proxy: 90
+      fulfilled_cogs_proxy: 40
+      gross_margin_proxy: 50
+      precipitation_mm: 12.5
+      temp_max_c: 30
+      is_rain_day: true
+      weather_source: synthetic
+    - calendar_date: '2025-01-03'
+      date_key: 20250103
+      province_id: P-1
+      delivered_order_count: 1
+      fulfilled_sales_proxy: 25
+      fulfilled_cogs_proxy: 10
+      gross_margin_proxy: 15
+      precipitation_mm: 0
+      temp_max_c: 29
+      is_rain_day: false
+      weather_source: synthetic
+    - calendar_date: '2025-01-04'
+      date_key: 20250104
+      province_id: P-1
+      delivered_order_count: 0
+      fulfilled_sales_proxy: 0
+      fulfilled_cogs_proxy: 0
+      gross_margin_proxy: 0
+      precipitation_mm: null
+      temp_max_c: null
+      is_rain_day: null
+      weather_source: synthetic
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'

@@ -1,0 +1,430 @@
+{
+  "status": "PASS",
+  "recorded_at_utc": "2026-12-03T07:41:46.514783+00:00",
+  "exit_code": 0,
+  "source_parent_commit": "9bf94ce",
+  "input_manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+  "command_template": "python scripts/m3_dbt.py --profiles-dir <profile-dir> build --select path:models/comparison; python <pattern-measurement-controller>",
+  "scope": "Same verified gold fixture, same dates/measure semantics; three fixed aggregate queries; architecture timing is not a universal ranking",
+  "range": [
+    "2024-01-01",
+    "2025-12-31"
+  ],
+  "cache_policy": "use_query_cache=false for every query; no warehouse cache flush or universal speed claim",
+  "repetitions": 3,
+  "queries": [
+    {
+      "query": "province_daily",
+      "architecture": "star",
+      "dry_run_bytes": 3271708622,
+      "median_duration_seconds": 1.032,
+      "runs": [
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 3271708622,
+          "bytes_billed": 3272605696,
+          "slot_ms": 96953,
+          "cache_hit": false,
+          "duration_seconds": 1.111
+        },
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 3271708622,
+          "bytes_billed": 3272605696,
+          "slot_ms": 96226,
+          "cache_hit": false,
+          "duration_seconds": 0.997
+        },
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 3271708622,
+          "bytes_billed": 3272605696,
+          "slot_ms": 101482,
+          "cache_hit": false,
+          "duration_seconds": 1.032
+        }
+      ]
+    },
+    {
+      "query": "province_daily",
+      "architecture": "obt",
+      "dry_run_bytes": 572951066,
+      "median_duration_seconds": 0.759,
+      "runs": [
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 572951066,
+          "bytes_billed": 573571072,
+          "slot_ms": 47498,
+          "cache_hit": false,
+          "duration_seconds": 1.464
+        },
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 572951066,
+          "bytes_billed": 573571072,
+          "slot_ms": 24170,
+          "cache_hit": false,
+          "duration_seconds": 0.759
+        },
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 572951066,
+          "bytes_billed": 573571072,
+          "slot_ms": 18550,
+          "cache_hit": false,
+          "duration_seconds": 0.743
+        }
+      ]
+    },
+    {
+      "query": "province_daily",
+      "architecture": "vault",
+      "dry_run_bytes": 6486219266,
+      "median_duration_seconds": 2.669,
+      "runs": [
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 6486219266,
+          "bytes_billed": 6486491136,
+          "slot_ms": 248848,
+          "cache_hit": false,
+          "duration_seconds": 2.669
+        },
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 6486219266,
+          "bytes_billed": 6486491136,
+          "slot_ms": 193468,
+          "cache_hit": false,
+          "duration_seconds": 2.822
+        },
+        {
+          "rows": 5848,
+          "result_sha256": "e5bd76f9cf2c8a133b729aea28b32fa5a113d70c3709dc66b268162aa92d4489",
+          "bytes_processed": 6486219266,
+          "bytes_billed": 6486491136,
+          "slot_ms": 212938,
+          "cache_hit": false,
+          "duration_seconds": 2.647
+        }
+      ]
+    },
+    {
+      "query": "category_monthly",
+      "architecture": "star",
+      "dry_run_bytes": 3183670639,
+      "median_duration_seconds": 0.994,
+      "runs": [
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 3183670639,
+          "bytes_billed": 3184525312,
+          "slot_ms": 123770,
+          "cache_hit": false,
+          "duration_seconds": 0.994
+        },
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 3183670639,
+          "bytes_billed": 3184525312,
+          "slot_ms": 109752,
+          "cache_hit": false,
+          "duration_seconds": 1.033
+        },
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 3183670639,
+          "bytes_billed": 3184525312,
+          "slot_ms": 100822,
+          "cache_hit": false,
+          "duration_seconds": 0.89
+        }
+      ]
+    },
+    {
+      "query": "category_monthly",
+      "architecture": "obt",
+      "dry_run_bytes": 678345678,
+      "median_duration_seconds": 0.505,
+      "runs": [
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 678345678,
+          "bytes_billed": 678428672,
+          "slot_ms": 16039,
+          "cache_hit": false,
+          "duration_seconds": 0.505
+        },
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 678345678,
+          "bytes_billed": 678428672,
+          "slot_ms": 15967,
+          "cache_hit": false,
+          "duration_seconds": 0.491
+        },
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 678345678,
+          "bytes_billed": 678428672,
+          "slot_ms": 14145,
+          "cache_hit": false,
+          "duration_seconds": 0.643
+        }
+      ]
+    },
+    {
+      "query": "category_monthly",
+      "architecture": "vault",
+      "dry_run_bytes": 6468828261,
+      "median_duration_seconds": 2.529,
+      "runs": [
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 6468828261,
+          "bytes_billed": 6469713920,
+          "slot_ms": 207337,
+          "cache_hit": false,
+          "duration_seconds": 2.362
+        },
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 6468828261,
+          "bytes_billed": 6469713920,
+          "slot_ms": 196713,
+          "cache_hit": false,
+          "duration_seconds": 2.744
+        },
+        {
+          "rows": 96,
+          "result_sha256": "a388506448f062beeeb7d5cf58dfc025107e11ce46899fef0a65dfdb8ac48df8",
+          "bytes_processed": 6468828261,
+          "bytes_billed": 6469713920,
+          "slot_ms": 206834,
+          "cache_hit": false,
+          "duration_seconds": 2.529
+        }
+      ]
+    },
+    {
+      "query": "historical_segment",
+      "architecture": "star",
+      "dry_run_bytes": 3187324393,
+      "median_duration_seconds": 1.024,
+      "runs": [
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 3187324393,
+          "bytes_billed": 3187671040,
+          "slot_ms": 147180,
+          "cache_hit": false,
+          "duration_seconds": 1.024
+        },
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 3187324393,
+          "bytes_billed": 3187671040,
+          "slot_ms": 143355,
+          "cache_hit": false,
+          "duration_seconds": 1.35
+        },
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 3187324393,
+          "bytes_billed": 3187671040,
+          "slot_ms": 188141,
+          "cache_hit": false,
+          "duration_seconds": 0.981
+        }
+      ]
+    },
+    {
+      "query": "historical_segment",
+      "architecture": "obt",
+      "dry_run_bytes": 643070516,
+      "median_duration_seconds": 0.56,
+      "runs": [
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 643070516,
+          "bytes_billed": 643825664,
+          "slot_ms": 16101,
+          "cache_hit": false,
+          "duration_seconds": 0.664
+        },
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 643070516,
+          "bytes_billed": 643825664,
+          "slot_ms": 14935,
+          "cache_hit": false,
+          "duration_seconds": 0.56
+        },
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 643070516,
+          "bytes_billed": 643825664,
+          "slot_ms": 15146,
+          "cache_hit": false,
+          "duration_seconds": 0.543
+        }
+      ]
+    },
+    {
+      "query": "historical_segment",
+      "architecture": "vault",
+      "dry_run_bytes": 6472482015,
+      "median_duration_seconds": 2.666,
+      "runs": [
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 6472482015,
+          "bytes_billed": 6472859648,
+          "slot_ms": 211267,
+          "cache_hit": false,
+          "duration_seconds": 2.224
+        },
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 6472482015,
+          "bytes_billed": 6472859648,
+          "slot_ms": 219386,
+          "cache_hit": false,
+          "duration_seconds": 2.728
+        },
+        {
+          "rows": 72,
+          "result_sha256": "288c2b6728fb7bf99429c4f3084cd41c829e5299df279528a434703a4a1e6b0e",
+          "bytes_processed": 6472482015,
+          "bytes_billed": 6472859648,
+          "slot_ms": 212287,
+          "cache_hit": false,
+          "duration_seconds": 2.666
+        }
+      ]
+    }
+  ],
+  "comparison_builds": [
+    {
+      "generated_at": "2026-12-03T07:36:31.964835Z",
+      "elapsed_seconds": 10.746904134750366,
+      "models": 8,
+      "adapter_processed_bytes": 0
+    },
+    {
+      "generated_at": "2026-12-03T07:38:41.865189Z",
+      "elapsed_seconds": 44.92392635345459,
+      "models": 8,
+      "adapter_processed_bytes": 8879143272
+    },
+    {
+      "generated_at": "2026-12-03T07:41:22.408220Z",
+      "elapsed_seconds": 3.4429171085357666,
+      "models": 8,
+      "adapter_processed_bytes": 0
+    }
+  ],
+  "storage": [
+    {
+      "model": "cmp_hub_customer",
+      "rows": 400001,
+      "logical_bytes": 31200079,
+      "expires": "2027-01-02T00:00:00+00:00"
+    },
+    {
+      "model": "cmp_hub_order",
+      "rows": 4000000,
+      "logical_bytes": 316000000,
+      "expires": "2027-01-02T00:00:00+00:00"
+    },
+    {
+      "model": "cmp_hub_product",
+      "rows": 5001,
+      "logical_bytes": 375079,
+      "expires": "2027-01-02T00:00:00+00:00"
+    },
+    {
+      "model": "cmp_link_order_line",
+      "rows": 20202632,
+      "logical_bytes": 6121397496,
+      "expires": "2027-01-02T00:00:00+00:00"
+    },
+    {
+      "model": "cmp_obt_order_line",
+      "rows": 20202632,
+      "logical_bytes": 1490314620,
+      "expires": "2027-01-02T00:00:00+00:00"
+    },
+    {
+      "model": "cmp_sat_customer",
+      "rows": 480001,
+      "logical_bytes": 71543809,
+      "expires": "2027-01-02T00:00:00+00:00"
+    },
+    {
+      "model": "cmp_sat_order",
+      "rows": 4000000,
+      "logical_bytes": 313440920,
+      "expires": "2027-01-02T00:00:00+00:00"
+    },
+    {
+      "model": "cmp_sat_product",
+      "rows": 5001,
+      "logical_bytes": 379981,
+      "expires": "2027-01-02T00:00:00+00:00"
+    }
+  ],
+  "source_snapshot_sha256": "3528c784d652e71e2f213365b02e18834ee7b348dd0153321e75a873dcbb8b5f",
+  "source_files": [
+    "dbt/dataforge/models/comparison/cmp_hub_customer.sql",
+    "dbt/dataforge/models/comparison/cmp_hub_order.sql",
+    "dbt/dataforge/models/comparison/cmp_hub_product.sql",
+    "dbt/dataforge/models/comparison/cmp_link_order_line.sql",
+    "dbt/dataforge/models/comparison/cmp_obt_order_line.sql",
+    "dbt/dataforge/models/comparison/cmp_sat_customer.sql",
+    "dbt/dataforge/models/comparison/cmp_sat_order.sql",
+    "dbt/dataforge/models/comparison/cmp_sat_product.sql"
+  ],
+  "query_contracts": {
+    "province_daily": [
+      "order_date",
+      "province_id",
+      "sum fulfilled_sales_proxy"
+    ],
+    "category_monthly": [
+      "month_start",
+      "category",
+      "sum fulfilled_sales_proxy"
+    ],
+    "historical_segment": [
+      "month_start",
+      "historical customer segment from order-date-asof key",
+      "sum fulfilled_sales_proxy"
+    ]
+  }
+}

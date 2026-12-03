@@ -1,0 +1,787 @@
+unit_tests:
+- name: order_line_customer_as_of_uses_half_open_boundaries
+  model: fct_order_line
+  overrides:
+    macros:
+      is_incremental: false
+  given:
+  - input: ref('int_commerce__orders_current')
+    rows:
+    - order_id: O-B1
+      customer_id: C-1
+      order_date: '2024-01-31'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-B2
+      customer_id: C-1
+      order_date: '2024-02-01'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-B3
+      customer_id: C-1
+      order_date: '2024-03-01'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+  - input: ref('stg_commerce__order_items')
+    rows:
+    - order_item_id: I-B1
+      order_id: O-B1
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+    - order_item_id: I-B2
+      order_id: O-B2
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+    - order_item_id: I-B3
+      order_id: O-B3
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+  - input: ref('dim_customer')
+    rows:
+    - customer_key: "A6708EF0\
+        3C952CE6\
+        BE7493D3\
+        D69537B6\
+        83A2EA64\
+        2B9D75E5\
+        6777E661\
+        B63CA2FA"
+      customer_id: C-1
+      segment: Regular
+      province_id: P-1
+      signup_date: '2024-01-01'
+      valid_from: '2024-01-01'
+      valid_to: '2024-02-01'
+      is_current: false
+      version_seq: 1
+      is_inferred: false
+      is_unknown: false
+    - customer_key: "90F6613B\
+        95926A04\
+        2A5A6235\
+        9A156A00\
+        3A3C321D\
+        3CFDD45D\
+        3A08517F\
+        C6622EB2"
+      customer_id: C-1
+      segment: VIP
+      province_id: P-2
+      signup_date: '2024-01-01'
+      valid_from: '2024-02-01'
+      valid_to: '2024-03-01'
+      is_current: false
+      version_seq: 4
+      is_inferred: false
+      is_unknown: false
+    - customer_key: "FA3A0905\
+        37727BFF\
+        199008EA\
+        14F25D52\
+        F139EF8F\
+        B4E05BEA\
+        FE392DB0\
+        CB49ADE8"
+      customer_id: C-1
+      segment: Premium
+      province_id: P-3
+      signup_date: '2024-01-01'
+      valid_from: '2024-03-01'
+      valid_to: null
+      is_current: true
+      version_seq: 3
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_product')
+    rows:
+    - product_key: PKEY-1
+      product_id: P-1
+      category: Cat
+      subcategory: Subcat
+      base_price: 10
+      unit_cogs: 4
+      primary_seller_id: S-1
+      primary_seller_name: Seller
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_province')
+    rows:
+    - province_key: PRKEY-1
+      province_id: P-1
+      province_name: Province 1
+      region_name: North
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_junk_flags')
+    rows:
+    - junk_flags_key: JKEY-1
+      domain_scope: order
+      status_code: delivered
+      secondary_code: null
+      is_deleted: false
+      is_unknown: false
+  expect:
+    rows:
+    - order_item_id: I-B1
+      customer_key: "A6708EF0\
+        3C952CE6\
+        BE7493D3\
+        D69537B6\
+        83A2EA64\
+        2B9D75E5\
+        6777E661\
+        B63CA2FA"
+    - order_item_id: I-B2
+      customer_key: "90F6613B\
+        95926A04\
+        2A5A6235\
+        9A156A00\
+        3A3C321D\
+        3CFDD45D\
+        3A08517F\
+        C6622EB2"
+    - order_item_id: I-B3
+      customer_key: "FA3A0905\
+        37727BFF\
+        199008EA\
+        14F25D52\
+        F139EF8F\
+        B4E05BEA\
+        FE392DB0\
+        CB49ADE8"
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: order_line_event_date_move_backfills_old_and_new_range
+  model: fct_order_line
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      m3_as_of_date: '2025-12-31'
+      m3_lookback_days: 3
+      m3_backfill_start_date: '2025-12-29'
+      m3_backfill_end_date: '2025-12-31'
+  given:
+  - input: this
+    rows:
+    - order_item_id: I-MOVE
+      order_date: '2025-12-29'
+  - input: ref('int_commerce__orders_current')
+    rows:
+    - order_id: O-MOVE
+      customer_id: C-1
+      order_date: '2025-12-31'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+  - input: ref('stg_commerce__order_items')
+    rows:
+    - order_item_id: I-MOVE
+      order_id: O-MOVE
+      product_id: P-1
+      quantity: 1
+      unit_price: 100
+      discount_pct: 0
+  - input: ref('dim_customer')
+    rows:
+    - customer_key: CKEY-1
+      customer_id: C-1
+      segment: Regular
+      province_id: P-1
+      signup_date: '2023-01-01'
+      valid_from: '2023-01-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_product')
+    rows:
+    - product_key: PKEY-1
+      product_id: P-1
+      category: Cat
+      subcategory: Subcat
+      base_price: 100
+      unit_cogs: 40
+      primary_seller_id: S-1
+      primary_seller_name: Seller
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_province')
+    rows:
+    - province_key: PRKEY-1
+      province_id: P-1
+      province_name: Province 1
+      region_name: North
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_junk_flags')
+    rows:
+    - junk_flags_key: JKEY-1
+      domain_scope: order
+      status_code: delivered
+      secondary_code: null
+      is_deleted: false
+      is_unknown: false
+  expect:
+    rows:
+    - order_item_id: I-MOVE
+      order_date: '2025-12-31'
+      net_order_value: 100
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: dim_customer_retains_reserved_key_for_resolved_first_version
+  model: int_commerce__customer_scd2_history
+  given:
+  - input: ref('int_commerce__customer_base_events')
+    rows: SELECT CAST('C-2' AS STRING) AS customer_id, CAST('Regular' AS STRING) AS segment, CAST('P-1' AS STRING)
+      AS province_id, CAST('2024-06-01' AS DATE) AS signup_date, CAST('2024-06-01' AS DATE) AS effective_from, CAST('2024-06-01
+      08:00:00+00' AS TIMESTAMP) AS recorded_at, CAST('1' AS INT64) AS change_version
+    format: sql
+  expect:
+    rows:
+    - customer_key: "326b23ae\
+        aee16dfc\
+        1fc24142\
+        e52daa61\
+        94e1b76c\
+        a6ff74c3\
+        a0db0f21\
+        bba00cb7"
+      customer_id: C-2
+      segment: Regular
+      province_id: P-1
+      signup_date: '2024-06-01'
+      valid_from: '2024-06-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: promotion_allocation_cardinalities_and_lexical_residual
+  model: bridge_order_promotion
+  given:
+  - input: ref('stg_commerce__order_promotions')
+    rows:
+    - order_id: O1
+      promotion_id: A
+    - order_id: O2
+      promotion_id: A
+    - order_id: O2
+      promotion_id: B
+    - order_id: O3
+      promotion_id: A
+    - order_id: O3
+      promotion_id: B
+    - order_id: O3
+      promotion_id: C
+    - order_id: O6
+      promotion_id: A
+    - order_id: O6
+      promotion_id: B
+    - order_id: O6
+      promotion_id: C
+    - order_id: O6
+      promotion_id: D
+    - order_id: O6
+      promotion_id: E
+    - order_id: O6
+      promotion_id: F
+  - input: ref('dim_promotion')
+    rows:
+    - promotion_key: PK-A
+      promotion_id: A
+    - promotion_key: PK-B
+      promotion_id: B
+    - promotion_key: PK-C
+      promotion_id: C
+    - promotion_key: PK-D
+      promotion_id: D
+    - promotion_key: PK-E
+      promotion_id: E
+    - promotion_key: PK-F
+      promotion_id: F
+  - input: ref('int_commerce__orders_current')
+    rows:
+    - order_id: O1
+    - order_id: O2
+    - order_id: O3
+    - order_id: O6
+  expect:
+    rows:
+    - order_id: O1
+      promotion_id: A
+      order_promotion_count: 1
+      allocation_weight: 1.0
+    - order_id: O2
+      promotion_id: A
+      order_promotion_count: 2
+      allocation_weight: 0.5
+    - order_id: O2
+      promotion_id: B
+      order_promotion_count: 2
+      allocation_weight: 0.5
+    - order_id: O3
+      promotion_id: A
+      order_promotion_count: 3
+      allocation_weight: 0.333333
+    - order_id: O3
+      promotion_id: B
+      order_promotion_count: 3
+      allocation_weight: 0.333333
+    - order_id: O3
+      promotion_id: C
+      order_promotion_count: 3
+      allocation_weight: 0.333334
+    - order_id: O6
+      promotion_id: A
+      order_promotion_count: 6
+      allocation_weight: 0.166667
+    - order_id: O6
+      promotion_id: B
+      order_promotion_count: 6
+      allocation_weight: 0.166667
+    - order_id: O6
+      promotion_id: C
+      order_promotion_count: 6
+      allocation_weight: 0.166667
+    - order_id: O6
+      promotion_id: D
+      order_promotion_count: 6
+      allocation_weight: 0.166667
+    - order_id: O6
+      promotion_id: E
+      order_promotion_count: 6
+      allocation_weight: 0.166667
+    - order_id: O6
+      promotion_id: F
+      order_promotion_count: 6
+      allocation_weight: 0.166665
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: fulfillment_partial_order_waits_for_last_required_delivery
+  model: fct_order_fulfillment
+  overrides:
+    macros:
+      is_incremental: false
+  given:
+  - input: ref('int_commerce__orders_current')
+    rows:
+    - order_id: O-PART
+      customer_id: C-1
+      order_date: '2024-05-01'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-COMP
+      customer_id: C-1
+      order_date: '2024-05-01'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+  - input: ref('int_commerce__order_payments_agg')
+    rows:
+    - order_id: O-PART
+      first_paid_date: '2024-05-02'
+    - order_id: O-COMP
+      first_paid_date: '2024-05-02'
+  - input: ref('int_commerce__order_shipments_agg')
+    rows:
+    - order_id: O-PART
+      first_shipped_date: '2024-05-03'
+      last_delivered_date: null
+      order_item_count: 2
+      shipped_item_count: 1
+      delivered_item_count: 1
+      shipment_count: 1
+    - order_id: O-COMP
+      first_shipped_date: '2024-05-03'
+      last_delivered_date: '2024-05-08'
+      order_item_count: 2
+      shipped_item_count: 2
+      delivered_item_count: 2
+      shipment_count: 2
+  - input: ref('dim_customer')
+    rows:
+    - customer_key: CKEY-1
+      customer_id: C-1
+      segment: Regular
+      province_id: P-1
+      signup_date: '2023-01-01'
+      valid_from: '2023-01-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_province')
+    rows:
+    - province_key: PRKEY-1
+      province_id: P-1
+      province_name: Province 1
+      region_name: North
+      is_inferred: false
+      is_unknown: false
+  expect:
+    rows:
+    - order_id: O-PART
+      first_shipped_date: '2024-05-03'
+      last_delivered_date: null
+      order_item_count: 2
+      shipped_item_count: 1
+      delivered_item_count: 1
+      shipment_count: 1
+      days_ship_to_last_delivery: null
+    - order_id: O-COMP
+      first_shipped_date: '2024-05-03'
+      last_delivered_date: '2024-05-08'
+      order_item_count: 2
+      shipped_item_count: 2
+      delivered_item_count: 2
+      shipment_count: 2
+      days_ship_to_last_delivery: 5
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: order_line_incremental_lookback_includes_d_minus_2_excludes_d_minus_3
+  model: fct_order_line
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      m3_as_of_date: '2025-12-31'
+      m3_lookback_days: 3
+  given:
+  - input: this
+    rows:
+    - order_item_id: I-OLD
+      order_date: '2025-12-27'
+  - input: ref('int_commerce__orders_current')
+    rows:
+    - order_id: O-D3
+      customer_id: C-1
+      order_date: '2025-12-28'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-D2
+      customer_id: C-1
+      order_date: '2025-12-29'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-D1
+      customer_id: C-1
+      order_date: '2025-12-30'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-D0
+      customer_id: C-1
+      order_date: '2025-12-31'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+  - input: ref('stg_commerce__order_items')
+    rows:
+    - order_item_id: I-D3
+      order_id: O-D3
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+    - order_item_id: I-D2
+      order_id: O-D2
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+    - order_item_id: I-D1
+      order_id: O-D1
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+    - order_item_id: I-D0
+      order_id: O-D0
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+  - input: ref('dim_customer')
+    rows:
+    - customer_key: CKEY-1
+      customer_id: C-1
+      segment: Regular
+      province_id: P-1
+      signup_date: '2023-01-01'
+      valid_from: '2023-01-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_product')
+    rows:
+    - product_key: PKEY-1
+      product_id: P-1
+      category: Cat
+      subcategory: Subcat
+      base_price: 10
+      unit_cogs: 4
+      primary_seller_id: S-1
+      primary_seller_name: Seller
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_province')
+    rows:
+    - province_key: PRKEY-1
+      province_id: P-1
+      province_name: Province 1
+      region_name: North
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_junk_flags')
+    rows:
+    - junk_flags_key: JKEY-1
+      domain_scope: order
+      status_code: delivered
+      secondary_code: null
+      is_deleted: false
+      is_unknown: false
+  expect:
+    rows:
+    - order_item_id: I-D2
+      order_date: '2025-12-29'
+      net_order_value: 10
+    - order_item_id: I-D1
+      order_date: '2025-12-30'
+      net_order_value: 10
+    - order_item_id: I-D0
+      order_date: '2025-12-31'
+      net_order_value: 10
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: order_line_explicit_backfill_includes_d_minus_3
+  model: fct_order_line
+  overrides:
+    macros:
+      is_incremental: true
+    vars:
+      m3_as_of_date: '2025-12-31'
+      m3_lookback_days: 3
+      m3_backfill_start_date: '2025-12-28'
+      m3_backfill_end_date: '2025-12-28'
+  given:
+  - input: this
+    rows:
+    - order_item_id: I-OLD
+      order_date: '2025-12-27'
+  - input: ref('int_commerce__orders_current')
+    rows:
+    - order_id: O-D3
+      customer_id: C-1
+      order_date: '2025-12-28'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-D2
+      customer_id: C-1
+      order_date: '2025-12-29'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-D1
+      customer_id: C-1
+      order_date: '2025-12-30'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+    - order_id: O-D0
+      customer_id: C-1
+      order_date: '2025-12-31'
+      province_id: P-1
+      is_deleted: false
+      order_status: delivered
+  - input: ref('stg_commerce__order_items')
+    rows:
+    - order_item_id: I-D3
+      order_id: O-D3
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+    - order_item_id: I-D2
+      order_id: O-D2
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+    - order_item_id: I-D1
+      order_id: O-D1
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+    - order_item_id: I-D0
+      order_id: O-D0
+      product_id: P-1
+      quantity: 1
+      unit_price: 10
+      discount_pct: 0
+  - input: ref('dim_customer')
+    rows:
+    - customer_key: CKEY-1
+      customer_id: C-1
+      segment: Regular
+      province_id: P-1
+      signup_date: '2023-01-01'
+      valid_from: '2023-01-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_product')
+    rows:
+    - product_key: PKEY-1
+      product_id: P-1
+      category: Cat
+      subcategory: Subcat
+      base_price: 10
+      unit_cogs: 4
+      primary_seller_id: S-1
+      primary_seller_name: Seller
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_province')
+    rows:
+    - province_key: PRKEY-1
+      province_id: P-1
+      province_name: Province 1
+      region_name: North
+      is_inferred: false
+      is_unknown: false
+  - input: ref('dim_junk_flags')
+    rows:
+    - junk_flags_key: JKEY-1
+      domain_scope: order
+      status_code: delivered
+      secondary_code: null
+      is_deleted: false
+      is_unknown: false
+  expect:
+    rows:
+    - order_item_id: I-D3
+      order_date: '2025-12-28'
+      net_order_value: 10
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: dim_customer_inferred_placeholder_contract
+  model: dim_customer
+  description: Frozen Worker B expected_spec.md Case2 and ADR0015; row-only deterministic before/after public contract,
+    no prior-this interface.
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+  given:
+  - input: ref('int_commerce__customer_scd2_history')
+    rows: []
+  - input: ref('stg_commerce__orders')
+    rows:
+    - customer_id: C-2
+  expect:
+    rows:
+    - customer_key: "326b23ae\
+        aee16dfc\
+        1fc24142\
+        e52daa61\
+        94e1b76c\
+        a6ff74c3\
+        a0db0f21\
+        bba00cb7"
+      customer_id: C-2
+      segment: Unknown
+      province_id: __unknown__
+      signup_date: null
+      valid_from: '1900-01-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: true
+      is_unknown: false
+    - &id001
+      customer_key: "53bfae98\
+        48e998b6\
+        6f6c8579\
+        13e10ae1\
+        20cfdbfe\
+        d15f2868\
+        0e62a515\
+        4550fa2f"
+      customer_id: __unknown__
+      segment: Unknown
+      province_id: __unknown__
+      signup_date: null
+      valid_from: '1900-01-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: false
+      is_unknown: true
+- name: dim_customer_resolved_member_retains_reserved_key
+  model: dim_customer
+  description: Frozen Worker B expected_spec.md Case2 and ADR0015; row-only deterministic before/after public contract,
+    no prior-this interface.
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+  given:
+  - input: ref('int_commerce__customer_scd2_history')
+    rows:
+    - customer_key: "326b23ae\
+        aee16dfc\
+        1fc24142\
+        e52daa61\
+        94e1b76c\
+        a6ff74c3\
+        a0db0f21\
+        bba00cb7"
+      customer_id: C-2
+      segment: Regular
+      province_id: P-1
+      signup_date: '2024-06-01'
+      valid_from: '2024-06-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+  - input: ref('stg_commerce__orders')
+    rows:
+    - customer_id: C-2
+  expect:
+    rows:
+    - customer_key: "326b23ae\
+        aee16dfc\
+        1fc24142\
+        e52daa61\
+        94e1b76c\
+        a6ff74c3\
+        a0db0f21\
+        bba00cb7"
+      customer_id: C-2
+      segment: Regular
+      province_id: P-1
+      signup_date: '2024-06-01'
+      valid_from: '2024-06-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: false
+      is_unknown: false
+    - *id001
