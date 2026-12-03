@@ -49,6 +49,17 @@ def build_plan(
         "source_row_hash": receipt["row_hash"],
         "partitions": partitions,
         "estimated_source_bytes": source.stat().st_size,
+        "estimated_logical_input_bytes": sum(
+            8
+            + 8
+            + 1
+            + len(row.pk.encode("utf-8"))
+            + 2
+            + (16 if row.amount is not None else 0)
+            + (len(row.status.encode("utf-8")) + 2 if row.status is not None else 0)
+            for row in rows
+        ),
+        "estimate_scope": "local Parquet bytes and estimated logical input bytes; warehouse job receipts are authoritative",
         "replacement_policy": "atomic declared partitions; empty populated date fails",
         "lock_identity": f"{dataset}.{entity}",
         "execute_default": False,
