@@ -29,6 +29,16 @@ over that footprint plus selected dates: known changes or deletions in managed
 dates outside the selection require explicit backfill and fail closed. A fresh
 30-day bootstrap does not implicitly manage all two years of source data.
 
+After acquiring the fence and reconciling previous work, repeat the complete
+footprint/candidate/date-move/empty validation using freshly read target,
+source and completed checkpoints. Early preflight is not ownership validation:
+a legitimate preceding writer can commit before this client acquires its lease.
+Pending selected dates remain separate receipt intent. Published dates and
+verified data-partition NO_OP dates record completion under the fence; local
+completed-footprint metadata is updated only after that durable checkpoint.
+The fix-2 interleaving regression is offline evidence; its changed live path
+requires a minimal warehouse recheck after owner reauthentication.
+
 Each declared partition publishes in a warehouse transaction. The transaction
 checks the current owner/fence, source count, unique keys and bidirectional
 typed value equality, then records the partition checkpoint atomically with
