@@ -1,0 +1,108 @@
+{
+  "status": "THREE_POLLS_TYPED_CONTROLS_VERIFIED",
+  "recorded_at": "2026-12-03T17:44:38.300679+00:00",
+  "headSha": "2da314eadf9b53531ccddd2bb4b5a12759db2490",
+  "source_identity": "dataforge-m4-payments-v1",
+  "medium_manifest_identity": "30a35e931d28403436c1d36bfdb4e4070ffabc1243724b1b97f64bafaa571299",
+  "polls": [
+    {
+      "batch_id": "429afabd000ee43c4dd509298474c171897d3287b450b7fa8eef14d1716785e2",
+      "headSha": "bf84b7de74e232aea94b81a0f9297cac91326982",
+      "rows": 74040,
+      "row_hash": "29f6b9cc4bccef7a04debaa93b0a50d446ff4199dca3c6500604bfdfec7facdb",
+      "cursor": {
+        "updated_at": "2026-12-01T12:00:00+00:00",
+        "pk": "PAY0000060000-1"
+      },
+      "load_job": "m4_updated_at_load_429afabd000ee43c4dd509298474c171897d3287b450b7fa8eef14d1716785e2",
+      "poll": 1
+    },
+    {
+      "batch_id": "a320df650447cebad7740707ecd18e9d3998ac42a940eb39daad73567b7b5d1d",
+      "headSha": "bf84b7de74e232aea94b81a0f9297cac91326982",
+      "rows": 74040,
+      "row_hash": "579851f14cec20da63b0751b80a999dcf3eb96fb3fb30daf5756b2f680e356b4",
+      "cursor": {
+        "updated_at": "2026-12-01T13:00:00+00:00",
+        "pk": "PAY0000060000-1"
+      },
+      "load_job": "m4_updated_at_load_a320df650447cebad7740707ecd18e9d3998ac42a940eb39daad73567b7b5d1d",
+      "poll": 2
+    },
+    {
+      "batch_id": "a320df650447cebad7740707ecd18e9d3998ac42a940eb39daad73567b7b5d1d",
+      "headSha": "2da314eadf9b53531ccddd2bb4b5a12759db2490",
+      "rows": 74040,
+      "row_hash": "579851f14cec20da63b0751b80a999dcf3eb96fb3fb30daf5756b2f680e356b4",
+      "cursor": {
+        "updated_at": "2026-12-01T13:00:00+00:00",
+        "pk": "PAY0000060000-1"
+      },
+      "load_job": "m4_updated_at_load_a320df650447cebad7740707ecd18e9d3998ac42a940eb39daad73567b7b5d1d",
+      "poll": 3
+    }
+  ],
+  "failure_recovery": {
+    "after_upload": "observed",
+    "after_load": "observed",
+    "after_publish_before_checkpoint": "observed",
+    "same_original_job_ids_recovered": true
+  },
+  "row_count": 74040,
+  "duplicate_current_keys": 0,
+  "replay": {
+    "polls": 3,
+    "poll2_poll3_same_identity": true,
+    "same_load_job": true,
+    "same_hash": true,
+    "same_cursor": true
+  },
+  "source_boundary_controls": {
+    "status": "VERIFIED_BOUNDED_CONTROLS",
+    "controls": {
+      "delayed_commit_and_lower_key_tie": "inclusive selects a,z; strict tuple misses a",
+      "outside_bound": "stale a update is missed (negative, unsupported)",
+      "tombstone": "timestamped z tombstone selected",
+      "physical_delete": "no event observed after z physical deletion (negative)"
+    }
+  },
+  "limitations": [
+    "24-hour inclusive source timestamp reopen only",
+    "unobserved physical deletes unsupported",
+    "older timestamps can be missed; explicit reconciliation required"
+  ],
+  "transport_objects": [
+    {
+      "name": "m4/m4-20261203/429afabd000ee43c4dd509298474c171897d3287b450b7fa8eef14d1716785e2/dt=2026-12-03/batch.parquet",
+      "generation": "1796314498209262",
+      "created": "2026-12-03T16:14:58.217000+00:00",
+      "lifecycle_age30_eligible": "2027-01-02T16:14:58.217000+00:00",
+      "cleanup_deadline": "2027-01-02T00:00:00Z",
+      "soft_delete_days": 7
+    },
+    {
+      "name": "m4/m4-20261203/429afabd000ee43c4dd509298474c171897d3287b450b7fa8eef14d1716785e2/dt=2026-12-03/manifest.json",
+      "generation": "1796314498806724",
+      "created": "2026-12-03T16:14:58.816000+00:00",
+      "lifecycle_age30_eligible": "2027-01-02T16:14:58.816000+00:00",
+      "cleanup_deadline": "2027-01-02T00:00:00Z",
+      "soft_delete_days": 7
+    },
+    {
+      "name": "m4/m4-20261203/a320df650447cebad7740707ecd18e9d3998ac42a940eb39daad73567b7b5d1d/dt=2026-12-03/batch.parquet",
+      "generation": "1796319812642063",
+      "created": "2026-12-03T17:43:32.648000+00:00",
+      "lifecycle_age30_eligible": "2027-01-02T17:43:32.648000+00:00",
+      "cleanup_deadline": "2027-01-02T00:00:00Z",
+      "soft_delete_days": 7
+    },
+    {
+      "name": "m4/m4-20261203/a320df650447cebad7740707ecd18e9d3998ac42a940eb39daad73567b7b5d1d/dt=2026-12-03/manifest.json",
+      "generation": "1796319813919751",
+      "created": "2026-12-03T17:43:33.926000+00:00",
+      "lifecycle_age30_eligible": "2027-01-02T17:43:33.926000+00:00",
+      "cleanup_deadline": "2027-01-02T00:00:00Z",
+      "soft_delete_days": 7
+    }
+  ]
+}

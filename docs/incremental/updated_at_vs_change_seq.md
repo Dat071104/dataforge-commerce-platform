@@ -43,7 +43,16 @@ submitting more work; equal output counts alone do not establish replay safety.
 | Work per poll | Re-read the band, deduplicate and compare | Read events beyond committed sequence |
 | Cost | Depends on window density, poll cadence and source index | Depends on change volume and journal retention |
 
-This table specifies intended behavior. Live correctness, recovery, measured
-cost and coverage status require separate receipts; it does not certify a run.
+The [live receipt](../evidence/m4/updated_at_receipt.json) records three
+PG16-to-Parquet-to-GCS-to-BigQuery polls on 74,040 unique payment postimages,
+including a two-row update/tombstone transaction and unchanged replay. Original
+CSV projections independently control the full before/after value hashes.
+Injected failures after upload, after load and after publish-before-checkpoint
+resume original transport generations and warehouse jobs. The independent
+PostgreSQL transaction probe records delayed-commit snapshot visibility and
+the deliberately negative stale-timestamp and physical-delete controls.
+
+The recorded run is a bounded lab proof. Cost estimates and broader backfill
+concurrency guarantees require their own evidence.
 The timestamp route is not equivalent to CDC. The original strict-timestamp
 test is a negative control, not evidence of completeness of the new route.
