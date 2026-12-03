@@ -9,12 +9,26 @@ models:
   - name: calendar_date
     data_type: date
     description: Calendar date.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: holiday_name
     data_type: string
     description: Holiday name.
   - name: date_key
     data_type: int64
     description: Date key.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: calendar_year
     data_type: int64
     description: Calendar year.
@@ -51,9 +65,23 @@ models:
   - name: province_key
     data_type: string
     description: Province key.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: province_id
     data_type: string
     description: Province id.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: province_name
     data_type: string
     description: Province name.
@@ -72,9 +100,23 @@ models:
   - name: product_key
     data_type: string
     description: Product key.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: product_id
     data_type: string
     description: Product id.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: category
     data_type: string
     description: Category.
@@ -105,21 +147,53 @@ models:
   - name: customer_key
     data_type: string
     description: Customer key.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: customer_id
     data_type: string
     description: Customer id.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: segment
     data_type: string
     description: Segment.
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - Regular
+          - VIP
+          - Premium
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: not is_unknown and not is_inferred
   - name: province_id
     data_type: string
     description: Province id.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('dim_province')
+          field: province_id
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: signup_date
     data_type: date
     description: Signup date.
   - name: valid_from
     data_type: date
     description: Valid from.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: valid_to
     data_type: date
     description: Valid to.
@@ -141,9 +215,23 @@ models:
   - name: promotion_key
     data_type: string
     description: Promotion key.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: promotion_id
     data_type: string
     description: Promotion id.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: promotion_name
     data_type: string
     description: Promotion name.
@@ -165,12 +253,50 @@ models:
   - name: junk_flags_key
     data_type: string
     description: Junk flags key.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: domain_scope
     data_type: string
     description: Domain scope.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - accepted_values:
+        arguments:
+          values:
+          - orders
+          - payments
+          - returns
+          - fulfillment
+          - __unknown__
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: status_code
     data_type: string
     description: Status code.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - accepted_values:
+        arguments:
+          values:
+          - draft
+          - delivered
+          - cancelled
+          - processing
+          - failed
+          - success
+          - completed
+          - __unknown__
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: secondary_code
     data_type: string
     description: Secondary code.
@@ -186,15 +312,40 @@ models:
   - name: order_promotion_bridge_key
     data_type: string
     description: Order promotion bridge key.
+    data_tests:
+    - unique:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_id
     data_type: string
     description: Order id.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: promotion_key
     data_type: string
     description: Promotion key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_promotion')
+          field: promotion_key
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: promotion_id
     data_type: string
     description: Promotion id.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_promotion_count
     data_type: int64
     description: Order promotion count.
@@ -221,27 +372,96 @@ models:
   - name: order_item_id
     data_type: string
     description: Order item id.
+    data_tests:
+    - unique:
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_id
     data_type: string
     description: Order id.
   - name: order_date_key
     data_type: int64
     description: Order date key.
+    data_tests:
+    - not_null:
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_date
     data_type: date
     description: Order date.
   - name: customer_key
     data_type: string
     description: Customer key.
+    data_tests:
+    - not_null:
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_customer')
+          field: customer_key
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: product_key
     data_type: string
     description: Product key.
+    data_tests:
+    - not_null:
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_product')
+          field: product_key
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: province_key
     data_type: string
     description: Province key.
+    data_tests:
+    - not_null:
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_province')
+          field: province_key
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: junk_flags_key
     data_type: string
     description: Junk flags key.
+    data_tests:
+    - not_null:
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_junk_flags')
+          field: junk_flags_key
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: customer_id
     data_type: string
     description: Customer id.
@@ -254,6 +474,21 @@ models:
   - name: order_status
     data_type: string
     description: Order status.
+    data_tests:
+    - not_null:
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - accepted_values:
+        arguments:
+          values:
+          - draft
+          - delivered
+          - cancelled
+          - processing
+        config:
+          where: order_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: is_deleted
     data_type: bool
     description: Is deleted.
@@ -298,30 +533,99 @@ models:
   - name: payment_id
     data_type: string
     description: Payment id.
+    data_tests:
+    - unique:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_id
     data_type: string
     description: Order id.
   - name: payment_date_key
     data_type: int64
     description: Payment date key.
+    data_tests:
+    - not_null:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: payment_date
     data_type: date
     description: Payment date.
   - name: order_date_key
     data_type: int64
     description: Order date key.
+    data_tests:
+    - not_null:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_date
     data_type: date
     description: Order date.
   - name: customer_key
     data_type: string
     description: Customer key.
+    data_tests:
+    - not_null:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_customer')
+          field: customer_key
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: province_key
     data_type: string
     description: Province key.
+    data_tests:
+    - not_null:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_province')
+          field: province_key
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: junk_flags_key
     data_type: string
     description: Junk flags key.
+    data_tests:
+    - not_null:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_junk_flags')
+          field: junk_flags_key
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: customer_id
     data_type: string
     description: Customer id.
@@ -331,9 +635,37 @@ models:
   - name: payment_status
     data_type: string
     description: Payment status.
+    data_tests:
+    - not_null:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - accepted_values:
+        arguments:
+          values:
+          - failed
+          - success
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: payment_method
     data_type: string
     description: Payment method.
+    data_tests:
+    - not_null:
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - accepted_values:
+        arguments:
+          values:
+          - card
+          - COD
+          - wallet
+          - bank_transfer
+        config:
+          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: is_order_deleted
     data_type: bool
     description: Is order deleted.
@@ -360,36 +692,126 @@ models:
   - name: return_id
     data_type: string
     description: Return id.
+    data_tests:
+    - unique:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_item_id
     data_type: string
     description: Order item id.
+    data_tests:
+    - relationships:
+        arguments:
+          to: '{{ ''(select order_item_id from '' ~ ref(''fct_order_line'') ~ " where order_date between date ''2022-01-01''
+            and date ''2026-12-31'')" }}'
+          field: order_item_id
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_id
     data_type: string
     description: Order id.
   - name: return_date_key
     data_type: int64
     description: Return date key.
+    data_tests:
+    - not_null:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: return_date
     data_type: date
     description: Return date.
   - name: order_date_key
     data_type: int64
     description: Order date key.
+    data_tests:
+    - not_null:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: order_date
     data_type: date
     description: Order date.
   - name: customer_key
     data_type: string
     description: Customer key.
+    data_tests:
+    - not_null:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_customer')
+          field: customer_key
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: product_key
     data_type: string
     description: Product key.
+    data_tests:
+    - not_null:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_product')
+          field: product_key
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: province_key
     data_type: string
     description: Province key.
+    data_tests:
+    - not_null:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_province')
+          field: province_key
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: junk_flags_key
     data_type: string
     description: Junk flags key.
+    data_tests:
+    - not_null:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_junk_flags')
+          field: junk_flags_key
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: customer_id
     data_type: string
     description: Customer id.
@@ -402,6 +824,18 @@ models:
   - name: return_status
     data_type: string
     description: Return status.
+    data_tests:
+    - not_null:
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - accepted_values:
+        arguments:
+          values:
+          - completed
+        config:
+          where: return_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: is_order_deleted
     data_type: bool
     description: Is order deleted.
@@ -431,36 +865,105 @@ models:
   - name: order_id
     data_type: string
     description: Order id.
+    data_tests:
+    - unique:
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - not_null:
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: ordered_date_key
     data_type: int64
     description: Ordered date key.
+    data_tests:
+    - not_null:
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: ordered_date
     data_type: date
     description: Ordered date.
   - name: first_paid_date_key
     data_type: int64
     description: First paid date key.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: first_paid_date
     data_type: date
     description: First paid date.
   - name: first_shipped_date_key
     data_type: int64
     description: First shipped date key.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: first_shipped_date
     data_type: date
     description: First shipped date.
   - name: last_delivered_date_key
     data_type: int64
     description: Last delivered date key.
+    data_tests:
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: last_delivered_date
     data_type: date
     description: Last delivered date.
   - name: customer_key
     data_type: string
     description: Customer key.
+    data_tests:
+    - not_null:
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_customer')
+          field: customer_key
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: province_key
     data_type: string
     description: Province key.
+    data_tests:
+    - not_null:
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_province')
+          field: province_key
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: customer_id
     data_type: string
     description: Customer id.
@@ -470,6 +973,21 @@ models:
   - name: order_status
     data_type: string
     description: Order status.
+    data_tests:
+    - not_null:
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - accepted_values:
+        arguments:
+          values:
+          - draft
+          - delivered
+          - cancelled
+          - processing
+        config:
+          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: is_deleted
     data_type: bool
     description: Is deleted.
@@ -510,15 +1028,49 @@ models:
   - name: snapshot_date_key
     data_type: int64
     description: Snapshot date key.
+    data_tests:
+    - not_null:
+        config:
+          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: snapshot_date
     data_type: date
     description: Snapshot date.
+    data_tests:
+    - not_null:
+        config:
+          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: product_key
     data_type: string
     description: Product key.
+    data_tests:
+    - not_null:
+        config:
+          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
+    - relationships:
+        arguments:
+          to: ref('dim_product')
+          field: product_key
+        config:
+          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: product_id
     data_type: string
     description: Product id.
+    data_tests:
+    - not_null:
+        config:
+          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          enabled: '{{ target.name == ''m3_dev'' }}'
   - name: quantity_in_stock
     data_type: int64
     description: Quantity in stock.

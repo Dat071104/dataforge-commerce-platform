@@ -20,6 +20,10 @@
 
 ### Invariants
 
+- M3 synthetic discount fractions use `0.10 = 10%`; line net value rounds to two decimals.
+- M3 synthetic rain-day flag is precipitation greater than zero; zero is false and NULL remains NULL.
+- Promotion allocation retains six decimal places with the lexicographically final promotion receiving the residual to make each order's weights sum exactly to one.
+
 - `sum(fct_order_item.net_order_value)` matches order-line calculation from raw at matching grain.
 - Split payments must be grouped before any join with line items.
 - Synthetic generated delivered orders collect exactly the full net line amount; real data is not required to satisfy this contract.

@@ -1,12 +1,82 @@
 version: 2
-
 models:
-  - name: fct_weather_daily
-    description: Synthetic daily province weather observation fact preserving nulls.
-    meta:
-      partition_column: observation_date
-      require_partition_filter: true
-      measures:
-        precipitation_mm: non_additive
-        temp_max_c: non_additive
-        is_rain_day: non_additive
+- name: fct_weather_daily
+  description: Synthetic daily province weather observation fact preserving nulls.
+  meta:
+    partition_column: observation_date
+    require_partition_filter: true
+    measures:
+      precipitation_mm: non_additive
+      temp_max_c: non_additive
+      is_rain_day: non_additive
+  columns:
+  - name: observation_date_key
+    data_type: int64
+    description: Observation date key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: observation_date between date '2024-01-01' and date '2025-12-31'
+    - relationships:
+        arguments:
+          to: ref('dim_date')
+          field: date_key
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: observation_date between date '2024-01-01' and date '2025-12-31'
+  - name: observation_date
+    data_type: date
+    description: Observation date.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: observation_date between date '2024-01-01' and date '2025-12-31'
+  - name: province_key
+    data_type: string
+    description: Province key.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: observation_date between date '2024-01-01' and date '2025-12-31'
+    - relationships:
+        arguments:
+          to: ref('dim_province')
+          field: province_key
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: observation_date between date '2024-01-01' and date '2025-12-31'
+  - name: province_id
+    data_type: string
+    description: Province id.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: observation_date between date '2024-01-01' and date '2025-12-31'
+  - name: precipitation_mm
+    data_type: numeric
+    description: Precipitation mm.
+  - name: temp_max_c
+    data_type: numeric
+    description: Temp max c.
+  - name: is_rain_day
+    data_type: bool
+    description: Is rain day.
+  - name: weather_source
+    data_type: string
+    description: Weather source.
+    data_tests:
+    - not_null:
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: observation_date between date '2024-01-01' and date '2025-12-31'
+    - accepted_values:
+        arguments:
+          values:
+          - synthetic
+        config:
+          enabled: '{{ target.name == ''m3_dev'' }}'
+          where: observation_date between date '2024-01-01' and date '2025-12-31'
