@@ -29,6 +29,7 @@ def main() -> int:
         parser.error('--vars must be a JSON object')
     cfg = load_target_config()
     env = dict(os.environ, DBT_DATAFORGE_PROJECT_ID=cfg['project_id'],
+               DATAFORGE_M3_ENTRY_PROJECT=cfg['project_id'],
                DATAFORGE_DQ_RESULTS_ENABLED='false', DATAFORGE_M3_ENTRY='validated-wrapper')
     executable = ROOT.parent / '_tools/dbtenv/Scripts/dbt.exe'
     tmp = ROOT / 'codex/runs/M3/dbt' / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')

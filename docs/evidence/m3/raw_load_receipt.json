@@ -207,16 +207,17 @@
   "source_commit": "7c542c89ba58fd3b98abb2249e577a6d60d32a51",
   "source_commit_scope": "Implementation committed after the initial run; original reviewed source head. Fix-round validation is recorded separately.",
   "resume_fix_round": {
-    "recorded_at_utc": "2026-12-03T05:41:54.059324+00:00",
+    "recorded_at_utc": "2026-12-03T05:45:05.413332+00:00",
     "exit_code": 0,
     "source_base_commit": "7c542c89ba58fd3b98abb2249e577a6d60d32a51",
-    "source_snapshot_sha256": "ea8f8d01a6ebe09055b8e67e6df9dd55511d755defa022050f5672a8fd9a720b",
+    "source_snapshot_sha256": "d2b75d4f8bd6e1d6ed3d894b8604434460e6dfe058ff736b98b810aa5b724090",
     "source_files": [
       "scripts/m3_dbt.py",
       "scripts/m3_preflight.py",
       "scripts/m3_load_raw.py",
       "dbt/dataforge/macros/generate_schema_name.sql",
-      "dbt/dataforge/macros/m3_target_guard.sql"
+      "dbt/dataforge/macros/m3_target_guard.sql",
+      "dbt/dataforge/profiles.example.yml"
     ],
     "command_template": "python <raw-resume-control> --project <PROJECT_ID> --dataset m3_dev --source <verified-input>; original provenance restore only",
     "scope": "Read-only raw verification; only original provenance restored. No raw data rewritten.",
@@ -230,6 +231,6 @@
     "provenance_restored_rows": 18,
     "original_provenance_expiration_utc": "2027-01-02T04:20:13.977000+00:00",
     "provenance_snapshot_bytes_billed": 10485760,
-    "tests_passed": 29
+    "tests_passed": 31
   }
 }
