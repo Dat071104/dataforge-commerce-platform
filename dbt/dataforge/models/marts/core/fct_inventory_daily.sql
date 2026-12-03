@@ -13,6 +13,8 @@
     )
 }}
 
+{% if is_incremental() %}
+    {% set validation_sql %}
 with m3_current_output as (
     select
         cast(format_date('%Y%m%d', i.snapshot_date) as int64)
@@ -71,18 +73,33 @@ with m3_current_output as (
     )
 {% endif %}
 
+select
+ (select count(*) from m3_removed_history) as removed_count,
+ (select count(*) from m3_added_history) as changed_count,
+ (select count(*) from m3_empty_replacement_dates) as empty_count
+{% endset %}
+{{ m3_assert_scalar(validation_sql) }}
+{% endif %}
+
+with m3_current_output as (
+    select
+        cast(format_date('%Y%m%d', i.snapshot_date) as int64)
+            as snapshot_date_key,
+        i.snapshot_date,
+        coalesce(dp.product_key, {{ m3_unknown_key() }}) as product_key,
+        i.product_id,
+        i.quantity_in_stock,
+        i.reorder_point,
+        (i.quantity_in_stock <= i.reorder_point) as is_below_reorder
+    from {{ ref('stg_commerce__inventory') }} as i
+    left join {{ ref('dim_product') }} as dp
+        on
+            i.product_id = dp.product_id
+            and not dp.is_unknown
+)
+
 select *
 from m3_current_output
 {% if is_incremental() %}
-    where case
-        when
-            exists (select 1 from m3_removed_history)
-            or exists (select 1 from m3_added_history)
-            or exists (select 1 from m3_empty_replacement_dates)
-            then
-                error(
-                    'History changed: full rebuild required'
-                )
-        else {{ m3_incremental_date_filter('snapshot_date') }}
-    end
+    where {{ m3_incremental_date_filter('snapshot_date') }}
 {% endif %}
