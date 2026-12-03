@@ -23,10 +23,19 @@ snapshot fail closed. Existing M3 outputs and legacy dbt targets are read-only.
 
 ## Publication and recovery
 
+The managed date footprint is recorded separately from the larger source
+coverage. Before acquiring the lease, validate the full source-derived candidate
+over that footprint plus selected dates: known changes or deletions in managed
+dates outside the selection require explicit backfill and fail closed. A fresh
+30-day bootstrap does not implicitly manage all two years of source data.
+
 Each declared partition publishes in a warehouse transaction. The transaction
 checks the current owner/fence, source count, unique keys and bidirectional
 typed value equality, then records the partition checkpoint atomically with
 the replacement. Source, code and schema identities bind the run identifier.
+The transaction also compares its complete typed stage values with bound frozen
+row values from the verified plan before mutation and checkpoint commit.
+Equal-count payload drift rolls back. Global target key uniqueness is asserted.
 The controller validates the full duplicate-sensitive typed partition hash
 after publication. Untouched partition controls are compared before/after.
 
@@ -55,7 +64,9 @@ overall completion; completed partition checkpoints remain independently usable.
 ## Late, empty and moved-date policy
 
 The named four-date policy is **D, D−1, D−2, D−3**, inclusive. The three-date
-negative control excludes D−3. The live correction case changes D−2 and D−3
+selection excludes D−3. When the full source reveals that correction in an
+already managed D−3 date, execution rejects the request before the lease rather
+than silently preserving stale data. The live correction case changes D−2 and D−3
 payments, then compares the four-date result to full recomputation of the
 bounded target. Older business-date corrections require explicit backfill.
 This does not widen the separate 24-hour source-timestamp polling guarantee.
@@ -64,9 +75,12 @@ Unconditional source validation precedes output loops. Completely empty current
 input against a populated target fails before acquiring the writer lease or
 mutating data. A populated replacement date cannot silently become empty;
 unexplained deletion requires an explicit rebuild decision. A known key moving
-business dates must declare both the old and new partition or fail closed.
-The live one-sided move control verifies unchanged target hash and modification
-time; the two-sided move is compared to full recomputation.
+business dates currently fails the whole plan before lease acquisition,
+including a two-sided backward move. Linked-date atomic rebuild is not
+implemented in this bounded adapter. This prevents partial duplicate publication
+when an emptied old date sorts after the new date. The pure candidate validator
+retains its broader two-sided contract; it does not certify runtime support.
+Earlier two-sided movement receipts are historical and superseded by fix-1.
 
 The [receipt](../evidence/m4/backfill_receipt.json) separates independent pure
 cases from actual warehouse mutations, records source/version boundaries,
