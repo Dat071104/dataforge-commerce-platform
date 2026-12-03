@@ -75,6 +75,16 @@ def test_direct_live_command_rejected_during_schema_generation():
         module.generate_schema_name(None, None)
 
 
+def test_profile_requires_wrapper_project_even_when_manifest_is_cached():
+    from pathlib import Path
+
+    import yaml
+    profile = yaml.safe_load((Path(__file__).parents[2] /
+                              'dbt/dataforge/profiles.example.yml').read_text())
+    assert profile['dataforge']['outputs']['m3_dev']['project'] == (
+        "{{ env_var('DATAFORGE_M3_ENTRY_PROJECT') }}")
+
+
 def test_schema_identity_preserves_precision_and_normalizes_api_aliases():
     from google.cloud import bigquery
 
@@ -118,6 +128,21 @@ def test_resource_config_drift(tmp_path):
         ensure_m3_dataset(NS(get_dataset=lambda _: dataset), project_id='p1',
                           dataset_id='m3_dev', region='us-central1', labels={'phase': 'm3'},
                           creation_record=record)
+
+
+def test_missing_recorded_resource_is_not_recreated(tmp_path):
+    from google.api_core.exceptions import NotFound
+    record = tmp_path / 'creation.json'
+    record.write_text(json.dumps({'bucket': {}, 'dataset': {}}))
+    def missing(_):
+        raise NotFound('missing')
+    with pytest.raises(RawLoaderError, match='refusing recreation'):
+        ensure_m3_bucket(NS(bucket=lambda _: NS(), get_bucket=missing),
+            bucket_name='dataforge-m3-test', target_bronze_bucket='retained-bronze',
+            region='us-central1', labels={}, creation_record=record)
+    with pytest.raises(RawLoaderError, match='refusing recreation'):
+        ensure_m3_dataset(NS(get_dataset=missing), project_id='p1', dataset_id='m3_dev',
+                          region='us-central1', labels={}, creation_record=record)
 
 
 @pytest.mark.parametrize('mutation', ['schema', 'manifest', 'expiry', 'job_uri'])

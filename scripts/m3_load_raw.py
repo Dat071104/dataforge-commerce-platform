@@ -67,6 +67,12 @@ def _check_creation(kind: str, resource: Any, created: bool, path: Path) -> None
         temporary.write_text(json.dumps(record, indent=2), encoding='utf-8')
         temporary.replace(path)
 
+
+def _assert_new_creation(kind: str, path: Path) -> None:
+    record = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    if kind in record:
+        raise RawLoaderError(f'{kind} disappeared after creation; refusing recreation')
+
 _NUMERIC_PRECISION_SCALE: dict[tuple[str, str], tuple[int, int]] = {
     ("products", "base_price"): (18, 2),
     ("products", "unit_cogs"): (18, 2),
@@ -223,6 +229,7 @@ def ensure_m3_bucket(
         bucket = storage_client.get_bucket(bucket_name)
         created = False
     except NotFound:
+        _assert_new_creation('bucket', creation_record)
         bucket = bucket_ref
         bucket.storage_class = "STANDARD"
         bucket.iam_configuration.uniform_bucket_level_access_enabled = True
@@ -284,6 +291,7 @@ def ensure_m3_dataset(
         dataset = bq_client.get_dataset(full_id)
         created = False
     except NotFound:
+        _assert_new_creation('dataset', creation_record)
         dataset = bigquery.Dataset(full_id)
         dataset.location = region
         dataset.default_table_expiration_ms = DEFAULT_EXPIRATION_DAYS * 86400 * 1000
