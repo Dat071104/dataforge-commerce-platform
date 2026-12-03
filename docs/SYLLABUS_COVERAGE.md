@@ -12,8 +12,8 @@ This matrix records the canonical W1–W9 coverage rows. The 18/11 report counts
 
 | Status | Rows |
 |---|---:|
-| MET | 35 |
-| PARTIAL | 11 |
+| MET | 38 |
+| PARTIAL | 8 |
 | NOT_RUN | 6 |
 | MENTOR_CONFIRMATION_PENDING | 3 |
 | OUT_OF_SCOPE | 2 |
@@ -73,9 +73,9 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | ID | Requirement | Evidence and verification | Status |
 |---|---|---|---|
 | W5-01 | ETL/ELT, batch/microbatch/stream, lake/warehouse/lakehouse, Medallion | [Week 5 architecture and ADR](cloud/week5/architecture_and_adr.md) and [Week 5 acceptance](cloud/week5/acceptance_matrix.md) describe the bounded batch and Bronze/Silver/Gold paths. Streaming and a live lakehouse service are not implemented. Mentor re-grade (18/11) marked this MET with follow-up. Remaining gap: written mentor confirmation of the GCP, synthetic-data and change_seq substitutions is pending. | **MET** |
-| W5-02 | Parquet, Avro, ORC, Delta, and Iceberg | Parquet is used by the ingestion/Spark work; a local Delta operation is recorded in [table-format demo](cloud/week6/table_format_demo.md). Avro, ORC, and Iceberg are not demonstrated. | **PARTIAL** |
-| W5-03 | Partitioning, idempotency, incremental processing, and backfill | [Week 5 acceptance](cloud/week5/acceptance_matrix.md), recovery reports, and batch receipts record partitioned immutable data, sequence-based incremental loads, replay, tombstones, and backfill scenarios. | **MET** |
-| W5-04 | PostgreSQL updated_at incremental flow to date-partitioned Parquet/GCP Bronze | Merged Lane D's same-timestamp [cursor counterexample](https://github.com/Dat071104/dataforge-commerce-platform/pull/13) shows why the accepted path uses monotonic change_seq. The updated_at baseline and full date-partitioned output are not complete as a literal syllabus exercise. | **PARTIAL** |
+| W5-02 | Parquet, Avro, ORC, Delta, and Iceberg | All five formats written/read on the same 1,000,000 unique payments, one warmup plus five rotated repetitions; exact typed hashes, scan metrics, schema evolution, native Delta/Iceberg snapshots and compaction controls. [Lab](lakehouse/format_lab.md), [receipt](evidence/m4/format_receipt.json). Raw-format native time travel is N/A without a table layer. | **MET** |
+| W5-03 | Partitioning, idempotency, incremental processing, and backfill | [Week 5 acceptance](cloud/week5/acceptance_matrix.md), recovery reports, and batch receipts record partitioned immutable data, sequence-based incremental loads, replay, tombstones, and backfill scenarios. Deeper evidence: [thirty-day resumable backfill](incremental/backfill.md) with real NO_OP, two-process refusal, active-job recovery, stale fencing and D-3/empty/moved-date controls ([receipt](evidence/m4/backfill_receipt.json)). | **MET** |
+| W5-04 | PostgreSQL updated_at incremental flow to date-partitioned Parquet/GCP Bronze | Literal isolated PG16 updated_at path through typed Parquet/GCS/BQ, three polls and original-job recovery, independently controlled on 74,040 payments. [Comparison](incremental/updated_at_vs_change_seq.md), [receipt](evidence/m4/updated_at_receipt.json). Bounded 24h lateness only; stale timestamps and invisible hard deletes remain unsupported, not CDC equivalence. | **MET** |
 | W5-05 | Kimball ETL Toolkit/freeCodeCamp learning materials | Resources and the [study note](learning/w5-05-de-course-etl-toolkit.md) are listed in the [course tracker](course_tracker.md); no completion evidence is recorded. | **NOT_RUN** |
 
 ## Week 6 — Spark
@@ -95,7 +95,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 | W7-01 | Airflow DAG/operator/sensor/XCom/schedule/retry | Airflow 3.4 no-egress CI harness covers retry, 403, gate-off, failures, deadline and backfill. Natural scheduled DagRun scheduled__2026-11-18T02:00:00+00:00 succeeded 16/16; S6 manual retry try1 made no Cloud Run POST and try2 succeeded with the same invocation ID. Five UI captures are in [S10 evidence](cloud/week7/evidence/s10-airflow-ui-capture-20261118.md). VM is now torn down; this records bounded historical execution. | **MET** |
 | W7-02 | SLA and alerts | C3 policies remain enabled. Monitoring recorded 8 PIPELINE_FAILED and 5 PIPELINE_DEADLINE_MISSED incidents; 2 user receipts are confirmed and 11 are unconfirmed. No deliberate terminal drill was run (0/2). | **PARTIAL** |
 | W7-03 | Dagster comparison | [Week 7 architecture and ADR](cloud/week7/closure/architecture_and_adr.md) compares Dagster, Airflow, and Workflows and records why Dagster was not deployed. | **MET** |
-| W7-04 | dbt models/tests/snapshot/docs/lineage | [M3 warehouse tests](evidence/m3/tests_receipt.json) and [real sanitized catalog](evidence/m3/catalog_receipt.json) verify live models/snapshot/columns and offline embedded manifest/catalog packaging. Pages publication on merged main is NOT VERIFIED, so the row stays PARTIAL until actual deployment is checked. | **PARTIAL** |
+| W7-04 | dbt models/tests/snapshot/docs/lineage | Merged M3 catalog published by [Pages run 47131972402](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/47131972402); fresh HTTP200 fetch proves embedded M3 models and no project/email strings. [Verification](evidence/m4/pages_verification.json). | **MET** |
 | W7-05 | Airflow orchestrates dbt | The 18/11 natural scheduled run completed the Airflow-to-Cloud Run dbt build and Gold publication; the S6 run and retry are also evidenced. The temporary VM was destroyed after acceptance; no current Airflow host is claimed. | **MET** |
 | W7-06 | Daily Mini3 Airflow wholly on GCP, with real error notification | One natural scheduled run plus the S3/S4 backfill and S6 retry completed on the temporary GCP VM; Monitoring incidents and receipt status are summarized in W7-02. The VM is torn down, so no recurring daily hosted Airflow is claimed. | **PARTIAL** |
 | W7-07 | Astronomer Airflow 101 and dbt Fundamentals | The [study note](learning/w7-07-airflow-dbt-fundamentals.md) records the excluded course boundary; courses and certificates are OUT_OF_SCOPE under F13 and are not tracked as completed. | **OUT_OF_SCOPE** |

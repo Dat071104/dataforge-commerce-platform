@@ -1819,5 +1819,106 @@
     "local Hadoop Iceberg catalog, not a managed cloud catalog",
     "five samples do not establish universal format performance",
     "raw file formats have no native snapshot/time travel without a table layer"
-  ]
+  ],
+  "iceberg_column_id_rename": {
+    "before_field_id": 4,
+    "renamed_field_id": 4,
+    "same_data_files": true,
+    "control": {
+      "rows": 257,
+      "hash": "421e8d5b23c292421edbe868e739d0e4c046fdde41c440c0947f32584d6b2e83"
+    },
+    "old_name_reader_rejected": true,
+    "adapted_reader_preserves_values": true,
+    "original_name_restored": true
+  },
+  "native_snapshot_contents": {
+    "delta": {
+      "historical_id": 0,
+      "historical_rows": [
+        {
+          "id": 0,
+          "amount": null,
+          "business_date": "2024-01-01",
+          "note": null
+        },
+        {
+          "id": 1,
+          "amount": "12345.67",
+          "business_date": "2024-01-01",
+          "note": "edge"
+        }
+      ],
+      "current_rows": [
+        {
+          "id": 0,
+          "amount": null,
+          "business_date": "2024-01-01",
+          "note": null,
+          "added": null
+        },
+        {
+          "id": 1,
+          "amount": "12345.67",
+          "business_date": "2024-01-01",
+          "note": "edge",
+          "added": null
+        },
+        {
+          "id": 256,
+          "amount": "0.00",
+          "business_date": "2024-01-02",
+          "note": null,
+          "added": "new"
+        }
+      ],
+      "fixture": "tiny synthetic edge fixture, not original payment records"
+    },
+    "iceberg": {
+      "historical_id": 3991162728666588409,
+      "historical_rows": [
+        {
+          "id": 0,
+          "amount": null,
+          "business_date": "2024-01-01",
+          "note": null
+        },
+        {
+          "id": 1,
+          "amount": "12345.67",
+          "business_date": "2024-01-01",
+          "note": "edge"
+        }
+      ],
+      "current_rows": [
+        {
+          "id": 0,
+          "amount": null,
+          "business_date": "2024-01-01",
+          "note": null,
+          "added": null
+        },
+        {
+          "id": 1,
+          "amount": "12345.67",
+          "business_date": "2024-01-01",
+          "note": "edge",
+          "added": null
+        },
+        {
+          "id": 256,
+          "amount": "0.00",
+          "business_date": "2024-01-02",
+          "note": null,
+          "added": "new"
+        }
+      ],
+      "fixture": "tiny synthetic edge fixture, not original payment records"
+    }
+  },
+  "week6_pinned_image_regression": {
+    "tests_passed": 30,
+    "duration_seconds": 36.97,
+    "status": "PASS"
+  }
 }

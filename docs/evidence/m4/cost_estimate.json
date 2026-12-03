@@ -1,0 +1,37 @@
+{
+  "status": "ESTIMATE_NOT_INVOICE",
+  "pricing_checked": "2026-12-04",
+  "usage_cutoff": "2026-12-03T18:37:57.708471+00:00",
+  "vm_usage_hours": 2.5232084522222222,
+  "vm_hourly_usd": 0.388472,
+  "vm_estimate_usd": 0.9801958338516711,
+  "disk_gib": 200,
+  "disk_gib_hour_usd": 0.000232877,
+  "disk_estimate_usd": 0.1175194429456309,
+  "ipv4_hour_usd": 0.005,
+  "ipv4_estimate_usd": 0.012616042261111111,
+  "bq_non_script_parent_billed_bytes": 5934940160,
+  "bq_usd_per_tib": 6.25,
+  "bq_estimate_usd": 0.033736228942871094,
+  "bq_job_count_including_script_parents_and_children": 866,
+  "remaining_bq_storage_forecast_usd": 0.0004528705829550465,
+  "remaining_gcs_with_soft_delete_forecast_usd": 3.476697366650353e-05,
+  "minimum_gcs_create_operations": 4,
+  "minimum_gcs_create_estimate_usd": 2e-05,
+  "sources": {
+    "vm": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=en",
+    "disk": "https://cloud.google.com/compute/disks-image-pricing",
+    "ipv4": "https://cloud.google.com/vpc/network-pricing",
+    "bq": "https://cloud.google.com/bigquery/pricing",
+    "gcs": "https://cloud.google.com/storage/pricing"
+  },
+  "limitations": [
+    "No free tier assumed on shared account",
+    "EXTERNAL pose compute/disks/jobs excluded",
+    "VM duration uses instance creation to completed deletion; disk duration proxy excludes API deletion granularity",
+    "historical BQ/GCS byte-hours, all request classes, IAP/package-egress/transfer accounting unclassified, not falsely zero",
+    "forecast storage is distinct from incurred measured query/compute components",
+    "invoice credits/tax/discounts owner verification pending"
+  ],
+  "measured_component_estimate_usd": 1.144087548001284
+}
