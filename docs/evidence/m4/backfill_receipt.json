@@ -1,5 +1,5 @@
 {
-  "status": "FIX1_BOUNDED_BACKFILL_VERIFIED",
+  "status": "FIX1_EXECUTION_HISTORICAL_FIX2_LIVE_RECHECK_PENDING",
   "recorded_at": "2026-12-03T20:43:06.116366+00:00",
   "execution_headSha": "82c24402481a9b6fc60615f3dbb7c55151c6af69",
   "runtime_code_sha256": "e00e27270125fff4c39b0e289ae117b56722bb4b142f67f357be3f5f8fb4db42",
@@ -1189,5 +1189,12 @@
       }
     }
   },
-  "historical_limit": "older nominal receipts remain factual historical evidence but do not certify the fixed runtime; prior three-date silent acceptance and two-sided move behavior are superseded"
+  "historical_limit": "older nominal receipts remain factual historical evidence but do not certify the fixed runtime; prior three-date silent acceptance and two-sided move behavior are superseded",
+  "fix2_offline_validation": {
+    "change": "full managed candidate/footprint/date-move/empty validation repeated on fresh reads under acquired fence; pending selected intent separated from committed checkpoint footprint",
+    "runtime_interleaving_regression": "preceding owner commits managed Jan7 correction before B acquires; B refuses without target/checkpoint mutation",
+    "completed_date_policy": "published and verified NO_OP dates checkpoint under fence; no selected-date union before ownership",
+    "live_recheck": "not performed; owner gcloud reauthentication required; existing fix1 jobs not relabeled as executions of fix2",
+    "worker_expected_values": "unchanged"
+  }
 }

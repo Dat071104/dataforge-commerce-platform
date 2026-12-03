@@ -229,40 +229,48 @@ def execute_plan(
     full_source = values(f"SELECT {FIELDS} FROM `{stage}`")
     if rows_hash(full_source) != plan["source_row_hash"]:
         raise ValueError("warehouse source snapshot differs from frozen local plan")
-    # The managed footprint is explicit durable operation metadata. Legacy
-    # initialization is derived only from recorded completed partition receipts.
-    if "managed_dates" not in provenance:
+
+    def completed_footprint() -> set[date]:
+        # Always re-read authoritative committed completion, especially after
+        # a preceding owner may have finished between preflight/acquisition.
         completed_dates = query(f"SELECT DISTINCT partition_date FROM `{checkpoints}`")
-        provenance["managed_dates"] = sorted(
-            row.partition_date.isoformat() for row in completed_dates
-        )
-    managed_dates = {date.fromisoformat(day) for day in provenance["managed_dates"]}
-    if any(row.business_date not in managed_dates for row in before):
-        raise ValueError("target contains rows outside recorded managed footprint")
-    source_keys = {row.pk: row for row in full_source}
-    if any(
-        row.pk in source_keys and source_keys[row.pk].business_date != row.business_date
-        for row in before
-    ):
-        raise ValueError(
-            "date movement requires atomic linked-date rebuild; refused before publication"
-        )
-    candidate = [row for row in full_source if row.business_date in managed_dates | selected_dates]
-    validate_replacement(before, candidate, selected_dates)
-    # Verify all partitions before the first lease or data/checkpoint write,
-    # including backwards moves whose empty old date sorts after the new date.
-    for day in selected_dates:
-        if any(row.business_date == day for row in before) and not any(
-            row.business_date == day for row in candidate
+        return {row.partition_date for row in completed_dates}
+
+    def validate_managed_candidate(
+        target_rows: tuple[SourceRow, ...],
+        source_rows: tuple[SourceRow, ...],
+        completed_dates: set[date],
+    ) -> None:
+        if rows_hash(source_rows) != plan["source_row_hash"]:
+            raise ValueError("warehouse source snapshot differs from frozen local plan")
+        if any(row.business_date not in completed_dates for row in target_rows):
+            raise ValueError("target contains rows outside recorded managed footprint")
+        source_keys = {row.pk: row for row in source_rows}
+        if any(
+            row.pk in source_keys and source_keys[row.pk].business_date != row.business_date
+            for row in target_rows
         ):
-            raise ValueError("empty replacement requires explicit rebuild before publication")
+            raise ValueError(
+                "date movement requires atomic linked-date rebuild; refused before publication"
+            )
+        candidate = [
+            row for row in source_rows if row.business_date in completed_dates | selected_dates
+        ]
+        validate_replacement(target_rows, candidate, selected_dates)
+        for day in selected_dates:
+            if any(row.business_date == day for row in target_rows) and not any(
+                row.business_date == day for row in candidate
+            ):
+                raise ValueError("empty replacement requires explicit rebuild before publication")
+
+    managed_dates = completed_footprint()
+    validate_managed_candidate(before, full_source, managed_dates)
     result["managed_footprint_before"] = sorted(day.isoformat() for day in managed_dates)
     result["source_coverage"] = {
         "minimum": min(row.business_date for row in full_source).isoformat(),
         "maximum": max(row.business_date for row in full_source).isoformat(),
     }
-    provenance["managed_dates"] = sorted(day.isoformat() for day in managed_dates | selected_dates)
-    provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+    result["pending_selected_dates"] = sorted(day.isoformat() for day in selected_dates)
     save()
     # Immutable-source negatives can fail before taking a writer lease. Keep
     # the in-lease scalar and value checks below as well; a preflight alone is
@@ -325,18 +333,19 @@ def execute_plan(
     full_source = values(f"SELECT {FIELDS} FROM `{stage}`")
     if rows_hash(full_source) != plan["source_row_hash"]:
         raise ValueError("warehouse source snapshot differs from frozen local plan")
-    source_keys = {row.pk: row for row in full_source}
-    for previous in before:
-        source_candidate = source_keys.get(previous.pk)
-        if (
-            source_candidate is not None
-            and source_candidate.business_date != previous.business_date
-        ):
-            if (
-                not {previous.business_date.isoformat(), source_candidate.business_date.isoformat()}
-                <= outside_dates
-            ):
-                raise ValueError("date movement crosses undeclared partitions")
+    query(f"ASSERT {lease_guard} AS 'lost writer before managed validation'")
+    managed_dates = completed_footprint()
+    validate_managed_candidate(before, full_source, managed_dates)
+    result["managed_footprint_under_fence"] = sorted(day.isoformat() for day in managed_dates)
+    result["managed_candidate_revalidated_under_fence"] = True
+
+    def record_completed_date(day: str) -> None:
+        managed_dates.add(date.fromisoformat(day))
+        provenance["completed_managed_dates"] = sorted(d.isoformat() for d in managed_dates)
+        # Legacy alias now contains only completed dates, never pending intent.
+        provenance["managed_dates"] = list(provenance["completed_managed_dates"])
+        provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+
     untouched = [row for row in before if row.business_date.isoformat() not in outside_dates]
     result["untouched_before_hash"] = rows_hash(untouched)
     save()
@@ -353,6 +362,17 @@ def execute_plan(
         if current and partition["rows"] == 0:
             raise ValueError("empty replacement requires explicit rebuild")
         if len(current) == partition["rows"] and current_hash == partition["hash"]:
+            query(f"""BEGIN TRANSACTION;
+              ASSERT {lease_guard} AS 'lost writer';
+              INSERT INTO `{checkpoints}`
+                SELECT '{run_identity}',DATE '{day}','{partition["hash"]}',
+                  {partition["rows"]},'NO_OP'
+                WHERE NOT EXISTS(SELECT 1 FROM `{checkpoints}`
+                  WHERE run_identity='{run_identity}' AND partition_date=DATE '{day}');
+              UPDATE `{lock}` SET lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL {lease_seconds} SECOND)
+                WHERE owner='{owner}' AND fence={fence};
+              COMMIT TRANSACTION;""")
+            record_completed_date(day)
             result["partitions"].append({**partition, "status": "NO_OP"})
             save()
             continue
@@ -420,6 +440,7 @@ def execute_plan(
           UPDATE `{lock}` SET active_job=NULL WHERE owner='{owner}' AND fence={fence}
             AND active_job='{job_id}';""")
         result["partitions"].append({**partition, "status": "PUBLISHED", "job_id": job_id})
+        record_completed_date(day)
         save()
         # Private lab crash injection: a stopped client leaves the lease alone.
         crash = os.environ.get("DATAFORGE_M4_CRASH_AFTER_PARTITIONS")
