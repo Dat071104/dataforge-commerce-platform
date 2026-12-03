@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -75,6 +76,7 @@ def main() -> None:
     expected = control(base, columns)
     report = {"base_control": expected, "formats": {}, "vacuum": "not performed"}
     for fmt in ["parquet", "avro", "orc", "delta", "iceberg"]:
+        started = time.perf_counter()
         path = args.output / fmt
         identity = "local.edges.edge_iceberg" if fmt == "iceberg" else str(path)
         if fmt == "iceberg":
@@ -193,6 +195,14 @@ def main() -> None:
                 "history_retained": True,
                 "vacuum": False,
             }
+        result["capability_exercise_seconds"] = time.perf_counter() - started
+        if fmt == "iceberg":
+            storage_root = args.output / "warehouse" / "edges" / "edge_iceberg"
+        else:
+            storage_root = path
+        result["total_retained_storage_bytes"] = sum(
+            p.stat().st_size for p in storage_root.rglob("*") if p.is_file()
+        )
         report["formats"][fmt] = result
         (args.output / "capability_receipt.json").write_text(
             json.dumps(report, indent=2, default=str), encoding="utf-8"
