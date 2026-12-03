@@ -1,4 +1,4 @@
-"""Fake-cloud executions of the exact archived runtime; no cloud calls/writes."""
+"""Runtime regressions adapted from independent review probes; no cloud calls."""
 
 import dataclasses
 import json
@@ -207,7 +207,8 @@ def run(root, name, before, source, days, mutate_source=False):
     }
 
 
-def test_runtime_backward_move_rejected_before_partition_or_checkpoint(tmp_path):
+def test_runtime_backward_move_rejected_before_partition_or_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATAFORGE_M4_CRASH_AFTER_PARTITIONS", "1")
     result = run(tmp_path, "backward", [row(2, "1.00")], [row(1, "2.00")], [1, 2])
     assert "date movement requires atomic linked-date rebuild" in result["error"]
     assert result["mutations"] == [] and result["checkpoints"] == []
@@ -217,6 +218,12 @@ def test_runtime_backward_move_rejected_before_partition_or_checkpoint(tmp_path)
 def test_runtime_known_outside_change_rejected_before_lease(tmp_path):
     result = run(tmp_path, "outside", [row(1, "1.00")], [row(1, "2.00")], [2])
     assert "undeclared partitions" in result["error"]
+    assert result["mutations"] == [] and result["checkpoints"] == []
+
+
+def test_runtime_known_outside_deletion_rejected_before_lease(tmp_path):
+    result = run(tmp_path, "outside_deleted", [row(1, "1.00")], [], [2])
+    assert "empty current source" in result["error"]
     assert result["mutations"] == [] and result["checkpoints"] == []
 
 
