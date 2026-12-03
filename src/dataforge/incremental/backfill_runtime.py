@@ -26,12 +26,20 @@ LABELS = {
 FIELDS = "pk,updated_at,business_date,amount,status,is_deleted"
 
 
-def execute_plan(plan: dict[str, Any], provenance_path: Path, receipt_path: Path) -> dict[str, Any]:
+def execute_plan(
+    plan: dict[str, Any], provenance_path: Path, receipt_path: Path, *, lease_seconds: int = 600
+) -> dict[str, Any]:
     from google.api_core.exceptions import NotFound
     from google.cloud import bigquery
 
     if plan["dataset"] != "m3_dev" or plan["entity"] != "m4_backfill_payments":
         raise ValueError("unapproved exact destination")
+    if (
+        isinstance(lease_seconds, bool)
+        or not isinstance(lease_seconds, int)
+        or not 60 <= lease_seconds <= 600
+    ):
+        raise ValueError("lease duration must be 60..600 seconds")
     if datetime.now(timezone.utc) >= DEADLINE:
         raise ValueError("approved retention expired")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -47,18 +55,30 @@ def execute_plan(plan: dict[str, Any], provenance_path: Path, receipt_path: Path
     source_receipt = json.loads(
         Path("codex/runs/M4.1/poll1_receipt.json").read_text(encoding="utf-8")
     )
-    if plan["source_sha256"] != source_receipt["source_receipt"]["parquet_sha256"]:
-        raise ValueError("this execution lane requires the frozen initial medium snapshot")
-    stage = dataset + ".m4_payments_stage_" + source_receipt["batch_id"][:24]
-    if stage not in original["tables"]:
-        raise ValueError("source stage has no creation provenance")
-    bq = bigquery.Client(project=project, location="us-central1")
-    stage_item = bq.get_table(stage)
-    if stage_item.created.isoformat() != original["tables"][stage]["created"]:
-        raise ValueError("source stage provenance changed")
     provenance: dict[str, Any] = {"tables": {}}
     if provenance_path.exists():
         provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    if plan["source_sha256"] == source_receipt["source_receipt"]["parquet_sha256"]:
+        stage = dataset + ".m4_payments_stage_" + source_receipt["batch_id"][:24]
+        expected_source = original["tables"].get(stage)
+    else:
+        expected_source = provenance.get("sources", {}).get(plan["source_sha256"])
+        stage = dataset + ".m4_backfill_source_" + plan["source_sha256"][:24]
+        if (
+            not expected_source
+            or expected_source["table"] != stage
+            or expected_source["row_hash"] != plan["source_row_hash"]
+        ):
+            raise ValueError("source snapshot not in the exact M4 creation registry")
+    if not expected_source:
+        raise ValueError("source stage has no creation provenance")
+    bq = bigquery.Client(project=project, location="us-central1")
+    stage_item = bq.get_table(stage)
+    if (
+        stage_item.created.isoformat() != expected_source["created"]
+        or stage_item.expires.isoformat() != expected_source["expires"]
+    ):
+        raise ValueError("source stage provenance or original expiry changed")
     provenance_path.parent.mkdir(parents=True, exist_ok=True)
     receipt_path.parent.mkdir(parents=True, exist_ok=True)
     run_identity = hashlib.sha256(
@@ -97,7 +117,19 @@ def execute_plan(plan: dict[str, Any], provenance_path: Path, receipt_path: Path
             job = bq.query(sql, job_config=config)
         if not isinstance(job, bigquery.QueryJob) or job.query != sql or job.labels != LABELS:
             raise ValueError("warehouse job identity collision")
-        output = list(job.result(timeout=900))
+        if job_id and os.environ.get("DATAFORGE_M4_CRASH_AFTER_SUBMIT"):
+            result["status"] = "INJECTED_ACTIVE_JOB_STOP"
+            result["interrupted_job"] = job_id
+            save()
+            raise RuntimeError("INJECTED_ACTIVE_JOB_STOP; reconcile original submitted job")
+        try:
+            output = list(job.result(timeout=900))
+        except Exception:
+            result["status"] = "QUERY_FAILED"
+            result["failed_job"] = job.job_id
+            result["failed_job_errors"] = job.errors
+            save()
+            raise
         result["jobs"].append(
             {
                 "id": job.job_id,
@@ -164,6 +196,19 @@ def execute_plan(plan: dict[str, Any], provenance_path: Path, receipt_path: Path
     )
     if new_lock:
         query(f"INSERT INTO `{lock}` VALUES(NULL,0,TIMESTAMP '1970-01-01',NULL)")
+    # Immutable-source negatives can fail before taking a writer lease. Keep
+    # the in-lease scalar and value checks below as well; a preflight alone is
+    # not a publication boundary.
+    from datetime import date
+
+    declared_dates = [date.fromisoformat(p["date"]).isoformat() for p in plan["partitions"]]
+    date_literals = ",".join(f"DATE '{day}'" for day in declared_dates)
+    query(f"""ASSERT (SELECT COUNT(*) FROM `{stage}`)>0 AS 'empty current source';
+      ASSERT NOT EXISTS(SELECT 1 FROM `{target}` t JOIN `{stage}` s USING(pk)
+        WHERE t.business_date BETWEEN DATE '2024-01-01' AND DATE '2025-12-31'
+          AND t.business_date!=s.business_date
+          AND NOT(t.business_date IN ({date_literals}) AND s.business_date IN ({date_literals})))
+        AS 'date movement crosses undeclared partitions';""")
     owners = query(f"SELECT owner,fence,lease,active_job FROM `{lock}`")
     if len(owners) != 1:
         raise ValueError("writer singleton invalid; no publication allowed")
@@ -187,7 +232,7 @@ def execute_plan(plan: dict[str, Any], provenance_path: Path, receipt_path: Path
       ASSERT (SELECT owner IS NULL OR lease<CURRENT_TIMESTAMP() FROM `{lock}`)
         AS 'writer active';
       UPDATE `{lock}` SET owner='{owner}',fence=fence+1,
-        lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL 10 MINUTE),active_job=NULL
+        lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL {lease_seconds} SECOND),active_job=NULL
         WHERE true;
       COMMIT TRANSACTION;""")
     fencing = query(f"SELECT fence FROM `{lock}` WHERE owner='{owner}'")
@@ -267,7 +312,7 @@ def execute_plan(plan: dict[str, Any], provenance_path: Path, receipt_path: Path
         # a concurrent takeover conflicts atomically with target mutation.
         query(f"""ASSERT {lease_guard} AS 'lost writer';
           UPDATE `{lock}` SET active_job='{job_id}',
-          lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL 10 MINUTE)
+          lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL {lease_seconds} SECOND)
           WHERE owner='{owner}' AND fence={fence};""")
         sql = f"""BEGIN TRANSACTION;
           ASSERT {lease_guard} AS 'lost writer';
@@ -283,14 +328,16 @@ def execute_plan(plan: dict[str, Any], provenance_path: Path, receipt_path: Path
              (SELECT {FIELDS} FROM `{target}` WHERE {where})) AS 'published loss';
           INSERT INTO `{checkpoints}` VALUES('{run_identity}',DATE '{day}',
             '{partition["hash"]}',{partition["rows"]},'{job_id}');
-          UPDATE `{lock}` SET active_job=NULL,
-            lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL 10 MINUTE)
+          UPDATE `{lock}` SET lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL {lease_seconds} SECOND)
             WHERE owner='{owner}' AND fence={fence};
           COMMIT TRANSACTION;"""
         query(sql, job_id)
         actual = values(f"SELECT {FIELDS} FROM `{target}` WHERE {where}")
         if len(actual) != partition["rows"] or rows_hash(actual) != partition["hash"]:
             raise ValueError("postpublication typed hash mismatch")
+        query(f"""ASSERT {lease_guard} AS 'lost writer';
+          UPDATE `{lock}` SET active_job=NULL WHERE owner='{owner}' AND fence={fence}
+            AND active_job='{job_id}';""")
         result["partitions"].append({**partition, "status": "PUBLISHED", "job_id": job_id})
         save()
         # Private lab crash injection: a stopped client leaves the lease alone.
