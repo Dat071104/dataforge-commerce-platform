@@ -1,0 +1,56 @@
+table dim_promotion
+	lineageTag: b9a89685-914b-51e3-92c4-a551ea1cbefb
+
+	column promotion_key
+		dataType: string
+		lineageTag: 1d34d9ee-f78d-562b-9352-03470b7ce009
+		summarizeBy: none
+		sourceColumn: promotion_key
+		isHidden
+
+	column promotion_id
+		dataType: string
+		lineageTag: f6187cff-fb87-5411-87d0-ee4cccbe954b
+		summarizeBy: none
+		sourceColumn: promotion_id
+		isHidden
+
+	column promotion_name
+		dataType: string
+		lineageTag: 77aa3542-49a8-5ffa-b695-26ae8ef81322
+		summarizeBy: none
+		sourceColumn: promotion_name
+
+	column start_date
+		dataType: dateTime
+		lineageTag: 545e9b90-aa33-554e-a51d-05ae170f591e
+		summarizeBy: none
+		sourceColumn: start_date
+
+	column end_date
+		dataType: dateTime
+		lineageTag: 90e4ab1c-b8d1-599a-b17e-38a6c4cfa4f6
+		summarizeBy: none
+		sourceColumn: end_date
+
+	column discount_pct
+		dataType: decimal
+		lineageTag: a0a40c9d-d64e-532b-8a6a-3b2e0357be4b
+		summarizeBy: none
+		sourceColumn: discount_pct
+
+	column is_unknown
+		dataType: boolean
+		lineageTag: 67f39850-7903-57a2-b190-ae4f401e8cea
+		summarizeBy: none
+		sourceColumn: is_unknown
+
+	partition dim_promotion = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `promotion_key`, `promotion_id`, `promotion_name`, `start_date`, `end_date`, `discount_pct`, `is_unknown` FROM `" & GcpProject & ".m3_dev.mart_bi_dim_promotion_v1`", null, [EnableFolding=true])
+			in
+			    Result

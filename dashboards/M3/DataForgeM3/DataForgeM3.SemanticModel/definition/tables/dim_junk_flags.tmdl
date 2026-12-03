@@ -1,0 +1,49 @@
+table dim_junk_flags
+	lineageTag: b4cb641f-ea6c-5274-8bde-09854252fd1f
+
+	column junk_flags_key
+		dataType: string
+		lineageTag: 38b9c20e-ddc9-52dc-9d4d-a02e906e9b09
+		summarizeBy: none
+		sourceColumn: junk_flags_key
+		isHidden
+
+	column domain_scope
+		dataType: string
+		lineageTag: 3aa86e47-80bf-5739-9eac-e557b65f1ef7
+		summarizeBy: none
+		sourceColumn: domain_scope
+
+	column status_code
+		dataType: string
+		lineageTag: 38065292-215f-5c55-af4a-c521f321ad98
+		summarizeBy: none
+		sourceColumn: status_code
+
+	column secondary_code
+		dataType: string
+		lineageTag: 2855ff77-5461-5cc3-84a3-b7bece0f6c68
+		summarizeBy: none
+		sourceColumn: secondary_code
+
+	column is_deleted
+		dataType: boolean
+		lineageTag: aec54584-fcee-5fe2-8931-4f7c62896e67
+		summarizeBy: none
+		sourceColumn: is_deleted
+
+	column is_unknown
+		dataType: boolean
+		lineageTag: dd7e9c1a-f31f-57be-9bfe-1b89ae384f41
+		summarizeBy: none
+		sourceColumn: is_unknown
+
+	partition dim_junk_flags = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `junk_flags_key`, `domain_scope`, `status_code`, `secondary_code`, `is_deleted`, `is_unknown` FROM `" & GcpProject & ".m3_dev.mart_bi_dim_junk_flags_v1`", null, [EnableFolding=true])
+			in
+			    Result

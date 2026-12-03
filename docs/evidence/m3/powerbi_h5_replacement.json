@@ -1,0 +1,406 @@
+{
+  "status": "SQL_AND_STRUCTURE_PASS",
+  "timestamp": "2026-12-03T11:56:01.901611+00:00",
+  "exit_code": 0,
+  "owner_decision": "Screenshots waived2026-12-03duecriticalhostRAM; noDesktopappsopened and noREALimagescreated. PreviousBLOCKED_RAMcapture history retained.",
+  "command_template": "Read-only INFORMATION_SCHEMA endpoint/RLS audit; bounded equivalent SELECTs for every report/model measure on version1 safe views, all provinces and HCM.",
+  "tables": 15,
+  "relationships": 32,
+  "pages": 3,
+  "rls_column": "dim_province.province_id",
+  "schema_endpoints": "AllrelationshipandRLSfiltercolumnsexist in live safe-view schemas",
+  "import_window": [
+    "2025-12-25",
+    "2025-12-31"
+  ],
+  "measures": [
+    {
+      "name": "Fulfilled Sales Proxy",
+      "sql_control": "fulfilled_sales_proxy",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:4",
+      "declared_imports": {
+        "fct_order_line": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:176",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection."
+    },
+    {
+      "name": "Net Ordered Value",
+      "sql_control": "net_ordered_value",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:8",
+      "declared_imports": {
+        "fct_order_line": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:176",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection."
+    },
+    {
+      "name": "Gross Margin Proxy",
+      "sql_control": "gross_margin_proxy",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:12",
+      "declared_imports": {
+        "fct_order_line": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:176",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection."
+    },
+    {
+      "name": "Delivered Orders",
+      "sql_control": "delivered_orders",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:16",
+      "declared_imports": {
+        "fct_order_line": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:176",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection.",
+      "measure_filter": "order_status='delivered' and is_deleted=false, as DAX definition"
+    },
+    {
+      "name": "Average Order Value",
+      "sql_control": "average_order_value",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:20",
+      "declared_imports": {
+        "fct_order_line": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:176",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection."
+    },
+    {
+      "name": "Campaign Allocated Sales",
+      "sql_control": "campaign_allocated_sales",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:24",
+      "declared_imports": {
+        "fct_order_line": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl:176",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        },
+        "bridge_order_promotion": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/bridge_order_promotion.tmdl:50",
+          "population": "Full dimension/history"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection."
+    },
+    {
+      "name": "Collected Payments",
+      "sql_control": "collected_payments",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_payment.tmdl:4",
+      "declared_imports": {
+        "fct_payment": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_payment.tmdl:129",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection."
+    },
+    {
+      "name": "Collections by Order Date",
+      "sql_control": "collections_by_order_date",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_payment.tmdl:8",
+      "declared_imports": {
+        "fct_payment": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_payment.tmdl:129",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection.",
+      "measure_filter": "SUM collected_amount across imported PAYMENT-date week. No order-date filter is declared; activating order-date relationship with unfiltered calendar preserves imported population."
+    },
+    {
+      "name": "Completed Refunds",
+      "sql_control": "completed_refunds",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_return.tmdl:4",
+      "declared_imports": {
+        "fct_return": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_return.tmdl:140",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection."
+    },
+    {
+      "name": "Delivered Orders by Delivery Date",
+      "sql_control": "delivered_orders_by_delivery_date",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_fulfillment.tmdl:4",
+      "declared_imports": {
+        "fct_order_fulfillment": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_fulfillment.tmdl:161",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection.",
+      "measure_filter": "last_delivered_date IS NOT NULL; ordered_date import window only, no extra delivery-date bound"
+    },
+    {
+      "name": "Global Inventory Last Date",
+      "sql_control": "global_inventory_last_date",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_inventory_daily.tmdl:4",
+      "declared_imports": {
+        "fct_inventory_daily": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_inventory_daily.tmdl:59",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection.",
+      "measure_filter": "MAX(snapshot_date) within imported snapshot window; inventory has no province relationship, same all/HCM result"
+    },
+    {
+      "name": "Rain Days",
+      "sql_control": "rain_days",
+      "dax_source": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_weather_daily.tmdl:4",
+      "declared_imports": {
+        "fct_weather_daily": {
+          "file_line": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_weather_daily.tmdl:65",
+          "population": "Native import predicate on declared event-date column for ImportStartDate..ImportEndDate; no additional calendar selection"
+        }
+      },
+      "calendar_filter": "NONE: full calendar imported; report/page/visual JSON declares no date filters. USERELATIONSHIP changes relationship, not date selection.",
+      "report_context_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1"
+      ],
+      "parameter_sources": [
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:3",
+        "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/expressions.tmdl:5"
+      ],
+      "HCM_scope": {
+        "predicate": "dim_province.province_id = 'HCM'",
+        "declared_in": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/roles/HCM_Province_Viewer.tmdl:4"
+      },
+      "query_context": "All imported fact rows, with measure-defined filters and optional HCM province relation; no invented role-date week intersection.",
+      "measure_filter": "is_rain_day=true as declared DAX"
+    }
+  ],
+  "results": {
+    "all": {
+      "fulfilled_sales_proxy": "154241280500",
+      "net_ordered_value": "179234131500",
+      "gross_margin_proxy": "58274782500",
+      "delivered_orders": "33500",
+      "average_order_value": "4604217.328358209",
+      "collected_payments": "174344032500",
+      "collections_by_order_date": "174344032500",
+      "completed_refunds": "14029993500",
+      "delivered_orders_by_delivery_date": "33599",
+      "rain_days": "33",
+      "global_inventory_last_date": "1261195",
+      "campaign_allocated_sales": "32641960500"
+    },
+    "HCM": {
+      "fulfilled_sales_proxy": "54844322000",
+      "net_ordered_value": "63750920000",
+      "gross_margin_proxy": "20728124000",
+      "delivered_orders": "11927",
+      "average_order_value": "4598333.361281127",
+      "collected_payments": "62159062500",
+      "collections_by_order_date": "62159062500",
+      "completed_refunds": "4998105000",
+      "delivered_orders_by_delivery_date": "11960",
+      "rain_days": "6",
+      "global_inventory_last_date": "1261195",
+      "campaign_allocated_sales": "11848846500"
+    }
+  },
+  "bytes_billed": 281018368,
+  "desktop_rendering": "NOT VERIFIED (owner waived screenshots for RAM)",
+  "DAX_engine_execution": "NOT VERIFIED; SQL equivalents of frozen DAX definitions evaluated, notDesktop/DAXengine results",
+  "W3-05": "PARTIAL",
+  "optional_owner_item": "OpenDesktoplater on a machine with adequate RAM, refresh and compareDAX/render/RLS interactively.",
+  "evaluation_context": "Committed PBIP/TMDL as-is: native fact import ranges only, full calendar, no report/page/visual date filter; measure filters and HCM RLS applied where declared.",
+  "filter_correction": {
+    "reason": "B1: old SQL added undeclared order/delivery date week bounds. Removed, not repaired by adding a report filter.",
+    "Collections by Order Date": {
+      "old_all": "154717728500",
+      "new_all": "174344032500",
+      "old_HCM": "55004018500",
+      "new_HCM": "62159062500"
+    },
+    "delivery_role": "Removed extra last_delivered_date week predicate; only non-null delivery milestone plus ordered-date import population. Values may coincide on this fixture; context is explicitly corrected."
+  },
+  "no_calendar_selection_audit": {
+    "files_checked": [
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/page.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/visuals/29b39be5e3b65be3a4be/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/visuals/29cd759c189e5eb495e9/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/visuals/c3437efc34f75cbea4d0/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/page.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/267c469d37225e37bc33/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/dacbe3ed2e11553b8e91/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/e567c61aa52b5e3fa444/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/f13fb16d1568514cae53/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/GlobalInventory/page.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/GlobalInventory/visuals/23493c78d0715525bc11/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/GlobalInventory/visuals/302bbdfa1e1f5eae809e/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/pages.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/report.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/version.json:1"
+    ],
+    "nonempty_report_page_visual_filters": 0,
+    "scope": "No filter was added in this fix; model imports unchanged."
+  },
+  "source_parent_commit": "db94f40d0083e27516e387ff2b5c9688514634b0",
+  "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
+  "sanitized_sql_equivalents": {
+    "all": {
+      "line": "SELECT SUM(fact.fulfilled_sales_proxy) fulfilled_sales_proxy,SUM(fact.net_order_value) net_ordered_value,SUM(fact.gross_margin_proxy) gross_margin_proxy,COUNT(DISTINCT IF(fact.order_status='delivered' AND NOT fact.is_deleted,fact.order_id,NULL)) delivered_orders,SAFE_DIVIDE(SUM(fact.fulfilled_sales_proxy),COUNT(DISTINCT IF(fact.order_status='delivered' AND NOT fact.is_deleted,fact.order_id,NULL))) average_order_value FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_order_line_v1` AS fact  WHERE fact.order_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  ",
+      "payment": "SELECT SUM(fact.collected_amount) collected_payments FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_payment_v1` AS fact  WHERE fact.payment_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  ",
+      "order_payment": "SELECT SUM(fact.collected_amount) collections_by_order_date FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_payment_v1` AS fact  WHERE fact.payment_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  ",
+      "refund": "SELECT SUM(fact.completed_refund_amount) completed_refunds FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_return_v1` AS fact  WHERE fact.return_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  ",
+      "fulfillment": "SELECT COUNT(*) delivered_orders_by_delivery_date FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_order_fulfillment_v1` AS fact  WHERE fact.ordered_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  AND fact.last_delivered_date IS NOT NULL",
+      "weather": "SELECT COUNTIF(fact.is_rain_day) rain_days FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_weather_daily_v1` AS fact  WHERE fact.observation_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  ",
+      "inventory": "WITH imported AS (SELECT snapshot_date,quantity_in_stock FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_inventory_daily_v1` WHERE snapshot_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31') SELECT SUM(quantity_in_stock) global_inventory_last_date FROM imported WHERE snapshot_date=(SELECT MAX(snapshot_date) FROM imported)",
+      "campaign": "WITH orders AS (SELECT fact.order_id,SUM(fact.fulfilled_sales_proxy) value FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_order_line_v1` AS fact  WHERE fact.order_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'   GROUP BY fact.order_id) SELECT SUM(bridge.allocation_weight*orders.value) campaign_allocated_sales FROM orders JOIN `<PROJECT_ID>.m3_dev.mart_bi_bridge_order_promotion_v1` AS bridge ON orders.order_id=bridge.order_id"
+    },
+    "HCM": {
+      "line": "SELECT SUM(fact.fulfilled_sales_proxy) fulfilled_sales_proxy,SUM(fact.net_order_value) net_ordered_value,SUM(fact.gross_margin_proxy) gross_margin_proxy,COUNT(DISTINCT IF(fact.order_status='delivered' AND NOT fact.is_deleted,fact.order_id,NULL)) delivered_orders,SAFE_DIVIDE(SUM(fact.fulfilled_sales_proxy),COUNT(DISTINCT IF(fact.order_status='delivered' AND NOT fact.is_deleted,fact.order_id,NULL))) average_order_value FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_order_line_v1` AS fact  JOIN `<PROJECT_ID>.m3_dev.mart_bi_dim_province_v1` AS province ON fact.province_key=province.province_key WHERE fact.order_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  AND province.province_id='HCM' ",
+      "payment": "SELECT SUM(fact.collected_amount) collected_payments FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_payment_v1` AS fact  JOIN `<PROJECT_ID>.m3_dev.mart_bi_dim_province_v1` AS province ON fact.province_key=province.province_key WHERE fact.payment_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  AND province.province_id='HCM' ",
+      "order_payment": "SELECT SUM(fact.collected_amount) collections_by_order_date FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_payment_v1` AS fact  JOIN `<PROJECT_ID>.m3_dev.mart_bi_dim_province_v1` AS province ON fact.province_key=province.province_key WHERE fact.payment_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  AND province.province_id='HCM' ",
+      "refund": "SELECT SUM(fact.completed_refund_amount) completed_refunds FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_return_v1` AS fact  JOIN `<PROJECT_ID>.m3_dev.mart_bi_dim_province_v1` AS province ON fact.province_key=province.province_key WHERE fact.return_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  AND province.province_id='HCM' ",
+      "fulfillment": "SELECT COUNT(*) delivered_orders_by_delivery_date FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_order_fulfillment_v1` AS fact  JOIN `<PROJECT_ID>.m3_dev.mart_bi_dim_province_v1` AS province ON fact.province_key=province.province_key WHERE fact.ordered_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  AND province.province_id='HCM' AND fact.last_delivered_date IS NOT NULL",
+      "weather": "SELECT COUNTIF(fact.is_rain_day) rain_days FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_weather_daily_v1` AS fact  JOIN `<PROJECT_ID>.m3_dev.mart_bi_dim_province_v1` AS province ON fact.province_key=province.province_key WHERE fact.observation_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  AND province.province_id='HCM' ",
+      "inventory": "WITH imported AS (SELECT snapshot_date,quantity_in_stock FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_inventory_daily_v1` WHERE snapshot_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31') SELECT SUM(quantity_in_stock) global_inventory_last_date FROM imported WHERE snapshot_date=(SELECT MAX(snapshot_date) FROM imported)",
+      "campaign": "WITH orders AS (SELECT fact.order_id,SUM(fact.fulfilled_sales_proxy) value FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_order_line_v1` AS fact  JOIN `<PROJECT_ID>.m3_dev.mart_bi_dim_province_v1` AS province ON fact.province_key=province.province_key WHERE fact.order_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  AND province.province_id='HCM'  GROUP BY fact.order_id) SELECT SUM(bridge.allocation_weight*orders.value) campaign_allocated_sales FROM orders JOIN `<PROJECT_ID>.m3_dev.mart_bi_bridge_order_promotion_v1` AS bridge ON orders.order_id=bridge.order_id"
+    }
+  }
+}

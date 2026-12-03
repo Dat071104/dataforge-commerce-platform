@@ -1,0 +1,1727 @@
+version: 2
+sources:
+- name: m3_consumer
+  schema: m3_dev
+  description: Versioned synthetic consumer views with bounded queries and tokenized business IDs.
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+  tables:
+  - name: mart_bi_dim_date_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: calendar_date
+      data_type: DATE
+      description: Version1 synthetic consumer calendar date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: holiday_name
+      data_type: STRING
+      description: Version1 synthetic consumer holiday name.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: date_key
+      data_type: INT64
+      description: Version1 synthetic consumer date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: calendar_year
+      data_type: INT64
+      description: Version1 synthetic consumer calendar year.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: calendar_quarter
+      data_type: INT64
+      description: Version1 synthetic consumer calendar quarter.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: calendar_month
+      data_type: INT64
+      description: Version1 synthetic consumer calendar month.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: month_name
+      data_type: STRING
+      description: Version1 synthetic consumer month name.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: day_of_month
+      data_type: INT64
+      description: Version1 synthetic consumer day of month.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: day_of_week
+      data_type: INT64
+      description: Version1 synthetic consumer day of week.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: day_name
+      data_type: STRING
+      description: Version1 synthetic consumer day name.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_weekend
+      data_type: BOOL
+      description: Version1 synthetic consumer is weekend.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_vn_holiday
+      data_type: BOOL
+      description: Version1 synthetic consumer is vn holiday.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_tet_holiday
+      data_type: BOOL
+      description: Version1 synthetic consumer is tet holiday.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_dim_province_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: province_key
+      data_type: STRING
+      description: Version1 synthetic consumer province key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_name
+      data_type: STRING
+      description: Version1 synthetic consumer province name.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: region_name
+      data_type: STRING
+      description: Version1 synthetic consumer region name.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_inferred
+      data_type: BOOL
+      description: Version1 synthetic consumer is inferred.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_unknown
+      data_type: BOOL
+      description: Version1 synthetic consumer is unknown.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_dim_product_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: product_key
+      data_type: STRING
+      description: Version1 synthetic consumer product key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: product_id
+      data_type: STRING
+      description: Version1 synthetic consumer product id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: category
+      data_type: STRING
+      description: Version1 synthetic consumer category.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: subcategory
+      data_type: STRING
+      description: Version1 synthetic consumer subcategory.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: base_price
+      data_type: NUMERIC
+      description: Version1 synthetic consumer base price.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: unit_cogs
+      data_type: NUMERIC
+      description: Version1 synthetic consumer unit cogs.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: primary_seller_id
+      data_type: STRING
+      description: Version1 synthetic consumer primary seller id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: primary_seller_name
+      data_type: STRING
+      description: Version1 synthetic consumer primary seller name.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_inferred
+      data_type: BOOL
+      description: Version1 synthetic consumer is inferred.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_unknown
+      data_type: BOOL
+      description: Version1 synthetic consumer is unknown.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_dim_customer_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: customer_key
+      data_type: STRING
+      description: Version1 synthetic consumer customer key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_id
+      data_type: STRING
+      description: Version1 synthetic consumer customer id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: segment
+      data_type: STRING
+      description: Version1 synthetic consumer segment.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: signup_date
+      data_type: DATE
+      description: Version1 synthetic consumer signup date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: valid_from
+      data_type: DATE
+      description: Version1 synthetic consumer valid from.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: valid_to
+      data_type: DATE
+      description: Version1 synthetic consumer valid to.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_current
+      data_type: BOOL
+      description: Version1 synthetic consumer is current.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: version_seq
+      data_type: INT64
+      description: Version1 synthetic consumer version seq.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_inferred
+      data_type: BOOL
+      description: Version1 synthetic consumer is inferred.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_unknown
+      data_type: BOOL
+      description: Version1 synthetic consumer is unknown.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_dim_promotion_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: promotion_key
+      data_type: STRING
+      description: Version1 synthetic consumer promotion key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: promotion_id
+      data_type: STRING
+      description: Version1 synthetic consumer promotion id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: promotion_name
+      data_type: STRING
+      description: Version1 synthetic consumer promotion name.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: start_date
+      data_type: DATE
+      description: Version1 synthetic consumer start date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: end_date
+      data_type: DATE
+      description: Version1 synthetic consumer end date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: discount_pct
+      data_type: NUMERIC
+      description: Version1 synthetic consumer discount pct.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_unknown
+      data_type: BOOL
+      description: Version1 synthetic consumer is unknown.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_dim_junk_flags_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: junk_flags_key
+      data_type: STRING
+      description: Version1 synthetic consumer junk flags key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: domain_scope
+      data_type: STRING
+      description: Version1 synthetic consumer domain scope.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: status_code
+      data_type: STRING
+      description: Version1 synthetic consumer status code.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: secondary_code
+      data_type: STRING
+      description: Version1 synthetic consumer secondary code.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_deleted
+      data_type: BOOL
+      description: Version1 synthetic consumer is deleted.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_unknown
+      data_type: BOOL
+      description: Version1 synthetic consumer is unknown.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_bridge_order_promotion_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: order_promotion_bridge_key
+      data_type: STRING
+      description: Version1 synthetic consumer order promotion bridge key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_id
+      data_type: STRING
+      description: Version1 synthetic consumer order id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: promotion_key
+      data_type: STRING
+      description: Version1 synthetic consumer promotion key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: promotion_id
+      data_type: STRING
+      description: Version1 synthetic consumer promotion id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_promotion_count
+      data_type: INT64
+      description: Version1 synthetic consumer order promotion count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: allocation_weight
+      data_type: NUMERIC
+      description: Version1 synthetic consumer allocation weight.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_fct_order_line_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: order_item_id
+      data_type: STRING
+      description: Version1 synthetic consumer order item id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_id
+      data_type: STRING
+      description: Version1 synthetic consumer order id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer order date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_date
+      data_type: DATE
+      description: Version1 synthetic consumer order date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_key
+      data_type: STRING
+      description: Version1 synthetic consumer customer key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: product_key
+      data_type: STRING
+      description: Version1 synthetic consumer product key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_key
+      data_type: STRING
+      description: Version1 synthetic consumer province key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: junk_flags_key
+      data_type: STRING
+      description: Version1 synthetic consumer junk flags key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_id
+      data_type: STRING
+      description: Version1 synthetic consumer customer id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: product_id
+      data_type: STRING
+      description: Version1 synthetic consumer product id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_status
+      data_type: STRING
+      description: Version1 synthetic consumer order status.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_deleted
+      data_type: BOOL
+      description: Version1 synthetic consumer is deleted.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: quantity
+      data_type: INT64
+      description: Version1 synthetic consumer quantity.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: unit_price
+      data_type: NUMERIC
+      description: Version1 synthetic consumer unit price.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: discount_pct
+      data_type: NUMERIC
+      description: Version1 synthetic consumer discount pct.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: gross_item_value
+      data_type: NUMERIC
+      description: Version1 synthetic consumer gross item value.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: discount_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer discount amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: net_order_value
+      data_type: NUMERIC
+      description: Version1 synthetic consumer net order value.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: fulfilled_sales_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer fulfilled sales proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: fulfilled_cogs_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer fulfilled cogs proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: gross_margin_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer gross margin proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_fct_payment_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: payment_id
+      data_type: STRING
+      description: Version1 synthetic consumer payment id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_id
+      data_type: STRING
+      description: Version1 synthetic consumer order id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: payment_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer payment date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: payment_date
+      data_type: DATE
+      description: Version1 synthetic consumer payment date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer order date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_date
+      data_type: DATE
+      description: Version1 synthetic consumer order date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_key
+      data_type: STRING
+      description: Version1 synthetic consumer customer key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_key
+      data_type: STRING
+      description: Version1 synthetic consumer province key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: junk_flags_key
+      data_type: STRING
+      description: Version1 synthetic consumer junk flags key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_id
+      data_type: STRING
+      description: Version1 synthetic consumer customer id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: payment_status
+      data_type: STRING
+      description: Version1 synthetic consumer payment status.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: payment_method
+      data_type: STRING
+      description: Version1 synthetic consumer payment method.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_order_deleted
+      data_type: BOOL
+      description: Version1 synthetic consumer is order deleted.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: payment_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer payment amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: collected_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer collected amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: attempt_count
+      data_type: INT64
+      description: Version1 synthetic consumer attempt count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_fct_return_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: return_id
+      data_type: STRING
+      description: Version1 synthetic consumer return id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_item_id
+      data_type: STRING
+      description: Version1 synthetic consumer order item id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_id
+      data_type: STRING
+      description: Version1 synthetic consumer order id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: return_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer return date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: return_date
+      data_type: DATE
+      description: Version1 synthetic consumer return date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer order date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_date
+      data_type: DATE
+      description: Version1 synthetic consumer order date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_key
+      data_type: STRING
+      description: Version1 synthetic consumer customer key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: product_key
+      data_type: STRING
+      description: Version1 synthetic consumer product key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_key
+      data_type: STRING
+      description: Version1 synthetic consumer province key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: junk_flags_key
+      data_type: STRING
+      description: Version1 synthetic consumer junk flags key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_id
+      data_type: STRING
+      description: Version1 synthetic consumer customer id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: product_id
+      data_type: STRING
+      description: Version1 synthetic consumer product id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: return_status
+      data_type: STRING
+      description: Version1 synthetic consumer return status.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_order_deleted
+      data_type: BOOL
+      description: Version1 synthetic consumer is order deleted.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: refund_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer refund amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: completed_refund_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer completed refund amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: return_count
+      data_type: INT64
+      description: Version1 synthetic consumer return count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_fct_order_fulfillment_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: order_id
+      data_type: STRING
+      description: Version1 synthetic consumer order id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: ordered_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer ordered date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: ordered_date
+      data_type: DATE
+      description: Version1 synthetic consumer ordered date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: first_paid_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer first paid date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: first_paid_date
+      data_type: DATE
+      description: Version1 synthetic consumer first paid date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: first_shipped_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer first shipped date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: first_shipped_date
+      data_type: DATE
+      description: Version1 synthetic consumer first shipped date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: last_delivered_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer last delivered date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: last_delivered_date
+      data_type: DATE
+      description: Version1 synthetic consumer last delivered date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_key
+      data_type: STRING
+      description: Version1 synthetic consumer customer key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_key
+      data_type: STRING
+      description: Version1 synthetic consumer province key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_id
+      data_type: STRING
+      description: Version1 synthetic consumer customer id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_status
+      data_type: STRING
+      description: Version1 synthetic consumer order status.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_deleted
+      data_type: BOOL
+      description: Version1 synthetic consumer is deleted.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_item_count
+      data_type: INT64
+      description: Version1 synthetic consumer order item count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: shipped_item_count
+      data_type: INT64
+      description: Version1 synthetic consumer shipped item count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: delivered_item_count
+      data_type: INT64
+      description: Version1 synthetic consumer delivered item count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: shipment_count
+      data_type: INT64
+      description: Version1 synthetic consumer shipment count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: days_order_to_first_paid
+      data_type: INT64
+      description: Version1 synthetic consumer days order to first paid.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: days_order_to_first_ship
+      data_type: INT64
+      description: Version1 synthetic consumer days order to first ship.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: days_ship_to_last_delivery
+      data_type: INT64
+      description: Version1 synthetic consumer days ship to last delivery.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_late_over_3_days
+      data_type: BOOL
+      description: Version1 synthetic consumer is late over 3 days.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_fct_inventory_daily_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: snapshot_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer snapshot date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: snapshot_date
+      data_type: DATE
+      description: Version1 synthetic consumer snapshot date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: product_key
+      data_type: STRING
+      description: Version1 synthetic consumer product key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: product_id
+      data_type: STRING
+      description: Version1 synthetic consumer product id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: quantity_in_stock
+      data_type: INT64
+      description: Version1 synthetic consumer quantity in stock.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: reorder_point
+      data_type: INT64
+      description: Version1 synthetic consumer reorder point.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_below_reorder
+      data_type: BOOL
+      description: Version1 synthetic consumer is below reorder.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_fct_weather_daily_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: observation_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer observation date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: observation_date
+      data_type: DATE
+      description: Version1 synthetic consumer observation date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_key
+      data_type: STRING
+      description: Version1 synthetic consumer province key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: precipitation_mm
+      data_type: NUMERIC
+      description: Version1 synthetic consumer precipitation mm.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: temp_max_c
+      data_type: NUMERIC
+      description: Version1 synthetic consumer temp max c.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_rain_day
+      data_type: BOOL
+      description: Version1 synthetic consumer is rain day.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: weather_source
+      data_type: STRING
+      description: Version1 synthetic consumer weather source.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_mart_order_reconciliation_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: order_id
+      data_type: STRING
+      description: Version1 synthetic consumer order id.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_date_key
+      data_type: INT64
+      description: Version1 synthetic consumer order date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_date
+      data_type: DATE
+      description: Version1 synthetic consumer order date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: customer_key
+      data_type: STRING
+      description: Version1 synthetic consumer customer key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_key
+      data_type: STRING
+      description: Version1 synthetic consumer province key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: order_status
+      data_type: STRING
+      description: Version1 synthetic consumer order status.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_deleted
+      data_type: BOOL
+      description: Version1 synthetic consumer is deleted.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: net_ordered_value
+      data_type: NUMERIC
+      description: Version1 synthetic consumer net ordered value.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: fulfilled_sales_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer fulfilled sales proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: fulfilled_cogs_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer fulfilled cogs proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: gross_margin_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer gross margin proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: attempted_payment_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer attempted payment amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: collected_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer collected amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: payment_attempt_count
+      data_type: INT64
+      description: Version1 synthetic consumer payment attempt count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: refund_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer refund amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: completed_refund_amount
+      data_type: NUMERIC
+      description: Version1 synthetic consumer completed refund amount.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: return_count
+      data_type: INT64
+      description: Version1 synthetic consumer return count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: collection_variance
+      data_type: NUMERIC
+      description: Version1 synthetic consumer collection variance.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+  - name: mart_bi_mart_sales_weather_daily_v1
+    description: Version1 consumer projection; no raw-access-denial or authorized-view grant claim.
+    columns:
+    - name: precipitation_mm
+      data_type: NUMERIC
+      description: Version1 synthetic consumer precipitation mm.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: temp_max_c
+      data_type: NUMERIC
+      description: Version1 synthetic consumer temp max c.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: is_rain_day
+      data_type: BOOL
+      description: Version1 synthetic consumer is rain day.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: date_key
+      data_type: INT64
+      description: Version1 synthetic consumer date key.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: calendar_date
+      data_type: DATE
+      description: Version1 synthetic consumer calendar date.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_key
+      data_type: STRING
+      description: Version1 synthetic consumer province key.
+      config:
+        meta:
+          classification: confidential
+          pii_type: synthetic_business_token
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: province_id
+      data_type: STRING
+      description: Version1 synthetic consumer province id.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: delivered_order_count
+      data_type: INT64
+      description: Version1 synthetic consumer delivered order count.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: fulfilled_sales_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer fulfilled sales proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: fulfilled_cogs_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer fulfilled cogs proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: gross_margin_proxy
+      data_type: NUMERIC
+      description: Version1 synthetic consumer gross margin proxy.
+      config:
+        meta:
+          classification: confidential
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30
+    - name: weather_source
+      data_type: STRING
+      description: Version1 synthetic consumer weather source.
+      config:
+        meta:
+          classification: internal
+          pii_type: none
+          purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+          retention_days: 30

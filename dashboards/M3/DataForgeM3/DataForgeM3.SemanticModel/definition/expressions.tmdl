@@ -1,0 +1,5 @@
+expression GcpProject = "__CONFIGURE_PROJECT_LOCALLY__" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+expression ImportStartDate = "2025-12-25" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+expression ImportEndDate = "2025-12-31" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]

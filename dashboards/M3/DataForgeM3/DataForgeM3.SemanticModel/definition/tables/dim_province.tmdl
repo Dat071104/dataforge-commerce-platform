@@ -1,0 +1,50 @@
+table dim_province
+	lineageTag: c94b4634-78a2-5784-a3b3-436911d9edd9
+
+	column province_key
+		dataType: string
+		lineageTag: 71923b97-6243-5ead-b603-00f47e2ea75c
+		summarizeBy: none
+		sourceColumn: province_key
+		isHidden
+
+	column province_id
+		dataType: string
+		lineageTag: 740bc2da-eaa0-5f07-82bd-44e86d996995
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column province_name
+		dataType: string
+		lineageTag: d0e871d3-cc8d-547b-83cc-27ab2f0cab39
+		summarizeBy: none
+		sourceColumn: province_name
+
+	column region_name
+		dataType: string
+		lineageTag: 1da1afc8-0fa4-5a82-8096-bb23e3cd5b1c
+		summarizeBy: none
+		sourceColumn: region_name
+
+	column is_inferred
+		dataType: boolean
+		lineageTag: c53ea7b3-3d9c-5c1c-9d14-c571204438c4
+		summarizeBy: none
+		sourceColumn: is_inferred
+
+	column is_unknown
+		dataType: boolean
+		lineageTag: 7b4610c2-3b9a-5ab7-a9a5-c20cf418a9f7
+		summarizeBy: none
+		sourceColumn: is_unknown
+
+	partition dim_province = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `province_key`, `province_id`, `province_name`, `region_name`, `is_inferred`, `is_unknown` FROM `" & GcpProject & ".m3_dev.mart_bi_dim_province_v1`", null, [EnableFolding=true])
+			in
+			    Result

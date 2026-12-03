@@ -25,6 +25,12 @@ models:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
           where: observation_date between date '2024-01-01' and date '2025-12-31'
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
   - name: observation_date
     data_type: date
     description: Observation date.
@@ -33,6 +39,12 @@ models:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
           where: observation_date between date '2024-01-01' and date '2025-12-31'
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
   - name: province_key
     data_type: string
     description: Province key.
@@ -48,6 +60,12 @@ models:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
           where: observation_date between date '2024-01-01' and date '2025-12-31'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
   - name: province_id
     data_type: string
     description: Province id.
@@ -56,15 +74,39 @@ models:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
           where: observation_date between date '2024-01-01' and date '2025-12-31'
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
   - name: precipitation_mm
     data_type: numeric
     description: Precipitation mm.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
   - name: temp_max_c
     data_type: numeric
     description: Temp max c.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
   - name: is_rain_day
     data_type: bool
     description: Is rain day.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
   - name: weather_source
     data_type: string
     description: Weather source.
@@ -80,3 +122,9 @@ models:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
           where: observation_date between date '2024-01-01' and date '2025-12-31'
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30

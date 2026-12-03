@@ -1,0 +1,1113 @@
+{
+  "version": 1,
+  "scope": "Synthetic business IDs only; tokenized deterministic SHA256, no direct PII; no authorized-view or IAM grant claimed.",
+  "tables": [
+    {
+      "name": "dim_date",
+      "source": "dim_date",
+      "view": "mart_bi_dim_date_v1",
+      "version": 1,
+      "date_column": "calendar_date",
+      "date_bounds": [
+        "2022-01-01",
+        "2026-12-31"
+      ],
+      "columns": [
+        {
+          "name": "calendar_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "holiday_name",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "calendar_year",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "calendar_quarter",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "calendar_month",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "month_name",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "day_of_month",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "day_of_week",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "day_name",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_weekend",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_vn_holiday",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_tet_holiday",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "dim_province",
+      "source": "dim_province",
+      "view": "mart_bi_dim_province_v1",
+      "version": 1,
+      "date_column": null,
+      "date_bounds": null,
+      "columns": [
+        {
+          "name": "province_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_name",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "region_name",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_inferred",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_unknown",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "dim_product",
+      "source": "dim_product",
+      "view": "mart_bi_dim_product_v1",
+      "version": 1,
+      "date_column": null,
+      "date_bounds": null,
+      "columns": [
+        {
+          "name": "product_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "product_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "category",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "subcategory",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "base_price",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "unit_cogs",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "primary_seller_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "primary_seller_name",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_inferred",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_unknown",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "dim_customer",
+      "source": "dim_customer",
+      "view": "mart_bi_dim_customer_v1",
+      "version": 1,
+      "date_column": null,
+      "date_bounds": null,
+      "columns": [
+        {
+          "name": "customer_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "segment",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "signup_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "valid_from",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "valid_to",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_current",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "version_seq",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_inferred",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_unknown",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "dim_promotion",
+      "source": "dim_promotion",
+      "view": "mart_bi_dim_promotion_v1",
+      "version": 1,
+      "date_column": null,
+      "date_bounds": null,
+      "columns": [
+        {
+          "name": "promotion_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "promotion_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "promotion_name",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "start_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "end_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "discount_pct",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_unknown",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "dim_junk_flags",
+      "source": "dim_junk_flags",
+      "view": "mart_bi_dim_junk_flags_v1",
+      "version": 1,
+      "date_column": null,
+      "date_bounds": null,
+      "columns": [
+        {
+          "name": "junk_flags_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "domain_scope",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "status_code",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "secondary_code",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_deleted",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_unknown",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "bridge_order_promotion",
+      "source": "bridge_order_promotion",
+      "view": "mart_bi_bridge_order_promotion_v1",
+      "version": 1,
+      "date_column": null,
+      "date_bounds": null,
+      "columns": [
+        {
+          "name": "order_promotion_bridge_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "promotion_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "promotion_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "order_promotion_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "allocation_weight",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "fct_order_line",
+      "source": "fct_order_line",
+      "view": "mart_bi_fct_order_line_v1",
+      "version": 1,
+      "date_column": "order_date",
+      "date_bounds": [
+        "2024-01-01",
+        "2025-12-31"
+      ],
+      "columns": [
+        {
+          "name": "order_item_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "order_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "order_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "product_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "junk_flags_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "product_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_status",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_deleted",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "quantity",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "unit_price",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "discount_pct",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "gross_item_value",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "discount_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "net_order_value",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "fulfilled_sales_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "fulfilled_cogs_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "gross_margin_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "fct_payment",
+      "source": "fct_payment",
+      "view": "mart_bi_fct_payment_v1",
+      "version": 1,
+      "date_column": "payment_date",
+      "date_bounds": [
+        "2024-01-01",
+        "2025-12-31"
+      ],
+      "columns": [
+        {
+          "name": "payment_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "order_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "payment_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "payment_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "junk_flags_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "payment_status",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "payment_method",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_order_deleted",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "payment_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "collected_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "attempt_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "fct_return",
+      "source": "fct_return",
+      "view": "mart_bi_fct_return_v1",
+      "version": 1,
+      "date_column": "return_date",
+      "date_bounds": [
+        "2024-01-01",
+        "2025-12-31"
+      ],
+      "columns": [
+        {
+          "name": "return_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "order_item_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "order_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "return_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "return_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "product_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "junk_flags_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "product_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "return_status",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_order_deleted",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "refund_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "completed_refund_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "return_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "fct_order_fulfillment",
+      "source": "fct_order_fulfillment",
+      "view": "mart_bi_fct_order_fulfillment_v1",
+      "version": 1,
+      "date_column": "ordered_date",
+      "date_bounds": [
+        "2024-01-01",
+        "2025-12-31"
+      ],
+      "columns": [
+        {
+          "name": "order_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "ordered_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "ordered_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "first_paid_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "first_paid_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "first_shipped_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "first_shipped_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "last_delivered_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "last_delivered_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_status",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_deleted",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_item_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "shipped_item_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "delivered_item_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "shipment_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "days_order_to_first_paid",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "days_order_to_first_ship",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "days_ship_to_last_delivery",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_late_over_3_days",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "fct_inventory_daily",
+      "source": "fct_inventory_daily",
+      "view": "mart_bi_fct_inventory_daily_v1",
+      "version": 1,
+      "date_column": "snapshot_date",
+      "date_bounds": [
+        "2024-01-01",
+        "2025-12-31"
+      ],
+      "columns": [
+        {
+          "name": "snapshot_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "snapshot_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "product_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "product_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "quantity_in_stock",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "reorder_point",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_below_reorder",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "fct_weather_daily",
+      "source": "fct_weather_daily",
+      "view": "mart_bi_fct_weather_daily_v1",
+      "version": 1,
+      "date_column": "observation_date",
+      "date_bounds": [
+        "2024-01-01",
+        "2025-12-31"
+      ],
+      "columns": [
+        {
+          "name": "observation_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "observation_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "precipitation_mm",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "temp_max_c",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_rain_day",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "weather_source",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "mart_order_reconciliation",
+      "source": "mart_order_reconciliation",
+      "view": "mart_bi_mart_order_reconciliation_v1",
+      "version": 1,
+      "date_column": "order_date",
+      "date_bounds": [
+        "2024-01-01",
+        "2025-12-31"
+      ],
+      "columns": [
+        {
+          "name": "order_id",
+          "data_type": "STRING",
+          "transform": "sha256_synthetic_business_id"
+        },
+        {
+          "name": "order_date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "customer_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "order_status",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_deleted",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "net_ordered_value",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "fulfilled_sales_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "fulfilled_cogs_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "gross_margin_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "attempted_payment_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "collected_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "payment_attempt_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "refund_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "completed_refund_amount",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "return_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "collection_variance",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        }
+      ]
+    },
+    {
+      "name": "mart_sales_weather_daily",
+      "source": "mart_sales_weather_daily",
+      "view": "mart_bi_mart_sales_weather_daily_v1",
+      "version": 1,
+      "date_column": "calendar_date",
+      "date_bounds": [
+        "2024-01-01",
+        "2025-12-31"
+      ],
+      "columns": [
+        {
+          "name": "precipitation_mm",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "temp_max_c",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "is_rain_day",
+          "data_type": "BOOL",
+          "transform": "passthrough"
+        },
+        {
+          "name": "date_key",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "calendar_date",
+          "data_type": "DATE",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_key",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "province_id",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        },
+        {
+          "name": "delivered_order_count",
+          "data_type": "INT64",
+          "transform": "passthrough"
+        },
+        {
+          "name": "fulfilled_sales_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "fulfilled_cogs_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "gross_margin_proxy",
+          "data_type": "NUMERIC",
+          "transform": "passthrough"
+        },
+        {
+          "name": "weather_source",
+          "data_type": "STRING",
+          "transform": "passthrough"
+        }
+      ]
+    }
+  ]
+}

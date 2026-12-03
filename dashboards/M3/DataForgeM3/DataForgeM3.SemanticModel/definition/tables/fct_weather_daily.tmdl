@@ -1,0 +1,67 @@
+table fct_weather_daily
+	lineageTag: 97be776f-7156-55e6-a9b0-3efce5496ecb
+
+	measure 'Rain Days' = CALCULATE(COUNTROWS('fct_weather_daily'),'fct_weather_daily'[is_rain_day]=TRUE())
+		formatString: #,##0.00
+		lineageTag: b68fc1c4-13d0-5f2b-91c6-04dd6106016d
+
+	column observation_date_key
+		dataType: int64
+		lineageTag: 06e331e9-5453-5c7f-acc7-97be209c9357
+		summarizeBy: none
+		sourceColumn: observation_date_key
+		isHidden
+
+	column observation_date
+		dataType: dateTime
+		lineageTag: 56fb81d6-d9b9-5e12-8c0d-eae519d74701
+		summarizeBy: none
+		sourceColumn: observation_date
+
+	column province_key
+		dataType: string
+		lineageTag: 63dd7b72-f9bd-5d6b-9277-cacd45f37689
+		summarizeBy: none
+		sourceColumn: province_key
+		isHidden
+
+	column province_id
+		dataType: string
+		lineageTag: 3ca478ba-2ac0-5027-a088-326d050c7446
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column precipitation_mm
+		dataType: decimal
+		lineageTag: 45d9929a-05ef-5a57-bb38-6f3faae14cdb
+		summarizeBy: none
+		sourceColumn: precipitation_mm
+
+	column temp_max_c
+		dataType: decimal
+		lineageTag: 79b03cc7-9359-511e-813b-ead51af4ecf2
+		summarizeBy: none
+		sourceColumn: temp_max_c
+
+	column is_rain_day
+		dataType: boolean
+		lineageTag: 246db564-7653-5ef6-bce8-ceb76d91ef49
+		summarizeBy: none
+		sourceColumn: is_rain_day
+
+	column weather_source
+		dataType: string
+		lineageTag: c1b682cc-ebf5-579f-9091-d86c5948fe2b
+		summarizeBy: none
+		sourceColumn: weather_source
+
+	partition fct_weather_daily = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `observation_date_key`, `observation_date`, `province_key`, `province_id`, `precipitation_mm`, `temp_max_c`, `is_rain_day`, `weather_source` FROM `" & GcpProject & ".m3_dev.mart_bi_fct_weather_daily_v1` WHERE observation_date BETWEEN DATE '" & ImportStartDate & "' AND DATE '" & ImportEndDate & "'", null, [EnableFolding=true])
+			in
+			    Result

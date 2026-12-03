@@ -1,0 +1,54 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
+  "name": "23493c78d0715525bc11",
+  "position": {
+    "x": 640,
+    "y": 100,
+    "z": 1,
+    "width": 520,
+    "height": 160,
+    "tabOrder": 1
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fct_weather_daily"
+                    }
+                  },
+                  "Property": "Rain Days"
+                }
+              },
+              "queryRef": "fct_weather_daily.Rain Days",
+              "nativeQueryRef": "Rain Days",
+              "displayName": "Rain Days"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
