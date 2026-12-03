@@ -198,8 +198,8 @@ def main() -> None:
                     "warmup": repetition == 0,
                     "write_seconds": written,
                     "full_read_hash_seconds": elapsed,
-                    "filtered_projected_count": filtered_count,
-                    "filtered_projected_seconds": filter_elapsed,
+                    "filtered_row_count": filtered_count,
+                    "filtered_row_count_seconds": filter_elapsed,
                     "total_bytes": total_bytes,
                     "data_bytes": sum(p.stat().st_size for p in data_files),
                     "data_files": len(data_files),
@@ -217,7 +217,7 @@ def main() -> None:
         for metric in [
             "write_seconds",
             "full_read_hash_seconds",
-            "filtered_projected_seconds",
+            "filtered_row_count_seconds",
             "total_bytes",
         ]:
             values = [r[metric] for r in measured]

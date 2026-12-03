@@ -16,7 +16,7 @@ The pinned runtime follows the [Spark 3.5.9 compatibility matrix](https://dlcdn.
 
 Five measured repetitions, medians below. Per-run values, inclusive p95, min/max and full controls are in the receipt. Stored totals include table metadata and local checksum files; live data bytes are separately reported from the actual scan-file set. Iceberg live files come from its files metadata table.
 
-| Format | Kind | Stored MiB median | Write seconds median | Full read + hash seconds median | Filter/project seconds median |
+| Format | Kind | Stored MiB median | Write seconds median | Full read + hash seconds median | Filtered row-count seconds median |
 |---|---|---:|---:|---:|---:|
 | Parquet | file format | 18.448 | 0.666 | 2.790 | 0.066 |
 | Avro | file format | 20.856 | 0.820 | 2.985 | 0.298 |
@@ -30,10 +30,12 @@ The scan receipt saves actual executed-node metrics after collecting the filtere
 
 The separate 256-row edge fixture preserves explicit null/decimal/date values. Raw file formats demonstrate a separately evolved dataset and compatible old-column projection; an old file naturally lacks the added field unless a reader supplies a schema/default. Native time travel for Parquet/Avro/ORC is **N/A without an external table layer**.
 
-Delta and Iceberg append one new row with an additive column: 256 old rows read NULL for that field and the new row reads its expected value. Actual version/snapshot IDs and hashes prove 256-row historical versus 257-row latest contents. Native compaction reduces active base files from 16 to 1 while preserving the 257-row full-value hash. The file formats compact a separate 256-row copy from 16 files to 1 with equal hash. These are capability controls on a small fixture, not million-row compaction speed claims. Old directories/table history remain retained; no vacuum was performed. Capability durations and retained storage are recorded separately.
+Delta and Iceberg append one new row with an additive column: 256 old rows read NULL for that field and the new row reads its expected value. Actual version/snapshot IDs and hashes prove 256-row historical versus 257-row latest contents. Native compaction reduces active base files from 16 to 1 while preserving the 257-row full-value hash. The file formats compact a separate 256-row copy from 16 files to 1 with equal hash. These are capability controls on a small fixture, not million-row compaction speed claims. Old directories/table history remain retained; no vacuum was performed. Capability durations and measured root-directory bytes are recorded separately. For raw formats the byte figure includes only the original directory and omits evolved/compacted siblings; their bytes were not retained in that measurement and are not reconstructed. Native figures cover the table root including metadata/history, not all lab siblings.
 
 ## Reproduction and limits
 
 Build the original pinned Spark image, verify the four jar hashes, then build the isolated extension described in [the lab instructions](../../labs/format_lab/README.md). Run `run.py` with the verified large payment directory and a new output directory; run `capabilities.py` on a separate new directory and `scan_metadata.py` against accepted measurement outputs. Do not rerun accepted expensive measurements merely to refresh a report timestamp.
 
 This Hadoop-catalog Iceberg lab and Delta local table do not certify a production cloud catalog, multiwriter operation, deletion policy or universal query-performance ranking. Five samples and one input distribution leave workload and cache sensitivity. VM/disk/network estimates are scoped to the recorded batch resources and are distinct from a shared-project invoice.
+
+The timed filtered action is `filtered.count()`: report it as filtered row-count latency. Spark may prune the selected payment/amount columns from that count, so it is not a projected-column consumption benchmark. The separate actual-scan probe collects projected rows and supplies projection/scan evidence, without changing the latency claim. These label corrections reuse measured numbers and do not rerun Spark.
