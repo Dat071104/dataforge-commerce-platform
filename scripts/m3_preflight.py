@@ -119,6 +119,7 @@ def _assert_read_only_query(
                 'config', 'ref', 'source', 'var', 'is_incremental',
                 'm3_surrogate_key', 'm3_unknown_key', 'm3_inferred_key',
                 'm3_dedupe_qualify', 'm3_scd2_intervals', 'm3_incremental_date_filter',
+                'm3_assert_scalar',
             }
             try:
                 template_tree = Environment().parse(sql_text)
@@ -129,9 +130,14 @@ def _assert_read_only_query(
                     raise ValueError('unapproved query-template call')
             for item in template_tree.find_all((jinja_nodes.Import, jinja_nodes.FromImport,
                                                 jinja_nodes.Include, jinja_nodes.Extends,
-                                                jinja_nodes.Assign, jinja_nodes.AssignBlock,
+                                                jinja_nodes.Assign,
                                                 jinja_nodes.Macro, jinja_nodes.CallBlock)):
                 raise ValueError('unapproved query-template construct')
+            for block in template_tree.find_all(jinja_nodes.AssignBlock):
+                if not isinstance(block.target, jinja_nodes.Name) or block.target.name != 'validation_sql':
+                    raise ValueError('unapproved query capture')
+            sql_text = re.sub(r'\{%\s*set\s+validation_sql\s*%\}.*?\{%\s*endset\s*%\}', ' ', sql_text, flags=re.S)
+            sql_text = re.sub(r'\{\{\s*m3_assert_scalar\(validation_sql\)\s*\}\}', ' ', sql_text)
             sql_text = re.sub(r'\{#.*?#\}|\{%.*?%\}', ' ', sql_text, flags=re.S)
             sql_text = re.sub(r'\{\{\s*config\b.*?\}\}', ' ', sql_text, flags=re.S)
             sql_text = re.sub(r'\{\{.*?\}\}', '__m3_expression__', sql_text, flags=re.S)

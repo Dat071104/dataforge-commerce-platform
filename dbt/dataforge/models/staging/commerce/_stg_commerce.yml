@@ -1,0 +1,39 @@
+version: 2
+
+models:
+  - name: stg_commerce__geography
+    description: Staged Vietnamese province and region reference view.
+  - name: stg_commerce__customers
+    description: Staged customer snapshot view anchored by signup_date.
+  - name: stg_commerce__customer_segments
+    description: Staged customer segment history intervals.
+  - name: stg_commerce__customer_changes
+    description: Staged versioned customer segment and province change log.
+  - name: stg_commerce__products
+    description: Staged product catalog view with pricing and unit COGS.
+  - name: stg_commerce__sellers
+    description: Staged seller master view.
+  - name: stg_commerce__product_sellers
+    description: Staged product-to-seller assignment view.
+  - name: stg_commerce__promotions
+    description: Staged promotional campaign master view.
+  - name: stg_commerce__orders
+    description: Deduplicated order header view failing on conflicting PKs.
+  - name: stg_commerce__order_items
+    description: Deduplicated order line view failing on conflicting PKs.
+  - name: stg_commerce__payments
+    description: Deduplicated payment attempt view failing on conflicting PKs.
+  - name: stg_commerce__shipments
+    description: Staged order shipment view.
+  - name: stg_commerce__shipment_items
+    description: Staged shipment line item bridge view.
+  - name: stg_commerce__returns
+    description: Staged customer return and refund view.
+  - name: stg_commerce__order_promotions
+    description: Deduplicated order-to-promotion bridge staging view.
+  - name: stg_commerce__order_changes
+    description: Staged order CDC log ordered by change_seq.
+  - name: stg_commerce__inventory
+    description: Staged daily global product inventory view.
+  - name: stg_commerce__weather_daily
+    description: Staged synthetic daily weather observation view.

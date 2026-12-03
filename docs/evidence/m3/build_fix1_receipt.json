@@ -1,0 +1,100 @@
+{
+  "status": "PASS",
+  "recorded_at_utc": "2026-12-03T07:32:37.371576+00:00",
+  "exit_code": 0,
+  "source_parent_commit": "9e31127cc913489ee8305b694f7757532573beb4",
+  "source_snapshot_sha256": "001fb5012f521e6236c2f74562ce2486ac3e1e513372bc3c30a1056f921fbcc0",
+  "source_files": [
+    "dbt/dataforge/macros/m3/m3_assert_scalar.sql",
+    "scripts/m3_preflight.py",
+    "dbt/dataforge/models/intermediate/commerce/int_commerce__customer_base_events.sql",
+    "dbt/dataforge/models/marts/core/bridge_order_promotion.sql",
+    "dbt/dataforge/models/marts/core/_m3_core.yml"
+  ],
+  "command_template": "python scripts/m3_dbt.py --profiles-dir <profile-dir> build --select <affected-models>; repeat once with --vars before build; python <output-controls-script> --output <private-receipt>",
+  "affected_build": {
+    "pass": 11,
+    "errors": 0,
+    "models": 9,
+    "hooks": 2,
+    "lifecycle_seconds": 115.64
+  },
+  "corrections": {
+    "empty_input": "Unconditional scalar count validation before model materialization; trusted SELECT template checked by macro and parsed in regressions. Compile-only stage renders, build/run evaluates after dependencies.",
+    "customer_history": "Earliest effective event must equal signup; versions begin1 and are contiguous; pre-signup events rejected; no historical attribute backfill.",
+    "promotion_allocation": "Lexicographically final promotion receives residual1-minus-other-rounded-weights."
+  },
+  "select_only_regressions": [
+    {
+      "case": "empty_fct_inventory_daily",
+      "status": "PASS",
+      "expected_query_rejection": false
+    },
+    {
+      "case": "empty_fct_order_fulfillment",
+      "status": "PASS",
+      "expected_query_rejection": false
+    },
+    {
+      "case": "missing_v1",
+      "status": "PASS",
+      "expected_query_rejection": true
+    },
+    {
+      "case": "version_gap",
+      "status": "PASS",
+      "expected_query_rejection": true
+    },
+    {
+      "case": "before_signup",
+      "status": "PASS",
+      "expected_query_rejection": true
+    },
+    {
+      "case": "valid_history",
+      "status": "PASS",
+      "expected_query_rejection": false
+    },
+    {
+      "case": "bridge_1",
+      "status": "PASS",
+      "expected_query_rejection": false
+    },
+    {
+      "case": "bridge_2",
+      "status": "PASS",
+      "expected_query_rejection": false
+    },
+    {
+      "case": "bridge_3",
+      "status": "PASS",
+      "expected_query_rejection": false
+    },
+    {
+      "case": "bridge_6",
+      "status": "PASS",
+      "expected_query_rejection": false
+    }
+  ],
+  "regression_bytes_billed": 0,
+  "controls": {
+    "status": "PASS",
+    "relations": 16,
+    "changed_from_previous_head": [],
+    "rerun_mismatches": [],
+    "explanation": "Frozen fixture contains no >=3-promotion orders; residual formula therefore can preserve existing bridge controls. Any actual changes are listed explicitly."
+  },
+  "core_interface": {
+    "models": 12,
+    "declared_columns": 147,
+    "scope": "Column name/type/description only, matching built relations; independent tests authored separately."
+  },
+  "local_gates": {
+    "focused_tests": 52,
+    "full_pytest_passed": 403,
+    "full_pytest_skipped": 21,
+    "mypy": "PASS",
+    "precommit": "PASS"
+  },
+  "limits": "Negative scenarios used SELECT-only fixtures/offline rendering. No live mutation to manufacture a failure. Frozen output equality proves repeatability; independent test phase remains separate."
+}
