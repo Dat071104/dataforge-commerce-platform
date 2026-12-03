@@ -1,0 +1,118 @@
+{
+  "recorded_at_ict": "2026-12-03T11:05:30+07:00",
+  "status": "PASS",
+  "targets_checked": {
+    "m3_dev": {
+      "target_name": "m3_dev",
+      "dataset": "m3_dev",
+      "maximum_bytes_billed": 53687091200,
+      "job_execution_timeout_seconds": 900,
+      "dq_results_enabled": false,
+      "enabled_nodes": 2,
+      "enabled_legacy_nodes": 0,
+      "all_destinations_equal_m3_dev": true
+    },
+    "offline": {
+      "target_name": "offline",
+      "enabled_nodes": 125,
+      "enabled_m3_nodes": 0,
+      "legacy_selectors_preserved": true
+    }
+  },
+  "boundary_unit_tests": {
+    "suite": "tests/m3/test_cloud_boundary.py + tests/m3/test_raw_loader.py",
+    "passed": 11,
+    "failed": 0
+  },
+  "command_template": "dbt parse --target <m3_dev|offline>; python scripts/m3_preflight.py --expected-target <target>; pytest tests/m3",
+  "exit_code": 0,
+  "source_commit": "7c542c89ba58fd3b98abb2249e577a6d60d32a51",
+  "source_commit_scope": "Implementation committed after the initial run; original reviewed source head. Fix-round validation is recorded separately.",
+  "fix_round": {
+    "recorded_at_utc": "2026-12-03T05:45:05.413332+00:00",
+    "exit_code": 0,
+    "source_base_commit": "7c542c89ba58fd3b98abb2249e577a6d60d32a51",
+    "source_snapshot_sha256": "d2b75d4f8bd6e1d6ed3d894b8604434460e6dfe058ff736b98b810aa5b724090",
+    "source_files": [
+      "scripts/m3_dbt.py",
+      "scripts/m3_preflight.py",
+      "scripts/m3_load_raw.py",
+      "dbt/dataforge/macros/generate_schema_name.sql",
+      "dbt/dataforge/macros/m3_target_guard.sql",
+      "dbt/dataforge/profiles.example.yml"
+    ],
+    "command_template": "pytest tests/m3; mypy --explicit-package-bases <M3 scripts>; dbt parse --target m3_dev; python scripts/m3_preflight.py",
+    "focused_tests_passed": 31,
+    "mypy": "PASS",
+    "parse": "PASS",
+    "boundary": "PASS",
+    "direct_live_command": "Rejected during schema-name generation before schema creation",
+    "mandatory_entry": "scripts/m3_dbt.py; parse and project/schema/hook validation before compile; compiled destination scan before live lifecycle",
+    "negative_controls": [
+      "external pre-hook",
+      "external post-hook",
+      "other-project destination",
+      "two-part INSERT",
+      "unproven resource collision",
+      "resource configuration drift",
+      "same-count wrong schema",
+      "wrong manifest",
+      "modified duplicate pair",
+      "missing expiry",
+      "out-of-window time travel",
+      "provenance rewrite prevention"
+    ]
+  },
+  "fix_round_2": {
+    "recorded_at_utc": "2026-12-03T06:16:21.460203+00:00",
+    "exit_code": 0,
+    "source_base_commit": "c2eb773db365d2b45aad6574b348a4e132736885",
+    "source_snapshot_sha256": "b969fe9b23efcc9601a095e00f698ba70479d19aa9a38e2488a71d8ae13c8c50",
+    "source_files": [
+      "scripts/m3_dbt.py",
+      "scripts/m3_preflight.py",
+      "scripts/m3_load_raw.py",
+      "dbt/dataforge/macros/generate_schema_name.sql",
+      "dbt/dataforge/macros/m3_target_guard.sql",
+      "dbt/dataforge/profiles.example.yml"
+    ],
+    "command_template": "python -m pytest tests/m3; python scripts/m3_dbt.py --profiles-dir <profile-dir> --check-only build",
+    "focused_tests_passed": 47,
+    "mypy": "PASS",
+    "sql_parser": "sqlglot 30.33.0 (locked repository environment)",
+    "query_allowlist": "One understood BigQuery SELECT/WITH query; all nonempty SQL headers and unapproved hooks/operations rejected; compiled query mandatory before write lifecycle",
+    "negative_controls": [
+      "sql_header INSERT",
+      "DELETE without FROM",
+      "multiple statements",
+      "MERGE",
+      "EXECUTE IMMEDIATE",
+      "unknown hook",
+      "unknown operation",
+      "unknown query template calls",
+      "missing original job",
+      "missing time travel"
+    ],
+    "real_m32_offline_compile_guard": {
+      "initial": {
+        "status": "PASS",
+        "target_name": "m3_dev",
+        "enabled_nodes": 44,
+        "enabled_m3_nodes": 42,
+        "incremental_nodes": 7,
+        "snapshot_nodes": 1,
+        "compile_mode": "Credential-free; adapter execute raises; get_relation mocked absent/present to exercise both branches"
+      },
+      "incremental": {
+        "status": "PASS",
+        "target_name": "m3_dev",
+        "enabled_nodes": 44,
+        "enabled_m3_nodes": 42,
+        "incremental_nodes": 7,
+        "snapshot_nodes": 1,
+        "compile_mode": "Credential-free; adapter execute raises; get_relation mocked absent/present to exercise both branches"
+      }
+    },
+    "compile_limit": "Credential-free compilation uses adapter execute rejection and mocks only relation existence; this verifies initial/incremental compilation and parser compatibility, not BigQuery execution. No live build/run."
+  }
+}

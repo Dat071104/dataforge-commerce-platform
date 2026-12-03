@@ -1,0 +1,51 @@
+{% macro m3_assert_isolated_target() %}
+{%- set dq_enabled = (
+    env_var('DATAFORGE_DQ_RESULTS_ENABLED', 'false') | lower == 'true'
+) -%}
+{%- set is_m3 = (
+    (target.name is defined and target.name == 'm3_dev')
+    or target.schema == 'm3_dev'
+) -%}
+{%- if is_m3 -%}
+{%- set expected_project = env_var('DBT_DATAFORGE_PROJECT_ID', '') -%}
+{%- if target.database != expected_project -%}
+{{ exceptions.raise_compiler_error('M3 target project mismatch') }}
+{%- endif -%}
+{%- if target.name != 'm3_dev' or target.schema != 'm3_dev' -%}
+{{ exceptions.raise_compiler_error(
+    'm3_dev isolation requires target.name and target.schema = m3_dev'
+) }}
+{%- endif -%}
+{%- if dq_enabled -%}
+{{ exceptions.raise_compiler_error(
+    'DATAFORGE_DQ_RESULTS_ENABLED must be false when targeting m3_dev'
+) }}
+{%- endif -%}
+{%- if execute -%}
+{%- for node in graph.nodes.values() -%}
+{%- if node.config.enabled | default(true) -%}
+{%- if node.database != expected_project -%}
+{{ exceptions.raise_compiler_error(
+    'M3 node project mismatch: ' ~ node.unique_id
+) }}
+{%- endif -%}
+{%- set node_schema = node.schema | default(target.schema, true) -%}
+{%- if node_schema != 'm3_dev' -%}
+{{ exceptions.raise_compiler_error(
+    'm3_dev isolation breach: ' ~ node.unique_id ~ ' -> ' ~ node_schema
+) }}
+{%- endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- endif -%}
+{%- elif execute -%}
+{%- for node in graph.nodes.values() -%}
+{%- set enabled = node.config.enabled | default(true) -%}
+{%- if enabled and 'm3' in (node.tags | default([])) -%}
+{{ exceptions.raise_compiler_error(
+    'M3 resource ' ~ node.unique_id ~ ' cannot run on ' ~ target.name
+) }}
+{%- endif -%}
+{%- endfor -%}
+{%- endif -%}
+{% endmacro %}
