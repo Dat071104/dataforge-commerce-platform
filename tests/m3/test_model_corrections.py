@@ -57,3 +57,19 @@ def test_scalar_macro_rejects_write_or_multi_statement_without_query(sql):
         'run_query': unexpected})
     with pytest.raises(ValueError, match='Unsafe scalar'):
         module.m3_assert_scalar(sql)
+
+
+@pytest.mark.parametrize('command,expected_calls', [('build', 1), ('run', 1), ('test', 0), ('compile', 0)])
+def test_scalar_skip_depends_only_on_invocation_command(command, expected_calls):
+    calls = []
+    context = {'execute': True, 'flags': NS(WHICH=command), 'modules': NS(re=re),
+        'exceptions': NS(raise_compiler_error=fail),
+        'var': lambda *a: True, 'env_var': lambda *a: 'test'}
+    def query(sql):
+        calls.append(sql)
+        return NS(rows=[[0]])
+    context['run_query'] = query
+    module = Environment(extensions=['jinja2.ext.do']).from_string(
+        (ROOT / 'macros/m3/m3_assert_scalar.sql').read_text(encoding='utf-8')).make_module(context)
+    module.m3_assert_scalar('select count(*) as removed_count from unnest(array<int64>[])')
+    assert len(calls) == expected_calls
