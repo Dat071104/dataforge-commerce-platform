@@ -1,0 +1,28 @@
+version: 2
+
+exposures:
+  - name: dataforge_m3_executive_overview
+    label: DataForge M3 Executive & Weather Overview
+    type: dashboard
+    maturity: medium
+    description: Power BI semantic model over conformed commerce facts, dates, and weather marts.
+    depends_on:
+      - ref('dim_date')
+      - ref('dim_province')
+      - ref('dim_product')
+      - ref('dim_customer')
+      - ref('dim_promotion')
+      - ref('dim_junk_flags')
+      - ref('bridge_order_promotion')
+      - ref('fct_order_line')
+      - ref('fct_payment')
+      - ref('fct_return')
+      - ref('fct_order_fulfillment')
+      - ref('fct_inventory_daily')
+      - ref('fct_weather_daily')
+      - ref('mart_sales_weather_daily', v=1)
+      - ref('mart_order_reconciliation', v=1)
+    owner:
+      name: DataForge Analytics Engineering
+    config:
+      enabled: "{{ target.name == 'm3_dev' or (var('m3_docs_enabled', false) | as_bool) }}"

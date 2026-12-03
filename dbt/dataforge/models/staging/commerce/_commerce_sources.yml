@@ -1,0 +1,302 @@
+version: 2
+sources:
+- name: commerce_raw
+  description: Verified large-seed42 commerce and weather raw tables in m3_dev.
+  schema: m3_dev
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+  tables:
+  - name: raw_geography
+    description: Raw reference table of 8 Vietnamese provinces and regions.
+    columns:
+    - name: province_id
+      data_type: STRING
+      description: Synthetic commerce geography.province_id field.
+    - name: province
+      data_type: STRING
+      description: Synthetic commerce geography.province field.
+    - name: region
+      data_type: STRING
+      description: Synthetic commerce geography.region field.
+  - name: raw_customers
+    description: Raw customer master snapshot anchored by signup_date.
+    columns:
+    - name: customer_id
+      data_type: STRING
+      description: Synthetic commerce customers.customer_id field.
+    - name: signup_date
+      data_type: DATE
+      description: Synthetic commerce customers.signup_date field.
+    - name: province_id
+      data_type: STRING
+      description: Synthetic commerce customers.province_id field.
+    - name: segment
+      data_type: STRING
+      description: Synthetic commerce customers.segment field.
+  - name: raw_customer_segments
+    description: Raw effective-dated customer segment intervals.
+    columns:
+    - name: customer_id
+      data_type: STRING
+      description: Synthetic commerce customer_segments.customer_id field.
+    - name: segment
+      data_type: STRING
+      description: Synthetic commerce customer_segments.segment field.
+    - name: valid_from
+      data_type: DATE
+      description: Synthetic commerce customer_segments.valid_from field.
+    - name: valid_to
+      data_type: DATE
+      description: Synthetic commerce customer_segments.valid_to field.
+  - name: raw_products
+    description: Raw product catalog with pricing and unit COGS.
+    columns:
+    - name: product_id
+      data_type: STRING
+      description: Synthetic commerce products.product_id field.
+    - name: category
+      data_type: STRING
+      description: Synthetic commerce products.category field.
+    - name: subcategory
+      data_type: STRING
+      description: Synthetic commerce products.subcategory field.
+    - name: base_price
+      data_type: DECIMAL
+      description: Synthetic commerce products.base_price field.
+    - name: unit_cogs
+      data_type: DECIMAL
+      description: Synthetic commerce products.unit_cogs field.
+  - name: raw_sellers
+    description: Raw seller master table.
+    columns:
+    - name: seller_id
+      data_type: STRING
+      description: Synthetic commerce sellers.seller_id field.
+    - name: seller_name
+      data_type: STRING
+      description: Synthetic commerce sellers.seller_name field.
+  - name: raw_product_sellers
+    description: Raw many-to-many mapping of products to sellers and primary flag.
+    columns:
+    - name: product_id
+      data_type: STRING
+      description: Synthetic commerce product_sellers.product_id field.
+    - name: seller_id
+      data_type: STRING
+      description: Synthetic commerce product_sellers.seller_id field.
+    - name: is_primary
+      data_type: BOOLEAN
+      description: Synthetic commerce product_sellers.is_primary field.
+  - name: raw_customer_changes
+    description: Raw versioned customer attribute change log (segment, province).
+    columns:
+    - name: customer_id
+      data_type: STRING
+      description: Synthetic commerce customer_changes.customer_id field.
+    - name: version
+      data_type: INT64
+      description: Synthetic commerce customer_changes.version field.
+    - name: segment
+      data_type: STRING
+      description: Synthetic commerce customer_changes.segment field.
+    - name: province_id
+      data_type: STRING
+      description: Synthetic commerce customer_changes.province_id field.
+    - name: effective_from
+      data_type: DATE
+      description: Synthetic commerce customer_changes.effective_from field.
+    - name: recorded_at
+      data_type: TIMESTAMP
+      description: Synthetic commerce customer_changes.recorded_at field.
+  - name: raw_promotions
+    description: Raw promotional campaign master table.
+    columns:
+    - name: promotion_id
+      data_type: STRING
+      description: Synthetic commerce promotions.promotion_id field.
+    - name: promotion_name
+      data_type: STRING
+      description: Synthetic commerce promotions.promotion_name field.
+    - name: start_date
+      data_type: DATE
+      description: Synthetic commerce promotions.start_date field.
+    - name: end_date
+      data_type: DATE
+      description: Synthetic commerce promotions.end_date field.
+    - name: discount_pct
+      data_type: DECIMAL
+      description: Synthetic commerce promotions.discount_pct field.
+  - name: raw_orders
+    description: Raw order header snapshot containing intentional exact duplicates.
+    columns:
+    - name: order_id
+      data_type: STRING
+      description: Synthetic commerce orders.order_id field.
+    - name: customer_id
+      data_type: STRING
+      description: Synthetic commerce orders.customer_id field.
+    - name: order_date
+      data_type: DATE
+      description: Synthetic commerce orders.order_date field.
+    - name: province_id
+      data_type: STRING
+      description: Synthetic commerce orders.province_id field.
+    - name: status
+      data_type: STRING
+      description: Synthetic commerce orders.status field.
+  - name: raw_order_items
+    description: Raw order line items containing intentional exact duplicates.
+    columns:
+    - name: order_item_id
+      data_type: STRING
+      description: Synthetic commerce order_items.order_item_id field.
+    - name: order_id
+      data_type: STRING
+      description: Synthetic commerce order_items.order_id field.
+    - name: product_id
+      data_type: STRING
+      description: Synthetic commerce order_items.product_id field.
+    - name: quantity
+      data_type: INT64
+      description: Synthetic commerce order_items.quantity field.
+    - name: unit_price
+      data_type: DECIMAL
+      description: Synthetic commerce order_items.unit_price field.
+    - name: discount_pct
+      data_type: DECIMAL
+      description: Synthetic commerce order_items.discount_pct field.
+  - name: raw_payments
+    description: Raw payment attempts containing intentional exact duplicates.
+    columns:
+    - name: payment_id
+      data_type: STRING
+      description: Synthetic commerce payments.payment_id field.
+    - name: order_id
+      data_type: STRING
+      description: Synthetic commerce payments.order_id field.
+    - name: payment_date
+      data_type: DATE
+      description: Synthetic commerce payments.payment_date field.
+    - name: amount
+      data_type: DECIMAL
+      description: Synthetic commerce payments.amount field.
+    - name: status
+      data_type: STRING
+      description: Synthetic commerce payments.status field.
+    - name: method
+      data_type: STRING
+      description: Synthetic commerce payments.method field.
+  - name: raw_shipments
+    description: Raw order shipment tracking headers.
+    columns:
+    - name: shipment_id
+      data_type: STRING
+      description: Synthetic commerce shipments.shipment_id field.
+    - name: order_id
+      data_type: STRING
+      description: Synthetic commerce shipments.order_id field.
+    - name: ship_date
+      data_type: DATE
+      description: Synthetic commerce shipments.ship_date field.
+    - name: delivery_date
+      data_type: DATE
+      description: Synthetic commerce shipments.delivery_date field.
+    - name: status
+      data_type: STRING
+      description: Synthetic commerce shipments.status field.
+    - name: carrier
+      data_type: STRING
+      description: Synthetic commerce shipments.carrier field.
+  - name: raw_shipment_items
+    description: Raw mapping between shipments and fulfilled order line items.
+    columns:
+    - name: shipment_id
+      data_type: STRING
+      description: Synthetic commerce shipment_items.shipment_id field.
+    - name: order_item_id
+      data_type: STRING
+      description: Synthetic commerce shipment_items.order_item_id field.
+  - name: raw_returns
+    description: Raw order item return and refund records.
+    columns:
+    - name: return_id
+      data_type: STRING
+      description: Synthetic commerce returns.return_id field.
+    - name: order_item_id
+      data_type: STRING
+      description: Synthetic commerce returns.order_item_id field.
+    - name: return_date
+      data_type: DATE
+      description: Synthetic commerce returns.return_date field.
+    - name: refund_amount
+      data_type: DECIMAL
+      description: Synthetic commerce returns.refund_amount field.
+    - name: status
+      data_type: STRING
+      description: Synthetic commerce returns.status field.
+  - name: raw_order_promotions
+    description: Raw association between orders and applied promotional campaigns.
+    columns:
+    - name: order_id
+      data_type: STRING
+      description: Synthetic commerce order_promotions.order_id field.
+    - name: promotion_id
+      data_type: STRING
+      description: Synthetic commerce order_promotions.promotion_id field.
+  - name: raw_order_changes
+    description: Raw order CDC log including DRAFT hard-deleted and soft-deleted rows.
+    columns:
+    - name: change_seq
+      data_type: INT64
+      description: Synthetic commerce order_changes.change_seq field.
+    - name: order_id
+      data_type: STRING
+      description: Synthetic commerce order_changes.order_id field.
+    - name: op
+      data_type: STRING
+      description: Synthetic commerce order_changes.op field.
+    - name: status
+      data_type: STRING
+      description: Synthetic commerce order_changes.status field.
+    - name: is_deleted
+      data_type: BOOLEAN
+      description: Synthetic commerce order_changes.is_deleted field.
+    - name: updated_at
+      data_type: TIMESTAMP
+      description: Synthetic commerce order_changes.updated_at field.
+    - name: recorded_at
+      data_type: TIMESTAMP
+      description: Synthetic commerce order_changes.recorded_at field.
+  - name: raw_inventory
+    description: Raw daily global inventory snapshot by product.
+    columns:
+    - name: snapshot_date
+      data_type: DATE
+      description: Synthetic commerce inventory.snapshot_date field.
+    - name: product_id
+      data_type: STRING
+      description: Synthetic commerce inventory.product_id field.
+    - name: quantity_in_stock
+      data_type: INT64
+      description: Synthetic commerce inventory.quantity_in_stock field.
+    - name: reorder_point
+      data_type: INT64
+      description: Synthetic commerce inventory.reorder_point field.
+  - name: raw_weather_daily
+    description: Raw synthetic daily weather observations by province.
+    columns:
+    - name: province_id
+      data_type: STRING
+      description: Synthetic commerce weather_daily.province_id field.
+    - name: observation_date
+      data_type: DATE
+      description: Synthetic commerce weather_daily.observation_date field.
+    - name: precipitation_mm
+      data_type: DECIMAL
+      description: Synthetic commerce weather_daily.precipitation_mm field.
+    - name: temp_max_c
+      data_type: DECIMAL
+      description: Synthetic commerce weather_daily.temp_max_c field.
+    - name: source
+      data_type: STRING
+      description: Synthetic commerce weather_daily.source field.

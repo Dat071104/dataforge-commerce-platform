@@ -1,0 +1,56 @@
+{
+  "recorded_at_utc": "2026-12-03T06:55:24.374229+00:00",
+  "exit_code": 0,
+  "source_commit": "9fc238264e3967e1fc9f9c2dc17bfc6ae0748d78",
+  "input_manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+  "dataset_alias": "m3_dev",
+  "command_template": "python scripts/m3_dbt.py --profiles-dir <private-profile-dir> build; repeat twice with --vars {\"m3_as_of_date\":\"2025-12-31\",\"m3_lookback_days\":3} before build",
+  "status": "PASS",
+  "full_build": {
+    "pass": 43,
+    "noop": 1,
+    "error": 0,
+    "dbt_lifecycle_seconds": 145.5,
+    "materialized_models": 40,
+    "incremental_models": 7,
+    "snapshot_models": 1,
+    "project_hooks": 2,
+    "exposures": 1,
+    "dbt_business_tests": 0,
+    "business_test_scope": "Independent warehouse tests are delivered in the next test phase."
+  },
+  "usage": {
+    "scope": "All project jobs in the private measured window starting2026-12-03T06:35:00Z; includes dependency builds, dry-run checks, controls, retries and reruns",
+    "script_parent_policy": "SCRIPT parents excluded to avoid double counting child jobs",
+    "job_count_without_script_parents": 310,
+    "bytes_processed": 170641607071,
+    "bytes_billed": 171536547840,
+    "slot_ms": 65176659,
+    "cache_hit_jobs": 0,
+    "source": "https://docs.cloud.google.com/bigquery/docs/information-schema-jobs"
+  },
+  "gross_analysis_list_price_estimate_usd": 0.9750723838806152,
+  "pricing": {
+    "analysis_usd_per_tib": 6.25,
+    "checked_on": "2026-12-03",
+    "source": "https://cloud.google.com/bigquery/pricing",
+    "formula": "bytes_billed / 2^40 * 6.25",
+    "limitations": "Estimate before free tier/credits/discounts/tax. Storage, time-travel storage, GCS and actual invoice are accounted separately at batch close."
+  },
+  "accepted_relation_count": 41,
+  "expiry": "2027-01-02T00:00:00Z",
+  "labels": "project=dataforge;phase=m3;managed_by=codex;data_classification=synthetic;ttl=2027-01-02",
+  "idempotency": {
+    "status": "PASS",
+    "compared_relations": 16,
+    "identical_bounded_reruns": 2,
+    "controls": "./build_controls.json"
+  },
+  "local_gates": {
+    "pytest_passed": 398,
+    "pytest_skipped": 21,
+    "mypy": "PASS",
+    "legacy_classification_columns": "351/351",
+    "legacy_gold_columns": "55/55"
+  }
+}

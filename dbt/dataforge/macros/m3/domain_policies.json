@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "domains": {
+    "commerce": {
+      "enabled": true,
+      "source_contracts": "contracts/commerce",
+      "direct_pii_fields": []
+    },
+    "weather": {
+      "enabled": true,
+      "direct_pii_fields": []
+    },
+    "hr": {
+      "enabled": false,
+      "logical_policy_tags": {
+        "salary": {"classification": "restricted", "existing_tag_reference": null},
+        "national_id": {"classification": "restricted", "existing_tag_reference": null}
+      },
+      "deployment_status": "unused; no HR entities or data"
+    }
+  }
+}

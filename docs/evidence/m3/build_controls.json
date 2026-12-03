@@ -1,0 +1,119 @@
+{
+  "recorded_at_utc": "2026-12-03T06:55:24.373229+00:00",
+  "exit_code": 0,
+  "source_commit": "9fc238264e3967e1fc9f9c2dc17bfc6ae0748d78",
+  "input_manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+  "dataset_alias": "m3_dev",
+  "command_template": "python <output-controls-script> --output <private-receipt.json>",
+  "hash_contract": "SHA256 of sorted fixed-width SHA256 row digests within four-hex-prefix buckets, followed by SHA256 of sorted prefix+bucket hashes; preserves duplicate multiplicity",
+  "columns": "All persisted columns, including unchanged ongoing-snapshot version timestamps; no row samples",
+  "status": "PASS",
+  "relations": {
+    "snap_m3_customer_daily": {
+      "row_count": "400000",
+      "canonical_hash": "7b469850589b73fd91644c9872ddf6952e615b71a8ef93957a7b45e72b59fdf1"
+    },
+    "dim_date": {
+      "row_count": "1826",
+      "canonical_hash": "e0c80b18238841455e3eee169f012838e7139141ba9c700135383119cfa7e1c8"
+    },
+    "dim_province": {
+      "row_count": "9",
+      "canonical_hash": "b2675efed3253c7edfc8fa326bc3208383cd5dfde0960f77b703a7008063ed75"
+    },
+    "dim_product": {
+      "row_count": "5001",
+      "canonical_hash": "da22f0e600e130a66c3d70c8b0cc627b3cf446845853ccc199c87ec893cef41e"
+    },
+    "dim_customer": {
+      "row_count": "480001",
+      "canonical_hash": "f50b57a2094bf17af747eaba5488c021c0b2393d84b662522b070dc164616a61"
+    },
+    "dim_promotion": {
+      "row_count": "31",
+      "canonical_hash": "a29c0817f42b2b93e08de6db12d7e25e4fb0703f113bb61fab267ebc405d1da4"
+    },
+    "dim_junk_flags": {
+      "row_count": "16",
+      "canonical_hash": "c020c19f0729c3f8279c80e8271cb0dbbd84f2232f41b863142a2ec5e0dcd3e8"
+    },
+    "bridge_order_promotion": {
+      "row_count": "477797",
+      "canonical_hash": "746676f4987b05a08e1430670ff080fdc1d8071368d6ce7508cb14702015432d"
+    },
+    "fct_order_line": {
+      "row_count": "20202632",
+      "canonical_hash": "ecaad207156b19d7e07dc0c02570b11590d2bd9e1857382a30ccab84f6dca257",
+      "quantity": "32328019",
+      "gross_item_value": "20532389390000",
+      "discount_amount": "2053241162500",
+      "net_order_value": "18479148227500",
+      "fulfilled_sales_proxy": "15847384033500",
+      "fulfilled_cogs_proxy": "9857370399000",
+      "gross_margin_proxy": "5990013634500"
+    },
+    "fct_payment": {
+      "row_count": "4955618",
+      "canonical_hash": "9cff62d612ced95694ca6960a30bf6643413076f646b2f492ec2a96a343dbcbe",
+      "payment_amount": "17328174520000",
+      "collected_amount": "15895059786500",
+      "attempt_count": "4955618"
+    },
+    "fct_return": {
+      "row_count": "696005",
+      "canonical_hash": "54c5716c3a371d47482f857de740b0625b8cdddc37b9cd4389cb099671fba0de",
+      "refund_amount": "637490066500",
+      "completed_refund_amount": "637490066500",
+      "return_count": "696005"
+    },
+    "fct_order_fulfillment": {
+      "row_count": "4000000",
+      "canonical_hash": "14c9149567016759fdfff689021c8b161086d37f66f342399f99c1d0103f35a3"
+    },
+    "fct_inventory_daily": {
+      "row_count": "3655000",
+      "canonical_hash": "c71eeaa59b724c697ab32439255a1a19300aba83e522380404d2f1d8573e5061",
+      "quantity_in_stock": "913869698"
+    },
+    "fct_weather_daily": {
+      "row_count": "5848",
+      "canonical_hash": "a3bf21a1c49a490bf1a98a9a37c898861927c487e01a3bfc9ddd9da2ed43770c"
+    },
+    "mart_sales_weather_daily": {
+      "row_count": "5848",
+      "canonical_hash": "08b3912859b11a4464ea380d5a624f7722dea12231ef844f6fdc5bbea9ca6684",
+      "delivered_order_count": "3430209",
+      "fulfilled_sales_proxy": "15847384033500",
+      "fulfilled_cogs_proxy": "9857370399000",
+      "gross_margin_proxy": "5990013634500"
+    },
+    "mart_order_reconciliation": {
+      "row_count": "4000000",
+      "canonical_hash": "4d0ed2abd0e52b97c03f2298b81cd74533b6854b4e53152cb0bb6cee617e2c52",
+      "net_ordered_value": "18479148227500",
+      "fulfilled_sales_proxy": "15847384033500",
+      "collected_amount": "15895059786500",
+      "completed_refund_amount": "637490066500"
+    }
+  },
+  "reruns": [
+    {
+      "rerun": 1,
+      "exit_code": 0,
+      "duration_seconds": 235.375,
+      "controls_equal_to_baseline": true,
+      "mismatches": []
+    },
+    {
+      "rerun": 2,
+      "exit_code": 0,
+      "duration_seconds": 231.875,
+      "controls_equal_to_baseline": true,
+      "mismatches": []
+    }
+  ],
+  "vars": {
+    "m3_as_of_date": "2025-12-31",
+    "m3_lookback_days": 3
+  }
+}
