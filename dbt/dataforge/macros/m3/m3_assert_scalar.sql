@@ -1,5 +1,7 @@
 {% macro m3_assert_scalar(validation_sql) %}
-    {% if execute and (flags is not defined or flags.WHICH != 'compile') %}
+    {% if execute and (
+        flags is not defined or flags.WHICH not in ['compile', 'test']
+    ) %}
         {% set normalized = validation_sql | trim %}
         {% set own_history = normalized | lower %}
         {% set forbidden = '(?<![a-z_])('

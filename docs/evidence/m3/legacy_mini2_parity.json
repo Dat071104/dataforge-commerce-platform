@@ -1,0 +1,32 @@
+{
+  "status": "PASS",
+  "recorded_at_utc": "2026-12-03T07:38:09.762706+00:00",
+  "exit_code": 0,
+  "source_parent_commit": "9bf94ce",
+  "input_manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+  "command_template": "python <mini2-parity-controller> (bounded read-only BigQuery query; compare preserved PostgreSQL controls)",
+  "source_receipt": "../m2/pg_explain_summary.json",
+  "controls": [
+    {
+      "query": "q01_monthly_growth",
+      "rows": 24,
+      "hash": "99aa92c097c9a8c26cbe0770e13e7beba0c3fb7bc105e8fdeee96c7a8a99a0b9",
+      "mini2_rows": 24,
+      "mini2_hash": "99aa92c097c9a8c26cbe0770e13e7beba0c3fb7bc105e8fdeee96c7a8a99a0b9",
+      "equal": true,
+      "bytes_billed": 1052770304,
+      "scope": "Same verified large seed42; delivered baseline includes soft deletes to reproduce Mini2 policy; M3 excluded-soft-delete difference reconciled explicitly for monthly query; decimals normalized to original PostgreSQL2places"
+    },
+    {
+      "query": "q02_category_top_products",
+      "rows": 20,
+      "hash": "c8677ebba98f38338e284bea59e6c81d655781bb8ff72eb8dad832bb2656d460",
+      "mini2_rows": 20,
+      "mini2_hash": "c8677ebba98f38338e284bea59e6c81d655781bb8ff72eb8dad832bb2656d460",
+      "equal": true,
+      "bytes_billed": 2042626048,
+      "scope": "Same verified large seed42; delivered baseline includes soft deletes to reproduce Mini2 policy; M3 excluded-soft-delete difference reconciled explicitly for monthly query; decimals normalized to original PostgreSQL2places"
+    }
+  ],
+  "limitations": "Two preserved whole-result controls, not every Mini2 mart or an independent live PostgreSQL rerun. M3 soft-delete policy is reconciled explicitly, not silently equated to Mini2."
+}

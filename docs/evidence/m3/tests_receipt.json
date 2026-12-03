@@ -1,0 +1,780 @@
+{
+  "status": "PASS",
+  "timestamp": "2026-12-03T08:33:09.687193+00:00",
+  "exit_code": 0,
+  "source_parent_commit": "91f569a",
+  "source_snapshot_sha256": "85d78ca39f2909ed6288009f169665679f690aba18df7b1bf10457d38f2db3c4",
+  "source_files": [
+    "dbt/dataforge/models/marts/core/_m3_core.yml",
+    "dbt/dataforge/models/marts/weather/_m3_weather.yml",
+    "dbt/dataforge/models/intermediate/commerce/_m3_unit_tests.yml",
+    "dbt/dataforge/models/marts/core/_m3_unit_tests.yml",
+    "dbt/dataforge/models/marts/commerce/_m3_unit_tests.yml",
+    "dbt/dataforge/models/marts/sales/_m3_unit_tests.yml",
+    "dbt/dataforge/tests/m3/m3_aov_filter_context_control.sql",
+    "dbt/dataforge/tests/m3/m3_bridge_order_promotion_integrity.sql",
+    "dbt/dataforge/tests/m3/m3_bridge_order_promotion_natural_key_unique.sql",
+    "dbt/dataforge/tests/m3/m3_customer_asof_fact_keys.sql",
+    "dbt/dataforge/tests/m3/m3_customer_change_log_fail_closed.sql",
+    "dbt/dataforge/tests/m3/m3_customer_history_scd2_integrity.sql",
+    "dbt/dataforge/tests/m3/m3_customer_natural_key_unique.sql",
+    "dbt/dataforge/tests/m3/m3_fct_inventory_daily_grain.sql",
+    "dbt/dataforge/tests/m3/m3_fulfillment_milestone_controls.sql",
+    "dbt/dataforge/tests/m3/m3_junk_flags_natural_key_unique.sql",
+    "dbt/dataforge/tests/m3/m3_mart_order_reconciliation_matches_source.sql",
+    "dbt/dataforge/tests/m3/m3_mart_order_reconciliation_order_key.sql",
+    "dbt/dataforge/tests/m3/m3_mart_sales_weather_daily_grain.sql",
+    "dbt/dataforge/tests/m3/m3_mart_sales_weather_daily_matches_source.sql",
+    "dbt/dataforge/tests/m3/m3_mart_sales_weather_daily_weather_source.sql",
+    "dbt/dataforge/tests/m3/m3_source_conflicting_duplicate_primary_keys.sql",
+    "dbt/dataforge/tests/m3/m3_weather_daily_conflicting_duplicates.sql",
+    "dbt/dataforge/tests/m3/m3_weather_daily_grain.sql"
+  ],
+  "command_templates": [
+    "python scripts/m3_dbt.py --profiles-dir <profile-dir> test --select test_type:unit",
+    "python scripts/m3_dbt.py --profiles-dir <profile-dir> build --exclude test_type:unit"
+  ],
+  "independent_authoring": "Worker B froze expected cases from design/contracts before reading implementation; root integration adjustments are listed separately.",
+  "unit_tests": 15,
+  "data_tests": 142,
+  "model_nodes": 48,
+  "snapshot_nodes": 1,
+  "build_elapsed_seconds": 369.57963013648987,
+  "unit_elapsed_seconds": 55.61935567855835,
+  "tests": [
+    {
+      "name": "m3_source_conflicting_duplicate_primary_keys",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_weather_daily_conflicting_duplicates",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "98c13acc7a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "881d0a31b6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "abd0942d2a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "0869fd48f9",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_customer_change_log_fail_closed",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "d8463a3770",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "1cdb735ce2",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "747d1443d6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "a96c7f11db",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "0af99d0a1b",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "386ef2d6d5",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "5604ee3c2b",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "6ffd828ac6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "e6b389e657",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "45fa7247af",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "af63732b1e",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "ebc6e86ac1",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_junk_flags_natural_key_unique",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "8ae9301189",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "87fdd03f4f",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "a3628a30d5",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "67967cef29",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "cc91d8d4fe",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "b6c32bdb42",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "02b1f06816",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "f0e1d838d3",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "46495bf7fe",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "1753236bd0",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_bridge_order_promotion_integrity",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_bridge_order_promotion_natural_key_unique",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "00c7a61b32",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "5c3413cb75",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "36dd44ac3b",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "47807e8e22",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "efbc1d5113",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "558f45a93d",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "608dacf14d",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_customer_history_scd2_integrity",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_customer_natural_key_unique",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "9775012dfc",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "c289fe4d1f",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "b17a172dc1",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "45863de034",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "7b0683cc6e",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "9032a6fb64",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_weather_daily_grain",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "230c07a349",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "1dc87242e6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "d8954548a9",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "f497fb7ddd",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "c2304431b7",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "8418644763",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "db9455c73d",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "6cec5ed38a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "0a5392a736",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "9a60ab24c7",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "c5984640de",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "f61ea8ac33",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "97b21b8521",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "52956e9965",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "78a3842016",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_fct_inventory_daily_grain",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "f68afabf45",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "0613277e4e",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "86347224d9",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "407e5f09d1",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "5dd8f65cb6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "4d01ccc2d4",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "e2614ea260",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_aov_filter_context_control",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_customer_asof_fact_keys",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "88c648a224",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "6a93c38218",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "b16816c432",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "37837d1837",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "53fe974b3e",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "b4901c4192",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "6be51edf29",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "e973bf99d7",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "70bdeae8f6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "ea331f0828",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "4b1fa1ca5a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "41e9b0ec51",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "01270a2e7b",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "47c3090407",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "e8e26c2163",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "2932b5beda",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "157fad0bc8",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "7a2d88ab2a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "99181ba643",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "06038c857e",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "3aecfbf5f9",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "1691883ee6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "2e9670116f",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "f8206af100",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "cea0e68bc7",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "00b992b4a8",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "d778807ff1",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "5a6f782a16",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "256adef19d",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_fulfillment_milestone_controls",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "eac9e423b1",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "1b66809d43",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "5f04a45fc9",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "614dd2b94e",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "6053d902f3",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "7625cf3721",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "5352936bdb",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "5badcd681e",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "a483e4fd30",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "2521c09926",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "c7d26602a6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "60efdb7dcf",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "cb05552569",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "4f92d6d864",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "5c998a6867",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "615114fe0e",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "f52c8dc49d",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "0df7da8d30",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "2325757b6a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "e02f6a60c6",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "00fd0747f0",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "8449beb954",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "d64cc29600",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "37e215b897",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "ab43f0025a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "a1fb1fa715",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "f3ca974fc3",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "b99a7d4194",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "04a090f0e8",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "249ac8a765",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "9a5c819d01",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "e4627f017a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "dc1c69ae09",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "eb02dfab1a",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_mart_sales_weather_daily_grain",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_mart_sales_weather_daily_weather_source",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_mart_sales_weather_daily_matches_source",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_mart_order_reconciliation_order_key",
+      "status": "pass",
+      "failures": 0
+    },
+    {
+      "name": "m3_mart_order_reconciliation_matches_source",
+      "status": "pass",
+      "failures": 0
+    }
+  ],
+  "adjustments": [
+    "Raw/staged aliases, ephemeral inline SQL and direct input references corrected without business payload changes.",
+    "Implementation six-decimal bridge scale retained by owner decision; exact unit sum and residual placement preserved.",
+    "Explicit backfill unit expects only requested candidate dates, not untouched persisted rows.",
+    "Reserved-key test retains key bytes with lowercase TO_HEX; unsupported prior-this/absent flag projections removed and lifecycle scope narrowed explicitly.",
+    "Known-member enums exclude unknown/inferred sentinels; process-scope serialization root-confirmed.",
+    "History source control no longer manufactures missing version1; earliest-date validation strengthened.",
+    "FK parent receives complete date bounds; partition requirement retained.",
+    "Scalar guard skips only test/compile command; build/run still executes before writes; vars/env cannot bypass.",
+    "Weather exact duplicates collapse; independent conflicting-payload test remains and SELECT-only negative fixture proves detection. Root weather schema/standard checks added as supplemental, not independently authored."
+  ],
+  "local_gates": {
+    "pytest_passed": 416,
+    "pytest_skipped": 21,
+    "mypy": "PASS",
+    "precommit": "PASS"
+  },
+  "limitations": "Unit tests evaluate model queries, not complete incremental mutation or inferred lifecycle state. Root SELECT-only prewrite negative controls and persisted idempotency receipts complement them; no negative live source mutation was performed.",
+  "inferred_member_followup": {
+    "status": "PASS",
+    "unit_tests_after_followup": 17,
+    "receipt": "./tests_fix1_inferred_contract.json",
+    "scope": "Publicdim_customer before/afterflags/attributes/same-key contract explicitly covered; original history-keytest retained."
+  }
+}

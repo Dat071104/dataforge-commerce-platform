@@ -2,6 +2,7 @@ version: 2
 
 models:
   - name: stg_week5_orders
+    deprecation_date: '2027-01-02'
     description: Current Week-5 order Silver rows, including order tombstones.
     columns:
       - name: order_id
@@ -100,6 +101,7 @@ models:
           retention_days: 365
 
   - name: stg_week5_payment_events
+    deprecation_date: '2027-01-02'
     description: Current Week-5 payment Silver rows, including payment tombstones.
     columns:
       - name: payment_id
@@ -198,6 +200,7 @@ models:
           retention_days: 365
 
   - name: int_week5_active_orders
+    deprecation_date: '2027-01-02'
     description: One non-deleted current order per order_id.
     columns:
       - name: order_id
@@ -252,6 +255,7 @@ models:
           retention_days: 365
 
   - name: int_week5_current_payments
+    deprecation_date: '2027-01-02'
     description: One current payment state per payment_id; soft tombstones remain visible.
     columns:
       - name: payment_id
@@ -312,6 +316,7 @@ models:
           retention_days: 365
 
   - name: int_week5_payment_control_by_order
+    deprecation_date: '2027-01-02'
     description: One row per order_id with payment sequence and aggregate controls.
     columns:
       - name: order_id
@@ -355,6 +360,7 @@ models:
           retention_days: 365
 
   - name: int_week5_successful_collections_by_order
+    deprecation_date: '2027-01-02'
     description: One row per order_id with active successful payment count and NUMERIC amount.
     columns:
       - name: order_id
@@ -379,6 +385,7 @@ models:
           retention_days: 365
 
   - name: int_week5_delivered_sales_proxy_by_order
+    deprecation_date: '2027-01-02'
     description: One row per order_id; zero for non-delivered or deleted orders.
     columns:
       - name: order_id
@@ -439,6 +446,7 @@ models:
           retention_days: 365
 
   - name: int_week7_batch_control
+    deprecation_date: '2027-01-02'
     description: One run-level quality and checkpoint control from the Week-5 run ledger.
     columns:
       - name: run_id
@@ -587,6 +595,7 @@ models:
           retention_days: 365
 
   - name: fct_week7_order_reconciliation
+    deprecation_date: '2027-01-02'
     description: >-
       One row per order. Success collections are pre-aggregated; deleted orders
       remain visible with zero delivered-sales proxy and null variance. The
@@ -734,6 +743,7 @@ models:
         description: Latest Silver ingestion timestamp for the order's current payment states.
 
   - name: fct_week7_build_receipt
+    deprecation_date: '2027-01-02'
     description: One reproducible receipt for the exact candidate model built by one workflow run.
     config:
       contract:
@@ -1132,6 +1142,7 @@ models:
         data_tests: [not_null]
 
   - name: stg_week5_run_events
+    deprecation_date: '2027-01-02'
     columns:
       - name: event_id
         meta:
@@ -1341,6 +1352,7 @@ models:
 
 
   - name: stg_week5_pipeline_checkpoints
+    deprecation_date: '2027-01-02'
     columns:
       - name: source_id
         meta:

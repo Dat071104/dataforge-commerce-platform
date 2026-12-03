@@ -18,10 +18,10 @@ repos:
         exclude: |
           (?x)^dbt/dataforge/(?:macros/weather_mini3_publication\.sql|
           macros/week7_publication\.sql|
-          models/intermediate/int_week5_payment_control_by_order\.sql|
-          models/intermediate/int_week7_batch_control\.sql|
-          models/marts/fct_week7_build_receipt\.sql|
-          models/marts/fct_week7_order_reconciliation\.sql|
+          models/legacy/intermediate/int_week5_payment_control_by_order\.sql|
+          models/legacy/intermediate/int_week7_batch_control\.sql|
+          models/legacy/marts/fct_week7_build_receipt\.sql|
+          models/legacy/marts/fct_week7_order_reconciliation\.sql|
           models/weather/intermediate/int_weather_daily\.sql|
           models/weather/marts/fct_mini3_weather_daily\.sql|
           models/weather/marts/mart_weather_province_daily\.sql|

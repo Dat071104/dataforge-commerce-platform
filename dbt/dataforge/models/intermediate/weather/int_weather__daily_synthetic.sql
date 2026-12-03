@@ -1,4 +1,4 @@
-select
+select distinct
     province_id,
     observation_date,
     precipitation_mm,

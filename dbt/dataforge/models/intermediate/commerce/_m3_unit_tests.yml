@@ -1,0 +1,197 @@
+unit_tests:
+- name: customer_history_three_versions_boundaries_tie_and_late_change
+  model: int_commerce__customer_scd2_history
+  given:
+  - input: ref('int_commerce__customer_base_events')
+    rows: 'SELECT CAST(''C-1'' AS STRING) AS customer_id, CAST(''2024-01-01'' AS DATE) AS signup_date, CAST(''P-1''
+      AS STRING) AS province_id, CAST(''Regular'' AS STRING) AS segment, CAST(''2024-01-01'' AS DATE) AS effective_from,
+      CAST(''2024-01-01 08:00:00+00'' AS TIMESTAMP) AS recorded_at, CAST(''1'' AS INT64) AS change_version
+
+      UNION ALL
+
+      SELECT CAST(''C-1'' AS STRING) AS customer_id, CAST(''2024-01-01'' AS DATE) AS signup_date, CAST(''P-2'' AS
+      STRING) AS province_id, CAST(''VIP'' AS STRING) AS segment, CAST(''2024-03-01'' AS DATE) AS effective_from,
+      CAST(''2024-03-04 09:00:00+00'' AS TIMESTAMP) AS recorded_at, CAST(''2'' AS INT64) AS change_version
+
+      UNION ALL
+
+      SELECT CAST(''C-1'' AS STRING) AS customer_id, CAST(''2024-01-01'' AS DATE) AS signup_date, CAST(''P-3'' AS
+      STRING) AS province_id, CAST(''Premium'' AS STRING) AS segment, CAST(''2024-03-01'' AS DATE) AS effective_from,
+      CAST(''2024-03-03 09:00:00+00'' AS TIMESTAMP) AS recorded_at, CAST(''3'' AS INT64) AS change_version
+
+      UNION ALL
+
+      SELECT CAST(''C-1'' AS STRING) AS customer_id, CAST(''2024-01-01'' AS DATE) AS signup_date, CAST(''P-2'' AS
+      STRING) AS province_id, CAST(''VIP'' AS STRING) AS segment, CAST(''2024-02-01'' AS DATE) AS effective_from,
+      CAST(''2024-04-01 09:00:00+00'' AS TIMESTAMP) AS recorded_at, CAST(''4'' AS INT64) AS change_version'
+    format: sql
+  expect:
+    rows:
+    - customer_id: C-1
+      signup_date: '2024-01-01'
+      province_id: P-1
+      segment: Regular
+      valid_from: '2024-01-01'
+      valid_to: '2024-02-01'
+      is_current: false
+    - customer_id: C-1
+      signup_date: '2024-01-01'
+      province_id: P-2
+      segment: VIP
+      valid_from: '2024-02-01'
+      valid_to: '2024-03-01'
+      is_current: false
+    - customer_id: C-1
+      signup_date: '2024-01-01'
+      province_id: P-3
+      segment: Premium
+      valid_from: '2024-03-01'
+      valid_to: null
+      is_current: true
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: orders_current_keeps_soft_delete_and_omits_absent_hard_delete
+  model: int_commerce__orders_current
+  given:
+  - input: ref('stg_commerce__orders')
+    rows:
+    - order_id: O-DEL
+      customer_id: C-1
+      order_date: '2024-05-01'
+      province_id: P-1
+      order_status: delivered
+  - input: ref('stg_commerce__order_changes')
+    rows:
+    - change_seq: 10
+      order_id: O-DEL
+      is_deleted: false
+      updated_at: '2024-05-02 08:00:00+00'
+      recorded_at: '2024-05-02 08:00:00+00'
+      change_status: delivered
+      change_op: U
+    - change_seq: 11
+      order_id: O-DEL
+      is_deleted: true
+      updated_at: '2024-05-03 08:00:00+00'
+      recorded_at: '2024-05-03 08:00:00+00'
+      change_status: delivered
+      change_op: U
+    - change_seq: 12
+      order_id: O-HARD
+      is_deleted: true
+      updated_at: '2024-05-04 08:00:00+00'
+      recorded_at: '2024-05-04 08:00:00+00'
+      change_status: draft
+      change_op: D
+  expect:
+    rows:
+    - order_id: O-DEL
+      customer_id: C-1
+      order_date: '2024-05-01'
+      province_id: P-1
+      is_deleted: true
+      order_status: delivered
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: orders_collapses_exact_physical_duplicates
+  model: stg_commerce__orders
+  given:
+  - input: source('commerce_raw', 'raw_orders')
+    rows:
+    - order_id: O-DUP
+      customer_id: C-1
+      order_date: '2025-01-02'
+      province_id: P-1
+      status: delivered
+    - order_id: O-DUP
+      customer_id: C-1
+      order_date: '2025-01-02'
+      province_id: P-1
+      status: delivered
+  expect:
+    rows:
+    - order_id: O-DUP
+      customer_id: C-1
+      order_date: '2025-01-02'
+      province_id: P-1
+      order_status: delivered
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: payments_collapses_exact_physical_duplicates
+  model: stg_commerce__payments
+  given:
+  - input: source('commerce_raw', 'raw_payments')
+    rows:
+    - payment_id: PAY-DUP
+      order_id: O-1
+      payment_date: '2025-01-02'
+      amount: 20
+      status: success
+      method: card
+    - payment_id: PAY-DUP
+      order_id: O-1
+      payment_date: '2025-01-02'
+      amount: 20
+      status: success
+      method: card
+  expect:
+    rows:
+    - payment_id: PAY-DUP
+      order_id: O-1
+      payment_date: '2025-01-02'
+      payment_status: success
+      payment_amount: 20
+      payment_method: card
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: order_items_collapses_exact_physical_duplicates
+  model: stg_commerce__order_items
+  given:
+  - input: source('commerce_raw', 'raw_order_items')
+    rows:
+    - order_item_id: I-DUP
+      order_id: O-1
+      product_id: P-1
+      quantity: 1
+      unit_price: 100
+      discount_pct: 0
+    - order_item_id: I-DUP
+      order_id: O-1
+      product_id: P-1
+      quantity: 1
+      unit_price: 100
+      discount_pct: 0
+  expect:
+    rows:
+    - order_item_id: I-DUP
+      order_id: O-1
+      product_id: P-1
+      quantity: 1
+      unit_price: 100
+      discount_pct: 0
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: synthetic_weather_collapses_exact_duplicate_grain
+  model: int_weather__daily_synthetic
+  given:
+  - input: ref('stg_commerce__weather_daily')
+    rows:
+    - province_id: P-1
+      observation_date: '2025-01-02'
+      precipitation_mm: 12.5
+      temp_max_c: 30
+      weather_source: synthetic
+    - province_id: P-1
+      observation_date: '2025-01-02'
+      precipitation_mm: 12.5
+      temp_max_c: 30
+      weather_source: synthetic
+  expect:
+    rows:
+    - province_id: P-1
+      observation_date: '2025-01-02'
+      precipitation_mm: 12.5
+      temp_max_c: 30
+      weather_source: synthetic
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'

@@ -1,0 +1,187 @@
+unit_tests:
+- name: reconciliation_aggregates_split_payments_and_returns_without_fanout
+  model: mart_order_reconciliation
+  given:
+  - input: ref('fct_order_line')
+    rows:
+    - order_item_id: I-FAN-1
+      order_id: O-FAN
+      order_date_key: 20250102
+      order_date: '2025-01-02'
+      customer_key: CKEY-1
+      product_key: PKEY-1
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-1
+      customer_id: C-1
+      product_id: P-1
+      province_id: P-1
+      order_status: delivered
+      is_deleted: false
+      quantity: 1
+      unit_price: 100
+      discount_pct: 0
+      gross_item_value: 100
+      discount_amount: 0
+      net_order_value: 100
+      fulfilled_sales_proxy: 100
+      fulfilled_cogs_proxy: 60
+      gross_margin_proxy: 40
+    - order_item_id: I-FAN-2
+      order_id: O-FAN
+      order_date_key: 20250102
+      order_date: '2025-01-02'
+      customer_key: CKEY-1
+      product_key: PKEY-2
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-1
+      customer_id: C-1
+      product_id: P-2
+      province_id: P-1
+      order_status: delivered
+      is_deleted: false
+      quantity: 1
+      unit_price: 50
+      discount_pct: 0
+      gross_item_value: 50
+      discount_amount: 0
+      net_order_value: 50
+      fulfilled_sales_proxy: 50
+      fulfilled_cogs_proxy: 30
+      gross_margin_proxy: 20
+  - input: ref('fct_payment')
+    rows:
+    - payment_id: PAY-1
+      order_id: O-FAN
+      payment_date_key: 20250102
+      payment_date: '2025-01-02'
+      order_date_key: 20250102
+      order_date: '2025-01-02'
+      customer_key: CKEY-1
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-P
+      customer_id: C-1
+      province_id: P-1
+      payment_status: failed
+      payment_method: card
+      is_order_deleted: false
+      payment_amount: 70
+      collected_amount: 0
+      attempt_count: 1
+    - payment_id: PAY-2
+      order_id: O-FAN
+      payment_date_key: 20250102
+      payment_date: '2025-01-02'
+      order_date_key: 20250102
+      order_date: '2025-01-02'
+      customer_key: CKEY-1
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-P
+      customer_id: C-1
+      province_id: P-1
+      payment_status: success
+      payment_method: card
+      is_order_deleted: false
+      payment_amount: 100
+      collected_amount: 100
+      attempt_count: 1
+    - payment_id: PAY-3
+      order_id: O-FAN
+      payment_date_key: 20250103
+      payment_date: '2025-01-03'
+      order_date_key: 20250102
+      order_date: '2025-01-02'
+      customer_key: CKEY-1
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-P
+      customer_id: C-1
+      province_id: P-1
+      payment_status: success
+      payment_method: wallet
+      is_order_deleted: false
+      payment_amount: 50
+      collected_amount: 50
+      attempt_count: 1
+  - input: ref('fct_return')
+    rows:
+    - return_id: RET-1
+      order_item_id: I-FAN-1
+      order_id: O-FAN
+      return_date_key: 20250105
+      return_date: '2025-01-05'
+      order_date_key: 20250102
+      order_date: '2025-01-02'
+      customer_key: CKEY-1
+      product_key: PKEY-1
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-R
+      customer_id: C-1
+      product_id: P-1
+      province_id: P-1
+      return_status: completed
+      is_order_deleted: false
+      refund_amount: 10
+      completed_refund_amount: 10
+      return_count: 1
+    - return_id: RET-2
+      order_item_id: I-FAN-1
+      order_id: O-FAN
+      return_date_key: 20250106
+      return_date: '2025-01-06'
+      order_date_key: 20250102
+      order_date: '2025-01-02'
+      customer_key: CKEY-1
+      product_key: PKEY-1
+      province_key: PRKEY-1
+      junk_flags_key: JKEY-R
+      customer_id: C-1
+      product_id: P-1
+      province_id: P-1
+      return_status: completed
+      is_order_deleted: false
+      refund_amount: 5
+      completed_refund_amount: 5
+      return_count: 1
+  - input: ref('fct_order_fulfillment')
+    rows:
+    - order_id: O-FAN
+      ordered_date_key: 20250102
+      ordered_date: '2025-01-02'
+      first_paid_date_key: 20250102
+      first_paid_date: '2025-01-02'
+      first_shipped_date_key: 20250103
+      first_shipped_date: '2025-01-03'
+      last_delivered_date_key: 20250104
+      last_delivered_date: '2025-01-04'
+      customer_key: CKEY-1
+      province_key: PRKEY-1
+      customer_id: C-1
+      province_id: P-1
+      order_status: delivered
+      is_deleted: false
+      order_item_count: 2
+      shipped_item_count: 2
+      delivered_item_count: 2
+      shipment_count: 1
+      days_order_to_first_paid: 0
+      days_order_to_first_ship: 1
+      days_ship_to_last_delivery: 1
+      is_late_over_3_days: false
+  expect:
+    rows:
+    - order_id: O-FAN
+      order_date: '2025-01-02'
+      order_status: delivered
+      is_deleted: false
+      net_ordered_value: 150
+      fulfilled_sales_proxy: 150
+      fulfilled_cogs_proxy: 90
+      gross_margin_proxy: 60
+      attempted_payment_amount: 220
+      collected_amount: 150
+      payment_attempt_count: 3
+      refund_amount: 15
+      completed_refund_amount: 15
+      return_count: 2
+      collection_variance: 0
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
