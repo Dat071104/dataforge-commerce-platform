@@ -770,5 +770,11 @@
     "mypy": "PASS",
     "precommit": "PASS"
   },
-  "limitations": "Unit tests evaluate model queries, not complete incremental mutation or inferred lifecycle state. Root SELECT-only prewrite negative controls and persisted idempotency receipts complement them; no negative live source mutation was performed."
+  "limitations": "Unit tests evaluate model queries, not complete incremental mutation or inferred lifecycle state. Root SELECT-only prewrite negative controls and persisted idempotency receipts complement them; no negative live source mutation was performed.",
+  "inferred_member_followup": {
+    "status": "PASS",
+    "unit_tests_after_followup": 17,
+    "receipt": "./tests_fix1_inferred_contract.json",
+    "scope": "Publicdim_customer before/afterflags/attributes/same-key contract explicitly covered; original history-keytest retained."
+  }
 }
