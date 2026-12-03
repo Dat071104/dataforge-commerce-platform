@@ -13,7 +13,8 @@ select
     unit_cogs,
     product_id,
     category,
-    subcategory
+    subcategory,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'product_id',

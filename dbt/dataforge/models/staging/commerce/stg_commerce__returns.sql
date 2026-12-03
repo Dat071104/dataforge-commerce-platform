@@ -13,7 +13,8 @@ select
     refund_amount,
     return_id,
     order_item_id,
-    return_status
+    return_status,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'return_id',

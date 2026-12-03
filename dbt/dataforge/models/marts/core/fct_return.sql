@@ -58,7 +58,7 @@ select
     b.is_order_deleted,
     b.refund_amount,
     case
-        when b.return_status = 'completed' and not b.is_order_deleted
+        when b.return_status = 'completed'
             then b.refund_amount
         else numeric '0'
     end as completed_refund_amount,

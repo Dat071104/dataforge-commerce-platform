@@ -15,7 +15,8 @@ select
     payment_date,
     payment_amount,
     payment_status,
-    payment_method
+    payment_method,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'payment_id',

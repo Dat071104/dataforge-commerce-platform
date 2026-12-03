@@ -7,7 +7,8 @@ with src as (
 
 select
     order_id,
-    promotion_id
+    promotion_id,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'order_id, promotion_id',

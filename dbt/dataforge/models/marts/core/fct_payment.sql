@@ -53,7 +53,7 @@ select
     b.is_order_deleted,
     b.payment_amount,
     case
-        when b.payment_status = 'success' and not b.is_order_deleted
+        when b.payment_status = 'success'
             then b.payment_amount
         else numeric '0'
     end as collected_amount,

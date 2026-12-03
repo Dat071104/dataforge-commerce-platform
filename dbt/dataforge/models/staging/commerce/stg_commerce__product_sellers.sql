@@ -9,7 +9,8 @@ with src as (
 select
     is_primary,
     product_id,
-    seller_id
+    seller_id,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'product_id, seller_id',

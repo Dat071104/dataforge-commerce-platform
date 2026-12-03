@@ -11,7 +11,8 @@ select
     valid_from,
     valid_to,
     customer_id,
-    segment
+    segment,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'customer_id, valid_from',

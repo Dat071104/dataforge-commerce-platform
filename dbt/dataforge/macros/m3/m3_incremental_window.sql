@@ -35,7 +35,7 @@
 {%- set dt_mod = modules.datetime.date -%}
 {%- set d_start = dt_mod.fromisoformat(s_str) -%}
 {%- set d_end = dt_mod.fromisoformat(e_str) -%}
-{%- if (d_end - d_start).days > max_span and exceptions is defined -%}
+{%- if (d_end - d_start).days + 1 > max_span and exceptions is defined -%}
 {{ exceptions.raise_compiler_error(
     'Backfill span exceeds m3_max_backfill_days (' ~ max_span ~ ')'
 ) }}

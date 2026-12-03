@@ -19,7 +19,14 @@ select
     o.province_id,
     lc.change_seq as latest_change_seq,
     lc.updated_at as latest_updated_at,
-    coalesce(nullif(lc.change_status, ''), o.order_status) as order_status,
+    case
+        when
+            lc.change_status is not null
+            and lc.change_status != o.order_status
+            then
+                error('Order snapshot and latest change_seq state disagree')
+        else o.order_status
+    end as order_status,
     coalesce(lc.is_deleted, false) as is_deleted
 from {{ ref('stg_commerce__orders') }} as o
 left join latest_changes as lc

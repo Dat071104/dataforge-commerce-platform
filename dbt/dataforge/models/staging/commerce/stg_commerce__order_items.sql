@@ -15,7 +15,8 @@ select
     product_id,
     quantity,
     unit_price,
-    discount_pct
+    discount_pct,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'order_item_id',

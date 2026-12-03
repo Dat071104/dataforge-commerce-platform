@@ -10,35 +10,44 @@ shipment_headers as (
     select
         order_id,
         count(distinct shipment_id) as shipment_count,
-        min(ship_date) as first_shipped_date,
-        max(
-            case
-                when shipment_status = 'delivered' then delivery_date
-            end
-        ) as max_delivery_date
+        min(ship_date) as first_shipped_date
     from {{ ref('stg_commerce__shipments') }}
     group by order_id
 ),
 
-delivered_ship_items as (
+shipment_item_events as (
     select
         s.order_id,
-        si.order_item_id,
-        (
-            s.shipment_status = 'delivered' and s.delivery_date is not null
-        ) as is_item_delivered
+        case
+            when oi.order_id != s.order_id
+                then error('Shipment item belongs to another order')
+            else si.order_item_id
+        end as order_item_id,
+        case
+            when s.shipment_status = 'delivered' then s.delivery_date
+        end as item_delivery_date
     from {{ ref('stg_commerce__shipment_items') }} as si
     inner join {{ ref('stg_commerce__shipments') }} as s
         on si.shipment_id = s.shipment_id
+    inner join {{ ref('stg_commerce__order_items') }} as oi
+        on si.order_item_id = oi.order_item_id
+),
+
+delivered_ship_items as (
+    select
+        order_id,
+        order_item_id,
+        min(item_delivery_date) as first_item_delivery_date
+    from shipment_item_events
+    group by order_id, order_item_id
 ),
 
 shipped_items as (
     select
         order_id,
         count(distinct order_item_id) as shipped_item_count,
-        count(
-            distinct case when is_item_delivered then order_item_id end
-        ) as delivered_item_count
+        countif(first_item_delivery_date is not null) as delivered_item_count,
+        max(first_item_delivery_date) as last_required_delivery_date
     from delivered_ship_items
     group by order_id
 )
@@ -54,7 +63,7 @@ select
         when
             oic.order_item_count > 0
             and coalesce(si.delivered_item_count, 0) >= oic.order_item_count
-            then sh.max_delivery_date
+            then si.last_required_delivery_date
     end as last_delivered_date
 from order_item_counts as oic
 left join shipment_headers as sh

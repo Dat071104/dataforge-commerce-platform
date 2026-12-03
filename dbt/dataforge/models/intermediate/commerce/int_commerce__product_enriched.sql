@@ -1,8 +1,12 @@
 with primary_sellers as (
     select
         ps.product_id,
-        ps.seller_id,
-        s.seller_name
+        s.seller_name,
+        case
+            when count(*) over (partition by ps.product_id) > 1
+                then error('Multiple primary sellers for product')
+            else ps.seller_id
+        end as seller_id
     from {{ ref('stg_commerce__product_sellers') }} as ps
     left join {{ ref('stg_commerce__sellers') }} as s
         on ps.seller_id = s.seller_id

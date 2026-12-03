@@ -13,7 +13,8 @@ select
     end_date,
     discount_pct,
     promotion_id,
-    promotion_name
+    promotion_name,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'promotion_id',

@@ -2,7 +2,10 @@ version: 2
 
 models:
   - name: dim_date
-    description: Conformed Vietnamese calendar dimension with Tet and public holidays.
+    description: '{{ doc("vn_calendar_v1") }}'
+    meta:
+      calendar_version: vn_named_holidays_v1_20261203
+      calendar_scope: Named holidays plus published public-service Tet windows; no general compensatory-workday schedule.
   - name: dim_province
     description: Conformed province dimension shared across commerce and weather.
   - name: dim_product
