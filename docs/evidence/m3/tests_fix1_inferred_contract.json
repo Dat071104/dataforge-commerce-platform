@@ -1,0 +1,21 @@
+{
+  "status": "PASS",
+  "timestamp": "2026-12-03T11:55:01.731997+00:00",
+  "exit_code": 0,
+  "source_parent_commit": "17bc72f26c4e5892bbc2094e5b884e2cd7055e28",
+  "source_file": "dbt/dataforge/models/marts/core/_m3_unit_tests.yml",
+  "source_sha256": "2600bb996c3f66c55c6fec712e12187d1014697bb3b843fdcae1287085787005",
+  "unit_tests": 17,
+  "new_contract_cases": [
+    "dim_customer_inferred_placeholder_contract",
+    "dim_customer_resolved_member_retains_reserved_key"
+  ],
+  "expected_basis": "Independent frozen Worker B Case2 and public ADR0015; C-2 reserved key bytes unchanged; row-only before/after public dim_customer contract, no prior-this interface.",
+  "assertions": [
+    "Before: referenced customer with no known history yields placeholder, valid_from1900-01-01,is_inferredtrue,is_unknownfalse.",
+    "After: resolved first history retains same literal surrogate key,signup/valid_from2024-06-01,Regular/P-1,is_inferredfalse,is_unknownfalse.",
+    "Distinct unknown member/key with is_unknowntrue,is_inferredfalse is asserted in both cases."
+  ],
+  "command_template": "python scripts/m3_dbt.py --profiles-dir <profile-dir> test --select test_type:unit",
+  "limitation": "Deterministic before/after query contracts, not a live source mutation or invented previous-state interface."
+}

@@ -685,3 +685,103 @@ unit_tests:
       net_order_value: 10
   config:
     enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+- name: dim_customer_inferred_placeholder_contract
+  model: dim_customer
+  description: Frozen Worker B expected_spec.md Case2 and ADR0015; row-only deterministic before/after public contract,
+    no prior-this interface.
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+  given:
+  - input: ref('int_commerce__customer_scd2_history')
+    rows: []
+  - input: ref('stg_commerce__orders')
+    rows:
+    - customer_id: C-2
+  expect:
+    rows:
+    - customer_key: "326b23ae\
+        aee16dfc\
+        1fc24142\
+        e52daa61\
+        94e1b76c\
+        a6ff74c3\
+        a0db0f21\
+        bba00cb7"
+      customer_id: C-2
+      segment: Unknown
+      province_id: __unknown__
+      signup_date: null
+      valid_from: '1900-01-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: true
+      is_unknown: false
+    - &id001
+      customer_key: "53bfae98\
+        48e998b6\
+        6f6c8579\
+        13e10ae1\
+        20cfdbfe\
+        d15f2868\
+        0e62a515\
+        4550fa2f"
+      customer_id: __unknown__
+      segment: Unknown
+      province_id: __unknown__
+      signup_date: null
+      valid_from: '1900-01-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: false
+      is_unknown: true
+- name: dim_customer_resolved_member_retains_reserved_key
+  model: dim_customer
+  description: Frozen Worker B expected_spec.md Case2 and ADR0015; row-only deterministic before/after public contract,
+    no prior-this interface.
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
+  given:
+  - input: ref('int_commerce__customer_scd2_history')
+    rows:
+    - customer_key: "326b23ae\
+        aee16dfc\
+        1fc24142\
+        e52daa61\
+        94e1b76c\
+        a6ff74c3\
+        a0db0f21\
+        bba00cb7"
+      customer_id: C-2
+      segment: Regular
+      province_id: P-1
+      signup_date: '2024-06-01'
+      valid_from: '2024-06-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+  - input: ref('stg_commerce__orders')
+    rows:
+    - customer_id: C-2
+  expect:
+    rows:
+    - customer_key: "326b23ae\
+        aee16dfc\
+        1fc24142\
+        e52daa61\
+        94e1b76c\
+        a6ff74c3\
+        a0db0f21\
+        bba00cb7"
+      customer_id: C-2
+      segment: Regular
+      province_id: P-1
+      signup_date: '2024-06-01'
+      valid_from: '2024-06-01'
+      valid_to: null
+      is_current: true
+      version_seq: 1
+      is_inferred: false
+      is_unknown: false
+    - *id001
