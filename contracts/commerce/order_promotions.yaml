@@ -1,0 +1,48 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:order_promotions:v1
+name: order_promotions
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce order_promotions records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: order_promotions
+  physicalType: table
+  description: Commerce generator v2 table order_promotions.
+  dataGranularityDescription: One row per order_id, promotion_id.
+  properties:
+  - name: order_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce order_promotions.order_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: promotion_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce order_promotions.promotion_id field.
+    primaryKey: true
+    primaryKeyPosition: 2
+customProperties:
+- property: foreignKeys
+  value:
+  - columns:
+    - order_id
+    references:
+      table: orders
+      columns:
+      - order_id
+  - columns:
+    - promotion_id
+    references:
+      table: promotions
+      columns:
+      - promotion_id

@@ -1,0 +1,73 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:orders:v1
+name: orders
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce orders records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: orders
+  physicalType: table
+  description: Commerce generator v2 table orders.
+  dataGranularityDescription: One row per order_id.
+  properties:
+  - name: order_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce orders.order_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: customer_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce orders.customer_id field.
+  - name: order_date
+    logicalType: date
+    physicalType: DATE
+    required: true
+    description: Synthetic commerce orders.order_date field.
+  - name: province_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce orders.province_id field.
+  - name: status
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce orders.status field.
+    quality:
+    - id: commerce_orders_status_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - delivered
+        - cancelled
+        - processing
+      mustBe: 0
+      severity: error
+      description: status must use one of the declared orders values.
+customProperties:
+- property: foreignKeys
+  value:
+  - columns:
+    - customer_id
+    references:
+      table: customers
+      columns:
+      - customer_id
+  - columns:
+    - province_id
+    references:
+      table: geography
+      columns:
+      - province_id

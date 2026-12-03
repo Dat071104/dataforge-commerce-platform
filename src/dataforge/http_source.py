@@ -356,7 +356,12 @@ class HttpSource:
                     headers=headers,
                     timeout=self._timeout,
                 )
-            except (requests.ConnectionError, requests.Timeout) as exc:
+            except (
+                requests.ConnectionError,
+                requests.Timeout,
+                requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.ContentDecodingError,
+            ) as exc:
                 if retry_index >= self._max_retries:
                     raise RetryExhaustedError(
                         f"request exhausted retries after {type(exc).__name__}"

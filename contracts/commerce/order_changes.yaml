@@ -1,0 +1,81 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:order_changes:v1
+name: order_changes
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce order_changes records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: order_changes
+  physicalType: table
+  description: Commerce generator v2 table order_changes.
+  dataGranularityDescription: One row per change_seq.
+  properties:
+  - name: change_seq
+    logicalType: integer
+    physicalType: INT64
+    required: true
+    description: Synthetic commerce order_changes.change_seq field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: order_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce order_changes.order_id field.
+  - name: op
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce order_changes.op field.
+    quality:
+    - id: commerce_order_changes_op_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - I
+        - U
+        - D
+      mustBe: 0
+      severity: error
+      description: op must use one of the declared order_changes values.
+  - name: status
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce order_changes.status field.
+    quality:
+    - id: commerce_order_changes_status_domain
+      type: library
+      metric: invalidValues
+      arguments:
+        validValues:
+        - draft
+        - delivered
+        - cancelled
+        - processing
+      mustBe: 0
+      severity: error
+      description: status must use one of the declared order_changes values.
+  - name: is_deleted
+    logicalType: boolean
+    physicalType: BOOLEAN
+    required: true
+    description: Synthetic commerce order_changes.is_deleted field.
+  - name: updated_at
+    logicalType: timestamp
+    physicalType: TIMESTAMP
+    required: true
+    description: Synthetic commerce order_changes.updated_at field.
+  - name: recorded_at
+    logicalType: timestamp
+    physicalType: TIMESTAMP
+    required: true
+    description: Synthetic commerce order_changes.recorded_at field.
