@@ -1,0 +1,152 @@
+{
+  "group_result_sha256": "5e63825df7bcc5711d0f330b83561a69231f93ec7adc1f5d96ca42dba88b65ee",
+  "method": {
+    "file_cache": "warmed by one sequential read of all order and item parts; no cache flush",
+    "group_by_results_equal": true,
+    "process_isolation": "one fresh subprocess per measured run",
+    "runs_per_operation": 5
+  },
+  "operations": {
+    "pandas.filter": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 132382720,
+      "rows": 6406,
+      "wall_seconds": {
+        "max": 0.49112139600038063,
+        "median": 0.4860985899940715,
+        "min": 0.4822729309962597
+      }
+    },
+    "pandas.groupby": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 232189952,
+      "rows": 192,
+      "wall_seconds": {
+        "max": 1.1674514379992615,
+        "median": 1.1582651329954388,
+        "min": 1.1399796080004307
+      }
+    },
+    "pandas.join": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 213594112,
+      "rows": 303666,
+      "wall_seconds": {
+        "max": 1.0474130520015024,
+        "median": 1.0304384460032452,
+        "min": 1.0057406339983572
+      }
+    },
+    "pandas.read": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 181825536,
+      "rows": 364034,
+      "wall_seconds": {
+        "max": 0.871727842000837,
+        "median": 0.79927040199982,
+        "min": 0.7851867990029859
+      }
+    },
+    "pandas.write": {
+      "output_bytes": 1694491,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 261718016,
+      "rows": 303666,
+      "wall_seconds": {
+        "max": 1.302247321997129,
+        "median": 1.2408350580008118,
+        "min": 1.2200240870006382
+      }
+    },
+    "polars.filter": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 184131584,
+      "rows": 6406,
+      "wall_seconds": {
+        "max": 0.26994370000466006,
+        "median": 0.2669314239974483,
+        "min": 0.2610353639975074
+      }
+    },
+    "polars.groupby": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 413880320,
+      "rows": 192,
+      "wall_seconds": {
+        "max": 0.44460282100044424,
+        "median": 0.4245142069994472,
+        "min": 0.39812901400000555
+      }
+    },
+    "polars.join": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 410628096,
+      "rows": 303666,
+      "wall_seconds": {
+        "max": 0.4111273730013636,
+        "median": 0.3994399059956777,
+        "min": 0.3884074329980649
+      }
+    },
+    "polars.lazy_pipeline": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 420757504,
+      "rows": 192,
+      "wall_seconds": {
+        "max": 0.4025108500063652,
+        "median": 0.3915990950044943,
+        "min": 0.37231005999638
+      }
+    },
+    "polars.read": {
+      "output_bytes": 0,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 204218368,
+      "rows": 364034,
+      "wall_seconds": {
+        "max": 0.35522611800115556,
+        "median": 0.30504990699409973,
+        "min": 0.2925285919991438
+      }
+    },
+    "polars.write": {
+      "output_bytes": 1698553,
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes_max": 488505344,
+      "rows": 303666,
+      "wall_seconds": {
+        "max": 0.5189561899969704,
+        "median": 0.44151014700037194,
+        "min": 0.43753713100159075
+      }
+    }
+  },
+  "versions": {
+    "pandas": "2.3.3",
+    "polars": "1.36.1",
+    "pyarrow": "23.0.1",
+    "python": "3.11.2"
+  },
+  "command": ".venv/bin/python scripts/m2_bench_frames.py --runs 5 --output frames.json",
+  "recorded_at_ict": "2026-12-03T00:26:48+07:00",
+  "git_sha": "d752733",
+  "exit_code": 0,
+  "dataset_manifest_sha256": "30a35e931d28403436c1d36bfdb4e4070ffabc1243724b1b97f64bafaa571299",
+  "total_lines": 991114,
+  "environment": {
+    "machine_type": "n2-standard-8",
+    "vcpus": 8,
+    "ram_gib": 32,
+    "disk": "200 GiB pd-ssd",
+    "os": "Debian 12"
+  },
+  "command_role": "Reproduction command; output destination normalized for the public receipt. The measurement used the same source and runs with a private output destination."
+}
