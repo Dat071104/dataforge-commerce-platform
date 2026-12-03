@@ -9,6 +9,15 @@
 {%- set has_end = bf_end is not none and bf_end != '' -%}
 {%- set ms_raw = var('m3_max_backfill_days', 366) -%}
 {%- set max_span = (ms_raw | int) if (ms_raw | string | trim != '') else 366 -%}
+{%- if exceptions is defined and (
+    (lb_raw | string | trim) != (lookback | string)
+    or (ms_raw | string | trim) != (max_span | string)
+    or max_span < 1 or max_span > 366
+) -%}
+{{ exceptions.raise_compiler_error(
+    'Lookback/backfill limits must be canonical positive integers; max span <=366'
+) }}
+{%- endif -%}
 {%- if lookback < 1 or lookback > 90 -%}
 {%- if exceptions is defined -%}
 {{ exceptions.raise_compiler_error(

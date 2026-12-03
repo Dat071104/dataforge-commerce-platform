@@ -6,9 +6,16 @@ with from_changes as (
         chg.segment,
         chg.province_id,
         c.signup_date,
-        chg.effective_from,
         chg.change_version,
-        chg.recorded_at
+        chg.recorded_at,
+        case
+            when
+                chg.change_version = 1
+                and c.signup_date != chg.effective_from
+                then
+                    error('Initial customer effective date differs from signup')
+            else chg.effective_from
+        end as effective_from
     from {{ ref('stg_commerce__customer_changes') }} as chg
     left join {{ ref('stg_commerce__customers') }} as c
         on chg.customer_id = c.customer_id
