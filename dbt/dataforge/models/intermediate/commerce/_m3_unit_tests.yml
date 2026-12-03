@@ -48,6 +48,8 @@ unit_tests:
       valid_from: '2024-03-01'
       valid_to: null
       is_current: true
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: orders_current_keeps_soft_delete_and_omits_absent_hard_delete
   model: int_commerce__orders_current
   given:
@@ -89,6 +91,8 @@ unit_tests:
       province_id: P-1
       is_deleted: true
       order_status: delivered
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: orders_collapses_exact_physical_duplicates
   model: stg_commerce__orders
   given:
@@ -111,6 +115,8 @@ unit_tests:
       order_date: '2025-01-02'
       province_id: P-1
       order_status: delivered
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: payments_collapses_exact_physical_duplicates
   model: stg_commerce__payments
   given:
@@ -136,6 +142,8 @@ unit_tests:
       payment_status: success
       payment_amount: 20
       payment_method: card
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: order_items_collapses_exact_physical_duplicates
   model: stg_commerce__order_items
   given:
@@ -161,6 +169,8 @@ unit_tests:
       quantity: 1
       unit_price: 100
       discount_pct: 0
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: synthetic_weather_collapses_exact_duplicate_grain
   model: int_weather__daily_synthetic
   given:
@@ -183,3 +193,5 @@ unit_tests:
       precipitation_mm: 12.5
       temp_max_c: 30
       weather_source: synthetic
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'

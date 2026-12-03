@@ -158,6 +158,8 @@ unit_tests:
         B4E05BEA\
         FE392DB0\
         CB49ADE8"
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: order_line_event_date_move_backfills_old_and_new_range
   model: fct_order_line
   overrides:
@@ -235,6 +237,8 @@ unit_tests:
     - order_item_id: I-MOVE
       order_date: '2025-12-31'
       net_order_value: 100
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: dim_customer_retains_reserved_key_for_resolved_first_version
   model: int_commerce__customer_scd2_history
   given:
@@ -261,6 +265,8 @@ unit_tests:
       valid_to: null
       is_current: true
       version_seq: 1
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: promotion_allocation_cardinalities_and_lexical_residual
   model: bridge_order_promotion
   given:
@@ -360,6 +366,8 @@ unit_tests:
       promotion_id: F
       order_promotion_count: 6
       allocation_weight: 0.166665
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: fulfillment_partial_order_waits_for_last_required_delivery
   model: fct_order_fulfillment
   overrides:
@@ -441,6 +449,8 @@ unit_tests:
       delivered_item_count: 2
       shipment_count: 2
       days_ship_to_last_delivery: 5
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: order_line_incremental_lookback_includes_d_minus_2_excludes_d_minus_3
   model: fct_order_line
   overrides:
@@ -558,6 +568,8 @@ unit_tests:
     - order_item_id: I-D0
       order_date: '2025-12-31'
       net_order_value: 10
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
 - name: order_line_explicit_backfill_includes_d_minus_3
   model: fct_order_line
   overrides:
@@ -671,3 +683,5 @@ unit_tests:
     - order_item_id: I-D3
       order_date: '2025-12-28'
       net_order_value: 10
+  config:
+    enabled: '{{ target.name == ''m3_dev'' or (var(''m3_docs_enabled'', false) | as_bool) }}'
