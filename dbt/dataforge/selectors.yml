@@ -1,0 +1,17 @@
+selectors:
+  - name: m3_warehouse
+    description: >-
+      Audit selector for M3 dimensional warehouse models, snapshots, and tests.
+      Target-aware enablement in dbt_project.yml enforces isolation separately.
+    definition:
+      tag: m3
+
+  - name: legacy_week7
+    description: Audit selector for legacy Week-5/Week-7 commerce models.
+    definition:
+      tag: week7
+
+  - name: legacy_weather_mini3
+    description: Audit selector for legacy Mini-project 3 weather models.
+    definition:
+      tag: weather_mini3

@@ -2,6 +2,13 @@
     {% if env_var('DATAFORGE_DQ_RESULTS_ENABLED', 'false') | lower != 'true' %}
         {{ return('') }}
     {% endif %}
+    {% set is_m3 = (target.name is defined and target.name == 'm3_dev')
+        or target.schema == 'm3_dev' %}
+    {% if is_m3 %}
+        {{ exceptions.raise_compiler_error(
+            'DATAFORGE_DQ_RESULTS_ENABLED must remain false for m3_dev'
+        ) }}
+    {% endif %}
     {% if target.type != 'bigquery' or not execute %}
         {{ return('') }}
     {% endif %}
