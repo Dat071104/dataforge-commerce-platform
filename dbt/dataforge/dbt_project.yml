@@ -33,51 +33,11 @@ on-run-end:
 models:
   dataforge:
     staging:
-      stg_week5_orders:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "staging"]
-      stg_week5_payment_events:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "staging"]
-      stg_week5_pipeline_checkpoints:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "staging"]
-      stg_week5_run_events:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "staging"]
       commerce:
         +enabled: "{{ target.name == 'm3_dev' or (var('m3_docs_enabled', false) | as_bool) }}"
         +materialized: view
         +tags: ["m3", "commerce", "staging"]
     intermediate:
-      int_week5_active_orders:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "intermediate"]
-      int_week5_current_payments:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "intermediate"]
-      int_week5_delivered_sales_proxy_by_order:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "intermediate"]
-      int_week5_payment_control_by_order:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "intermediate"]
-      int_week5_successful_collections_by_order:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "intermediate"]
-      int_week7_batch_control:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "intermediate"]
       commerce:
         +enabled: "{{ target.name == 'm3_dev' or (var('m3_docs_enabled', false) | as_bool) }}"
         +materialized: view
@@ -87,14 +47,6 @@ models:
         +materialized: view
         +tags: ["m3", "weather", "intermediate"]
     marts:
-      fct_week7_build_receipt:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "marts"]
-      fct_week7_order_reconciliation:
-        +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
-        +materialized: view
-        +tags: ["week7", "marts"]
       core:
         +enabled: "{{ target.name == 'm3_dev' or (var('m3_docs_enabled', false) | as_bool) }}"
         +materialized: table
@@ -115,6 +67,58 @@ models:
         +enabled: "{{ target.name == 'm3_dev' or (var('m3_docs_enabled', false) | as_bool) }}"
         +materialized: table
         +tags: ["m3", "weather", "gold"]
+    legacy:
+      staging:
+        stg_week5_orders:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "staging"]
+        stg_week5_payment_events:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "staging"]
+        stg_week5_pipeline_checkpoints:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "staging"]
+        stg_week5_run_events:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "staging"]
+      intermediate:
+        int_week5_active_orders:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "intermediate"]
+        int_week5_current_payments:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "intermediate"]
+        int_week5_delivered_sales_proxy_by_order:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "intermediate"]
+        int_week5_payment_control_by_order:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "intermediate"]
+        int_week5_successful_collections_by_order:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "intermediate"]
+        int_week7_batch_control:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "intermediate"]
+      marts:
+        fct_week7_build_receipt:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "marts"]
+        fct_week7_order_reconciliation:
+          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +materialized: view
+          +tags: ["week7", "marts"]
     comparison:
       +enabled: "{{ target.name == 'm3_dev' }}"
       +materialized: table

@@ -1,0 +1,148 @@
+{
+  "timestamp": "2026-12-03T07:18:42.875721+00:00",
+  "exit_code": 0,
+  "source_parent_commit": "9e31127",
+  "source_scope": "SQL-only relocation draft with byte-identical legacy SQL; manifest compatibility checked before commit",
+  "command_template": "python <legacy-scratch-proof> (frozen source rows; CREATE only batch scratch in m3_dev)",
+  "status": "PASS",
+  "manifest": {
+    "status": "PASS",
+    "enabled_nodes": 125,
+    "moved_models": 12,
+    "relation_identity": "unchanged",
+    "sql": "unchanged",
+    "native_deprecation_date": "2027-01-02",
+    "scope": "Manifest/config/SQL compatibility; runtime value comparison is separate."
+  },
+  "scope": "At most1000rows per frozen retained source; only12week models; exact same frozen inputs before/after; not a scale/performance claim",
+  "source_counts": [
+    {
+      "source": "pipeline_checkpoints",
+      "rows": 1,
+      "max_rows": 1000
+    },
+    {
+      "source": "week5_run_events",
+      "rows": 164,
+      "max_rows": 1000
+    },
+    {
+      "source": "week5_orders",
+      "rows": 5,
+      "max_rows": 1000
+    },
+    {
+      "source": "week5_payment_events",
+      "rows": 6,
+      "max_rows": 1000
+    }
+  ],
+  "compared_models": [
+    {
+      "model": "fct_week7_build_receipt",
+      "left_rows": 1,
+      "right_rows": 1,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "fct_week7_order_reconciliation",
+      "left_rows": 5,
+      "right_rows": 5,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "int_week5_active_orders",
+      "left_rows": 3,
+      "right_rows": 3,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "int_week5_current_payments",
+      "left_rows": 6,
+      "right_rows": 6,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "int_week5_delivered_sales_proxy_by_order",
+      "left_rows": 5,
+      "right_rows": 5,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "int_week5_payment_control_by_order",
+      "left_rows": 4,
+      "right_rows": 4,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "int_week5_successful_collections_by_order",
+      "left_rows": 4,
+      "right_rows": 4,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "int_week7_batch_control",
+      "left_rows": 38,
+      "right_rows": 38,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "stg_week5_orders",
+      "left_rows": 5,
+      "right_rows": 5,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "stg_week5_payment_events",
+      "left_rows": 6,
+      "right_rows": 6,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "stg_week5_pipeline_checkpoints",
+      "left_rows": 1,
+      "right_rows": 1,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    },
+    {
+      "model": "stg_week5_run_events",
+      "left_rows": 164,
+      "right_rows": 164,
+      "left_only_rows": 0,
+      "right_only_rows": 0,
+      "measure_sums_equal": true
+    }
+  ],
+  "excluded_operational_columns": {
+    "fct_week7_build_receipt": [
+      "build_invocation_id",
+      "built_at"
+    ]
+  },
+  "bytes_billed": 943718400,
+  "remaining_scratch_tables": 28,
+  "scratch_expiry": "2027-01-02T00:00:00Z",
+  "limitation": "Bounded retained-source compatibility proof; no claim about full source population or Mini2 large-seed parity. Retained sources read only; scratch cleanup remains at batch close."
+}
