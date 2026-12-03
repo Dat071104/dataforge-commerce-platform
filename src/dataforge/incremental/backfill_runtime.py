@@ -1,0 +1,315 @@
+"""Provenance-bound warehouse transactions for the isolated M4 backfill lane."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from .backfill import validate_replacement
+from .updated_at import SourceRow, rows_hash
+
+DEADLINE = datetime(2027, 1, 2, tzinfo=timezone.utc)
+LABELS = {
+    "team": "dataforge",
+    "phase": "m4",
+    "managed_by": "codex",
+    "purpose": "backfill",
+    "ttl": "2027-01-02",
+}
+FIELDS = "pk,updated_at,business_date,amount,status,is_deleted"
+
+
+def execute_plan(plan: dict[str, Any], provenance_path: Path, receipt_path: Path) -> dict[str, Any]:
+    from google.api_core.exceptions import NotFound
+    from google.cloud import bigquery
+
+    if plan["dataset"] != "m3_dev" or plan["entity"] != "m4_backfill_payments":
+        raise ValueError("unapproved exact destination")
+    if datetime.now(timezone.utc) >= DEADLINE:
+        raise ValueError("approved retention expired")
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    code_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    project = json.loads(Path("docs/cloud/target.json").read_text(encoding="utf-8"))["project_id"]
+    dataset = project + ".m3_dev"
+    target = dataset + ".m4_backfill_payments"
+    lock = dataset + ".m4_backfill_writer"
+    checkpoints = dataset + ".m4_backfill_checkpoint"
+    original = json.loads(
+        Path("codex/runs/M4/m4_resource_provenance.json").read_text(encoding="utf-8")
+    )
+    source_receipt = json.loads(
+        Path("codex/runs/M4.1/poll1_receipt.json").read_text(encoding="utf-8")
+    )
+    if plan["source_sha256"] != source_receipt["source_receipt"]["parquet_sha256"]:
+        raise ValueError("this execution lane requires the frozen initial medium snapshot")
+    stage = dataset + ".m4_payments_stage_" + source_receipt["batch_id"][:24]
+    if stage not in original["tables"]:
+        raise ValueError("source stage has no creation provenance")
+    bq = bigquery.Client(project=project, location="us-central1")
+    stage_item = bq.get_table(stage)
+    if stage_item.created.isoformat() != original["tables"][stage]["created"]:
+        raise ValueError("source stage provenance changed")
+    provenance: dict[str, Any] = {"tables": {}}
+    if provenance_path.exists():
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    provenance_path.parent.mkdir(parents=True, exist_ok=True)
+    receipt_path.parent.mkdir(parents=True, exist_ok=True)
+    run_identity = hashlib.sha256(
+        json.dumps(
+            {
+                "source": plan["source_sha256"],
+                "dates": plan["partitions"],
+                "code": code_hash,
+                "schema": [f.to_api_repr() for f in stage_item.schema],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    result: dict[str, Any] = {
+        "headSha": head,
+        "run_identity": run_identity,
+        "source_sha256": plan["source_sha256"],
+        "code_sha256": code_hash,
+        "partitions": [],
+        "jobs": [],
+        "status": "PREPARED",
+    }
+
+    def save() -> None:
+        receipt_path.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+
+    def query(sql: str, job_id: str | None = None) -> list[Any]:
+        config = bigquery.QueryJobConfig(maximum_bytes_billed=50 * 1024**3, labels=LABELS)
+        if job_id:
+            try:
+                job = bq.get_job(job_id)
+            except NotFound:
+                job = bq.query(sql, job_id=job_id, job_config=config, job_retry=None)
+        else:
+            job = bq.query(sql, job_config=config)
+        if not isinstance(job, bigquery.QueryJob) or job.query != sql or job.labels != LABELS:
+            raise ValueError("warehouse job identity collision")
+        output = list(job.result(timeout=900))
+        result["jobs"].append(
+            {
+                "id": job.job_id,
+                "billed_bytes": job.total_bytes_billed,
+                "processed_bytes": job.total_bytes_processed,
+            }
+        )
+        save()
+        return output
+
+    def table(name: str, schema: list[Any], partitioned: bool = False) -> bool:
+        created = False
+        try:
+            item = bq.get_table(name)
+        except NotFound:
+            if name in provenance["tables"]:
+                raise ValueError("recorded object disappeared; do not replace") from None
+            item = bigquery.Table(name, schema=schema)
+            item.expires = DEADLINE
+            item.labels = LABELS
+            if partitioned:
+                item.time_partitioning = bigquery.TimePartitioning(field="business_date")
+                item.require_partition_filter = True
+            item = bq.create_table(item)
+            provenance["tables"][name] = {
+                "created": item.created.isoformat(),
+                "expires": item.expires.isoformat(),
+            }
+            provenance_path.write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+            created = True
+        expected = provenance["tables"].get(name)
+        if (
+            not expected
+            or item.created.isoformat() != expected["created"]
+            or item.expires != DEADLINE
+            or item.labels != LABELS
+        ):
+            raise ValueError("target collision or changed provenance")
+        return created
+
+    # Exact identities are written privately before mutation. Initialization is
+    # serial; concurrent clients must use existing provenance, never bootstrap.
+    result["write_allowlist"] = [target, lock, checkpoints]
+    save()
+    table(target, list(stage_item.schema), True)
+    new_lock = table(
+        lock,
+        [
+            bigquery.SchemaField("owner", "STRING"),
+            bigquery.SchemaField("fence", "INT64"),
+            bigquery.SchemaField("lease", "TIMESTAMP"),
+            bigquery.SchemaField("active_job", "STRING"),
+        ],
+    )
+    table(
+        checkpoints,
+        [
+            bigquery.SchemaField("run_identity", "STRING"),
+            bigquery.SchemaField("partition_date", "DATE"),
+            bigquery.SchemaField("row_hash", "STRING"),
+            bigquery.SchemaField("row_count", "INT64"),
+            bigquery.SchemaField("job_id", "STRING"),
+        ],
+    )
+    if new_lock:
+        query(f"INSERT INTO `{lock}` VALUES(NULL,0,TIMESTAMP '1970-01-01',NULL)")
+    owners = query(f"SELECT owner,fence,lease,active_job FROM `{lock}`")
+    if len(owners) != 1:
+        raise ValueError("writer singleton invalid; no publication allowed")
+    prior = owners[0]
+    if prior.owner is not None:
+        if prior.lease > datetime.now(timezone.utc):
+            result["status"] = "REFUSED_ACTIVE_WRITER"
+            save()
+            raise ValueError("writer lease active; refused before target mutation")
+        if prior.active_job:
+            try:
+                active = bq.get_job(prior.active_job)
+                active.result(timeout=900)
+            except NotFound:
+                pass  # Later old submission is fenced in its transaction.
+    owner = uuid4().hex
+    # Transaction conflicts cannot result in two accepted owners. No blind
+    # retries: a loser must inspect state rather than publish optimistically.
+    query(f"""BEGIN TRANSACTION;
+      ASSERT (SELECT COUNT(*) FROM `{lock}`)=1 AS 'invalid singleton';
+      ASSERT (SELECT owner IS NULL OR lease<CURRENT_TIMESTAMP() FROM `{lock}`)
+        AS 'writer active';
+      UPDATE `{lock}` SET owner='{owner}',fence=fence+1,
+        lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL 10 MINUTE),active_job=NULL
+        WHERE true;
+      COMMIT TRANSACTION;""")
+    fencing = query(f"SELECT fence FROM `{lock}` WHERE owner='{owner}'")
+    if len(fencing) != 1:
+        raise ValueError("lock acquisition lost")
+    fence = int(fencing[0].fence)
+    result["owner"] = owner
+    result["fence"] = fence
+    save()
+    lease_guard = (
+        f"(SELECT owner='{owner}' AND fence={fence} AND lease>CURRENT_TIMESTAMP() FROM `{lock}`)"
+    )
+
+    def values(sql: str) -> tuple[SourceRow, ...]:
+        rows = []
+        for record in query(sql):
+            data = dict(record.items())
+            if data["amount"] is not None:
+                cents = data["amount"].quantize(Decimal("0.01"))
+                if cents != data["amount"]:
+                    raise ValueError("fractional cent loss")
+                data["amount"] = cents
+            rows.append(SourceRow(**data))
+        return tuple(rows)
+
+    # Unconditional full bounded-source scalar controls precede date loops.
+    query(f"""ASSERT (SELECT COUNT(*) FROM `{stage}`)>0 AS 'empty current source';
+      ASSERT NOT EXISTS(SELECT pk FROM `{stage}` GROUP BY pk HAVING COUNT(*)>1)
+      AS 'duplicate source key';""")
+    before = values(
+        f"SELECT {FIELDS} FROM `{target}` WHERE business_date BETWEEN DATE '2024-01-01' AND DATE '2025-12-31'"
+    )
+    outside_dates = {p["date"] for p in plan["partitions"]}
+    full_source = values(f"SELECT {FIELDS} FROM `{stage}`")
+    if rows_hash(full_source) != plan["source_row_hash"]:
+        raise ValueError("warehouse source snapshot differs from frozen local plan")
+    source_keys = {row.pk: row for row in full_source}
+    for previous in before:
+        candidate = source_keys.get(previous.pk)
+        if candidate is not None and candidate.business_date != previous.business_date:
+            if (
+                not {previous.business_date.isoformat(), candidate.business_date.isoformat()}
+                <= outside_dates
+            ):
+                raise ValueError("date movement crosses undeclared partitions")
+    selected_source = [row for row in full_source if row.business_date.isoformat() in outside_dates]
+    from datetime import date
+
+    validate_replacement(
+        before,
+        [row for row in before if row.business_date.isoformat() not in outside_dates]
+        + selected_source,
+        [date.fromisoformat(day) for day in outside_dates],
+    )
+    untouched = [row for row in before if row.business_date.isoformat() not in outside_dates]
+    result["untouched_before_hash"] = rows_hash(untouched)
+    save()
+    for index, partition in enumerate(plan["partitions"]):
+        day = partition["date"]
+        # Validate date strings even when passed directly rather than from CLI.
+        from datetime import date
+
+        if date.fromisoformat(day).isoformat() != day:
+            raise ValueError("invalid date")
+        where = f"business_date=DATE '{day}'"
+        current = values(f"SELECT {FIELDS} FROM `{target}` WHERE {where}")
+        current_hash = rows_hash(current)
+        if current and partition["rows"] == 0:
+            raise ValueError("empty replacement requires explicit rebuild")
+        if len(current) == partition["rows"] and current_hash == partition["hash"]:
+            result["partitions"].append({**partition, "status": "NO_OP"})
+            save()
+            continue
+        job_id = f"m4_backfill_{run_identity[:32]}_{day.replace('-', '')}_{fence}"
+        # Durable job intent before submission; successor reconciles it before
+        # taking over. Publication also writes this singleton so lease loss or
+        # a concurrent takeover conflicts atomically with target mutation.
+        query(f"""ASSERT {lease_guard} AS 'lost writer';
+          UPDATE `{lock}` SET active_job='{job_id}',
+          lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL 10 MINUTE)
+          WHERE owner='{owner}' AND fence={fence};""")
+        sql = f"""BEGIN TRANSACTION;
+          ASSERT {lease_guard} AS 'lost writer';
+          ASSERT (SELECT COUNT(*) FROM `{stage}` WHERE {where})={partition["rows"]}
+            AS 'source count changed';
+          ASSERT NOT EXISTS(SELECT pk FROM `{stage}` WHERE {where} GROUP BY pk HAVING COUNT(*)>1)
+            AS 'duplicate candidate';
+          DELETE FROM `{target}` WHERE {where};
+          INSERT INTO `{target}` ({FIELDS}) SELECT {FIELDS} FROM `{stage}` WHERE {where};
+          ASSERT NOT EXISTS((SELECT {FIELDS} FROM `{target}` WHERE {where}) EXCEPT DISTINCT
+             (SELECT {FIELDS} FROM `{stage}` WHERE {where})) AS 'published mismatch';
+          ASSERT NOT EXISTS((SELECT {FIELDS} FROM `{stage}` WHERE {where}) EXCEPT DISTINCT
+             (SELECT {FIELDS} FROM `{target}` WHERE {where})) AS 'published loss';
+          INSERT INTO `{checkpoints}` VALUES('{run_identity}',DATE '{day}',
+            '{partition["hash"]}',{partition["rows"]},'{job_id}');
+          UPDATE `{lock}` SET active_job=NULL,
+            lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL 10 MINUTE)
+            WHERE owner='{owner}' AND fence={fence};
+          COMMIT TRANSACTION;"""
+        query(sql, job_id)
+        actual = values(f"SELECT {FIELDS} FROM `{target}` WHERE {where}")
+        if len(actual) != partition["rows"] or rows_hash(actual) != partition["hash"]:
+            raise ValueError("postpublication typed hash mismatch")
+        result["partitions"].append({**partition, "status": "PUBLISHED", "job_id": job_id})
+        save()
+        # Private lab crash injection: a stopped client leaves the lease alone.
+        crash = os.environ.get("DATAFORGE_M4_CRASH_AFTER_PARTITIONS")
+        if crash and index + 1 == int(crash):
+            result["status"] = "INJECTED_PARTIAL_STOP"
+            save()
+            raise RuntimeError("INJECTED_PARTIAL_STOP; retain lease until recovery")
+    after = values(
+        f"SELECT {FIELDS} FROM `{target}` WHERE business_date BETWEEN DATE '2024-01-01' AND DATE '2025-12-31'"
+    )
+    untouched_after = [row for row in after if row.business_date.isoformat() not in outside_dates]
+    if rows_hash(untouched_after) != result["untouched_before_hash"]:
+        raise ValueError("untouched partitions changed")
+    query(f"""ASSERT {lease_guard} AS 'lost writer';
+      UPDATE `{lock}` SET owner=NULL,active_job=NULL,
+      lease=TIMESTAMP '1970-01-01' WHERE owner='{owner}' AND fence={fence};""")
+    result["status"] = "COMPLETE"
+    result["overall_watermark_advanced"] = True
+    result["untouched_after_hash"] = rows_hash(untouched_after)
+    save()
+    return result
