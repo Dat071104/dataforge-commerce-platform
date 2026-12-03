@@ -1,78 +1,530 @@
 version: 2
-
 models:
-  - name: dim_date
-    description: '{{ doc("vn_calendar_v1") }}'
-    meta:
-      calendar_version: vn_named_holidays_v1_20261203
-      calendar_scope: Named holidays plus published public-service Tet windows; no general compensatory-workday schedule.
-  - name: dim_province
-    description: Conformed province dimension shared across commerce and weather.
-  - name: dim_product
-    description: Product catalog dimension with primary seller and inferred member support.
-  - name: dim_customer
-    description: Effective-dated SCD2 customer dimension with inferred key retention.
-  - name: dim_promotion
-    description: Promotional campaign dimension with unknown sentinel.
-  - name: dim_junk_flags
-    description: Low-cardinality domain status and soft-delete flag dimension.
-  - name: bridge_order_promotion
-    description: Deduplicated order-to-promotion bridge with allocation weights.
-  - name: fct_order_line
-    description: Partitioned transaction fact at order_item_id grain with additivity metadata.
-    meta:
-      partition_column: order_date
-      require_partition_filter: true
-      lookback_days: 3
-      measures:
-        quantity: additive
-        unit_price: non_additive
-        discount_pct: non_additive
-        gross_item_value: additive
-        discount_amount: additive
-        net_order_value: additive
-        fulfilled_sales_proxy: additive
-        fulfilled_cogs_proxy: additive
-        gross_margin_proxy: additive
-  - name: fct_payment
-    description: Partitioned payment attempt fact covering failed retries and collections.
-    meta:
-      partition_column: payment_date
-      require_partition_filter: true
-      lookback_days: 3
-      measures:
-        payment_amount: additive
-        collected_amount: additive
-        attempt_count: additive
-  - name: fct_return
-    description: Partitioned completed return and refund fact at return_id grain.
-    meta:
-      partition_column: return_date
-      require_partition_filter: true
-      lookback_days: 3
-      measures:
-        refund_amount: additive
-        completed_refund_amount: additive
-        return_count: additive
-  - name: fct_order_fulfillment
-    description: Accumulating snapshot fact tracking order payment, shipping, and delivery milestones.
-    meta:
-      partition_column: ordered_date
-      measures:
-        order_item_count: additive
-        shipped_item_count: additive
-        delivered_item_count: additive
-        shipment_count: additive
-        days_order_to_first_paid: non_additive
-        days_order_to_first_ship: non_additive
-        days_ship_to_last_delivery: non_additive
-        is_late_over_3_days: non_additive
-  - name: fct_inventory_daily
-    description: Global daily product stock snapshot fact with semi-additive quantities.
-    meta:
-      partition_column: snapshot_date
-      require_partition_filter: true
-      measures:
-        quantity_in_stock: semi_additive
-        reorder_point: semi_additive
-        is_below_reorder: non_additive
+- name: dim_date
+  description: '{{ doc("vn_calendar_v1") }}'
+  meta:
+    calendar_version: vn_named_holidays_v1_20261203
+    calendar_scope: Named holidays plus published public-service Tet windows; no general compensatory-workday schedule.
+  columns:
+  - name: calendar_date
+    data_type: date
+    description: Calendar date.
+  - name: holiday_name
+    data_type: string
+    description: Holiday name.
+  - name: date_key
+    data_type: int64
+    description: Date key.
+  - name: calendar_year
+    data_type: int64
+    description: Calendar year.
+  - name: calendar_quarter
+    data_type: int64
+    description: Calendar quarter.
+  - name: calendar_month
+    data_type: int64
+    description: Calendar month.
+  - name: month_name
+    data_type: string
+    description: Month name.
+  - name: day_of_month
+    data_type: int64
+    description: Day of month.
+  - name: day_of_week
+    data_type: int64
+    description: Day of week.
+  - name: day_name
+    data_type: string
+    description: Day name.
+  - name: is_weekend
+    data_type: bool
+    description: Is weekend.
+  - name: is_vn_holiday
+    data_type: bool
+    description: Is vn holiday.
+  - name: is_tet_holiday
+    data_type: bool
+    description: Is tet holiday.
+- name: dim_province
+  description: Conformed province dimension shared across commerce and weather.
+  columns:
+  - name: province_key
+    data_type: string
+    description: Province key.
+  - name: province_id
+    data_type: string
+    description: Province id.
+  - name: province_name
+    data_type: string
+    description: Province name.
+  - name: region_name
+    data_type: string
+    description: Region name.
+  - name: is_inferred
+    data_type: bool
+    description: Is inferred.
+  - name: is_unknown
+    data_type: bool
+    description: Is unknown.
+- name: dim_product
+  description: Product catalog dimension with primary seller and inferred member support.
+  columns:
+  - name: product_key
+    data_type: string
+    description: Product key.
+  - name: product_id
+    data_type: string
+    description: Product id.
+  - name: category
+    data_type: string
+    description: Category.
+  - name: subcategory
+    data_type: string
+    description: Subcategory.
+  - name: base_price
+    data_type: numeric
+    description: Base price.
+  - name: unit_cogs
+    data_type: numeric
+    description: Unit cogs.
+  - name: primary_seller_id
+    data_type: string
+    description: Primary seller id.
+  - name: primary_seller_name
+    data_type: string
+    description: Primary seller name.
+  - name: is_inferred
+    data_type: bool
+    description: Is inferred.
+  - name: is_unknown
+    data_type: bool
+    description: Is unknown.
+- name: dim_customer
+  description: Effective-dated SCD2 customer dimension with inferred key retention.
+  columns:
+  - name: customer_key
+    data_type: string
+    description: Customer key.
+  - name: customer_id
+    data_type: string
+    description: Customer id.
+  - name: segment
+    data_type: string
+    description: Segment.
+  - name: province_id
+    data_type: string
+    description: Province id.
+  - name: signup_date
+    data_type: date
+    description: Signup date.
+  - name: valid_from
+    data_type: date
+    description: Valid from.
+  - name: valid_to
+    data_type: date
+    description: Valid to.
+  - name: is_current
+    data_type: bool
+    description: Is current.
+  - name: version_seq
+    data_type: int64
+    description: Version seq.
+  - name: is_inferred
+    data_type: bool
+    description: Is inferred.
+  - name: is_unknown
+    data_type: bool
+    description: Is unknown.
+- name: dim_promotion
+  description: Promotional campaign dimension with unknown sentinel.
+  columns:
+  - name: promotion_key
+    data_type: string
+    description: Promotion key.
+  - name: promotion_id
+    data_type: string
+    description: Promotion id.
+  - name: promotion_name
+    data_type: string
+    description: Promotion name.
+  - name: start_date
+    data_type: date
+    description: Start date.
+  - name: end_date
+    data_type: date
+    description: End date.
+  - name: discount_pct
+    data_type: numeric
+    description: Discount pct.
+  - name: is_unknown
+    data_type: bool
+    description: Is unknown.
+- name: dim_junk_flags
+  description: Low-cardinality domain status and soft-delete flag dimension.
+  columns:
+  - name: junk_flags_key
+    data_type: string
+    description: Junk flags key.
+  - name: domain_scope
+    data_type: string
+    description: Domain scope.
+  - name: status_code
+    data_type: string
+    description: Status code.
+  - name: secondary_code
+    data_type: string
+    description: Secondary code.
+  - name: is_deleted
+    data_type: bool
+    description: Is deleted.
+  - name: is_unknown
+    data_type: bool
+    description: Is unknown.
+- name: bridge_order_promotion
+  description: Deduplicated order-to-promotion bridge with allocation weights.
+  columns:
+  - name: order_promotion_bridge_key
+    data_type: string
+    description: Order promotion bridge key.
+  - name: order_id
+    data_type: string
+    description: Order id.
+  - name: promotion_key
+    data_type: string
+    description: Promotion key.
+  - name: promotion_id
+    data_type: string
+    description: Promotion id.
+  - name: order_promotion_count
+    data_type: int64
+    description: Order promotion count.
+  - name: allocation_weight
+    data_type: numeric
+    description: Allocation weight.
+- name: fct_order_line
+  description: Partitioned transaction fact at order_item_id grain with additivity metadata.
+  meta:
+    partition_column: order_date
+    require_partition_filter: true
+    lookback_days: 3
+    measures:
+      quantity: additive
+      unit_price: non_additive
+      discount_pct: non_additive
+      gross_item_value: additive
+      discount_amount: additive
+      net_order_value: additive
+      fulfilled_sales_proxy: additive
+      fulfilled_cogs_proxy: additive
+      gross_margin_proxy: additive
+  columns:
+  - name: order_item_id
+    data_type: string
+    description: Order item id.
+  - name: order_id
+    data_type: string
+    description: Order id.
+  - name: order_date_key
+    data_type: int64
+    description: Order date key.
+  - name: order_date
+    data_type: date
+    description: Order date.
+  - name: customer_key
+    data_type: string
+    description: Customer key.
+  - name: product_key
+    data_type: string
+    description: Product key.
+  - name: province_key
+    data_type: string
+    description: Province key.
+  - name: junk_flags_key
+    data_type: string
+    description: Junk flags key.
+  - name: customer_id
+    data_type: string
+    description: Customer id.
+  - name: product_id
+    data_type: string
+    description: Product id.
+  - name: province_id
+    data_type: string
+    description: Province id.
+  - name: order_status
+    data_type: string
+    description: Order status.
+  - name: is_deleted
+    data_type: bool
+    description: Is deleted.
+  - name: quantity
+    data_type: int64
+    description: Quantity.
+  - name: unit_price
+    data_type: numeric
+    description: Unit price.
+  - name: discount_pct
+    data_type: numeric
+    description: Discount pct.
+  - name: gross_item_value
+    data_type: numeric
+    description: Gross item value.
+  - name: discount_amount
+    data_type: numeric
+    description: Discount amount.
+  - name: net_order_value
+    data_type: numeric
+    description: Net order value.
+  - name: fulfilled_sales_proxy
+    data_type: numeric
+    description: Fulfilled sales proxy.
+  - name: fulfilled_cogs_proxy
+    data_type: numeric
+    description: Fulfilled cogs proxy.
+  - name: gross_margin_proxy
+    data_type: numeric
+    description: Gross margin proxy.
+- name: fct_payment
+  description: Partitioned payment attempt fact covering failed retries and collections.
+  meta:
+    partition_column: payment_date
+    require_partition_filter: true
+    lookback_days: 3
+    measures:
+      payment_amount: additive
+      collected_amount: additive
+      attempt_count: additive
+  columns:
+  - name: payment_id
+    data_type: string
+    description: Payment id.
+  - name: order_id
+    data_type: string
+    description: Order id.
+  - name: payment_date_key
+    data_type: int64
+    description: Payment date key.
+  - name: payment_date
+    data_type: date
+    description: Payment date.
+  - name: order_date_key
+    data_type: int64
+    description: Order date key.
+  - name: order_date
+    data_type: date
+    description: Order date.
+  - name: customer_key
+    data_type: string
+    description: Customer key.
+  - name: province_key
+    data_type: string
+    description: Province key.
+  - name: junk_flags_key
+    data_type: string
+    description: Junk flags key.
+  - name: customer_id
+    data_type: string
+    description: Customer id.
+  - name: province_id
+    data_type: string
+    description: Province id.
+  - name: payment_status
+    data_type: string
+    description: Payment status.
+  - name: payment_method
+    data_type: string
+    description: Payment method.
+  - name: is_order_deleted
+    data_type: bool
+    description: Is order deleted.
+  - name: payment_amount
+    data_type: numeric
+    description: Payment amount.
+  - name: collected_amount
+    data_type: numeric
+    description: Collected amount.
+  - name: attempt_count
+    data_type: int64
+    description: Attempt count.
+- name: fct_return
+  description: Partitioned completed return and refund fact at return_id grain.
+  meta:
+    partition_column: return_date
+    require_partition_filter: true
+    lookback_days: 3
+    measures:
+      refund_amount: additive
+      completed_refund_amount: additive
+      return_count: additive
+  columns:
+  - name: return_id
+    data_type: string
+    description: Return id.
+  - name: order_item_id
+    data_type: string
+    description: Order item id.
+  - name: order_id
+    data_type: string
+    description: Order id.
+  - name: return_date_key
+    data_type: int64
+    description: Return date key.
+  - name: return_date
+    data_type: date
+    description: Return date.
+  - name: order_date_key
+    data_type: int64
+    description: Order date key.
+  - name: order_date
+    data_type: date
+    description: Order date.
+  - name: customer_key
+    data_type: string
+    description: Customer key.
+  - name: product_key
+    data_type: string
+    description: Product key.
+  - name: province_key
+    data_type: string
+    description: Province key.
+  - name: junk_flags_key
+    data_type: string
+    description: Junk flags key.
+  - name: customer_id
+    data_type: string
+    description: Customer id.
+  - name: product_id
+    data_type: string
+    description: Product id.
+  - name: province_id
+    data_type: string
+    description: Province id.
+  - name: return_status
+    data_type: string
+    description: Return status.
+  - name: is_order_deleted
+    data_type: bool
+    description: Is order deleted.
+  - name: refund_amount
+    data_type: numeric
+    description: Refund amount.
+  - name: completed_refund_amount
+    data_type: numeric
+    description: Completed refund amount.
+  - name: return_count
+    data_type: int64
+    description: Return count.
+- name: fct_order_fulfillment
+  description: Accumulating snapshot fact tracking order payment, shipping, and delivery milestones.
+  meta:
+    partition_column: ordered_date
+    measures:
+      order_item_count: additive
+      shipped_item_count: additive
+      delivered_item_count: additive
+      shipment_count: additive
+      days_order_to_first_paid: non_additive
+      days_order_to_first_ship: non_additive
+      days_ship_to_last_delivery: non_additive
+      is_late_over_3_days: non_additive
+  columns:
+  - name: order_id
+    data_type: string
+    description: Order id.
+  - name: ordered_date_key
+    data_type: int64
+    description: Ordered date key.
+  - name: ordered_date
+    data_type: date
+    description: Ordered date.
+  - name: first_paid_date_key
+    data_type: int64
+    description: First paid date key.
+  - name: first_paid_date
+    data_type: date
+    description: First paid date.
+  - name: first_shipped_date_key
+    data_type: int64
+    description: First shipped date key.
+  - name: first_shipped_date
+    data_type: date
+    description: First shipped date.
+  - name: last_delivered_date_key
+    data_type: int64
+    description: Last delivered date key.
+  - name: last_delivered_date
+    data_type: date
+    description: Last delivered date.
+  - name: customer_key
+    data_type: string
+    description: Customer key.
+  - name: province_key
+    data_type: string
+    description: Province key.
+  - name: customer_id
+    data_type: string
+    description: Customer id.
+  - name: province_id
+    data_type: string
+    description: Province id.
+  - name: order_status
+    data_type: string
+    description: Order status.
+  - name: is_deleted
+    data_type: bool
+    description: Is deleted.
+  - name: order_item_count
+    data_type: int64
+    description: Order item count.
+  - name: shipped_item_count
+    data_type: int64
+    description: Shipped item count.
+  - name: delivered_item_count
+    data_type: int64
+    description: Delivered item count.
+  - name: shipment_count
+    data_type: int64
+    description: Shipment count.
+  - name: days_order_to_first_paid
+    data_type: int64
+    description: Days order to first paid.
+  - name: days_order_to_first_ship
+    data_type: int64
+    description: Days order to first ship.
+  - name: days_ship_to_last_delivery
+    data_type: int64
+    description: Days ship to last delivery.
+  - name: is_late_over_3_days
+    data_type: bool
+    description: Is late over 3 days.
+- name: fct_inventory_daily
+  description: Global daily product stock snapshot fact with semi-additive quantities.
+  meta:
+    partition_column: snapshot_date
+    require_partition_filter: true
+    measures:
+      quantity_in_stock: semi_additive
+      reorder_point: semi_additive
+      is_below_reorder: non_additive
+  columns:
+  - name: snapshot_date_key
+    data_type: int64
+    description: Snapshot date key.
+  - name: snapshot_date
+    data_type: date
+    description: Snapshot date.
+  - name: product_key
+    data_type: string
+    description: Product key.
+  - name: product_id
+    data_type: string
+    description: Product id.
+  - name: quantity_in_stock
+    data_type: int64
+    description: Quantity in stock.
+  - name: reorder_point
+    data_type: int64
+    description: Reorder point.
+  - name: is_below_reorder
+    data_type: bool
+    description: Is below reorder.
