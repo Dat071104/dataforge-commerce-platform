@@ -41,7 +41,7 @@ def row(day, amount):
     )
 
 
-def run(root, name, before, source, days, mutate_source=False):
+def run(root, name, before, source, days, mutate_source=False, target_drift_after_preflight=False):
     work = root / name
     work.mkdir(exist_ok=True)
     tables = [
@@ -81,6 +81,8 @@ def run(root, name, before, source, days, mutate_source=False):
     checkpoint_rows = []
     queries = []
     lease = {"owner": None, "fence": 0, "lease": now - timedelta(days=1), "active_job": None}
+    if target_drift_after_preflight:
+        lease.update(owner="preceding-owner", fence=9, lease=now + timedelta(minutes=1))
     original_read = Path.read_text
 
     def read(path, *a, **k):
@@ -120,7 +122,21 @@ def run(root, name, before, source, days, mutate_source=False):
         def result(self, **kw):
             sql = self.query
             queries.append(sql)
+            if sql.startswith("SELECT DISTINCT partition_date"):
+                completed = {r.business_date for r in before}
+                completed.update(date.fromisoformat(r["date"]) for r in checkpoint_rows)
+                return [NS(partition_date=day) for day in sorted(completed)]
             if sql.startswith("SELECT owner,fence"):
+                if target_drift_after_preflight:
+                    # A valid preceding writer commits and releases between B's
+                    # preflight and ownership read. This is not a fence bypass.
+                    target[:] = [
+                        dataclasses.replace(
+                            r, amount=Decimal("2.00"), updated_at=r.updated_at + timedelta(days=2)
+                        )
+                        for r in target
+                    ]
+                    lease.update(owner=None, lease=now - timedelta(seconds=1), active_job=None)
                 return [NS(**lease)]
             if sql.startswith("SELECT fence"):
                 return [NS(fence=lease["fence"])]
@@ -204,7 +220,38 @@ def run(root, name, before, source, days, mutate_source=False):
         "mutations": mutations,
         "checkpoints": checkpoint_rows,
         "target_matches_planned_source": rows_hash(target) == rows_hash(source),
+        "provenance": json.loads(prov.read_text()),
     }
+
+
+def test_runtime_preceding_owner_change_revalidated_under_acquired_fence(tmp_path):
+    result = run(
+        tmp_path,
+        "outside_change_after_preflight",
+        [row(7, "1.00")],
+        [row(7, "1.00"), dataclasses.replace(row(8, "2.00"), pk="new")],
+        [8],
+        target_drift_after_preflight=True,
+    )
+    assert "undeclared partitions" in result["error"]
+    assert result["mutations"] == ["lease-acquisition"]
+    assert result["checkpoints"] == []
+    assert len(result["target"]) == 1 and result["target"][0]["amount"] == Decimal("2.00")
+    assert result["provenance"]["managed_dates"] == ["2024-01-07"]
+    assert "2024-01-08" not in result["provenance"].get("completed_managed_dates", [])
+
+
+def test_runtime_bootstrap_leaves_unmanaged_source_dates_unmaterialized(tmp_path):
+    result = run(
+        tmp_path,
+        "bootstrap",
+        [],
+        [row(1, "1.00"), dataclasses.replace(row(2, "2.00"), pk="unmanaged")],
+        [1],
+    )
+    assert result["error"] is None and result["status"] == "COMPLETE"
+    assert len(result["target"]) == 1
+    assert result["provenance"]["completed_managed_dates"] == ["2024-01-01"]
 
 
 def test_runtime_backward_move_rejected_before_partition_or_checkpoint(tmp_path, monkeypatch):
