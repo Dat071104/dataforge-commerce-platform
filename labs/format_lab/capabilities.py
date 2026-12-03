@@ -200,8 +200,18 @@ def main() -> None:
             storage_root = args.output / "warehouse" / "edges" / "edge_iceberg"
         else:
             storage_root = path
-        result["total_retained_storage_bytes"] = sum(
+        result["measured_storage_root_bytes"] = sum(
             p.stat().st_size for p in storage_root.rglob("*") if p.is_file()
+        )
+        result["measured_storage_scope"] = (
+            "original raw-format directory only; evolved/compacted siblings omitted"
+            if fmt in {"parquet", "avro", "orc"}
+            else "native table root including metadata and retained history"
+        )
+        result["omitted_sibling_bytes"] = (
+            "not measured in this root figure"
+            if fmt in {"parquet", "avro", "orc"}
+            else "separate capability fixture directories outside table root"
         )
         report["formats"][fmt] = result
         (args.output / "capability_receipt.json").write_text(

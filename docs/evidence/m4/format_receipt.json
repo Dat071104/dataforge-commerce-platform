@@ -82,7 +82,7 @@
         "min": 2.610145077999732,
         "max": 2.8843313819998
       },
-      "filtered_projected_seconds": {
+      "filtered_row_count_seconds": {
         "median": 0.0664032849999785,
         "p95_inclusive": 0.07968641820007179,
         "min": 0.063265673999922,
@@ -108,7 +108,7 @@
         "min": 2.8298379409998233,
         "max": 3.2120940160002647
       },
-      "filtered_projected_seconds": {
+      "filtered_row_count_seconds": {
         "median": 0.2984099150007751,
         "p95_inclusive": 0.3492364358005943,
         "min": 0.25481169700015016,
@@ -134,7 +134,7 @@
         "min": 2.5590358189992912,
         "max": 2.916602359000535
       },
-      "filtered_projected_seconds": {
+      "filtered_row_count_seconds": {
         "median": 0.09163495499979035,
         "p95_inclusive": 0.12007762560006086,
         "min": 0.0720840819994919,
@@ -160,7 +160,7 @@
         "min": 3.987183976999404,
         "max": 4.560119877999568
       },
-      "filtered_projected_seconds": {
+      "filtered_row_count_seconds": {
         "median": 0.4525250920005419,
         "p95_inclusive": 0.6034304281998629,
         "min": 0.408255110999562,
@@ -186,7 +186,7 @@
         "min": 2.6947791419997884,
         "max": 2.809616735000418
       },
-      "filtered_projected_seconds": {
+      "filtered_row_count_seconds": {
         "median": 0.09063526499994623,
         "p95_inclusive": 0.11551383200003329,
         "min": 0.06975423599942587,
@@ -207,8 +207,8 @@
       "warmup": true,
       "write_seconds": 2.672236057000191,
       "full_read_hash_seconds": 3.3753758689999813,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.24624346699965827,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.24624346699965827,
       "total_bytes": 19343724,
       "control": {
         "rows": 1000000,
@@ -221,8 +221,8 @@
       "warmup": true,
       "write_seconds": 2.375221141000111,
       "full_read_hash_seconds": 5.556949048000206,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.7268523889997596,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.7268523889997596,
       "total_bytes": 21869207,
       "control": {
         "rows": 1000000,
@@ -235,8 +235,8 @@
       "warmup": true,
       "write_seconds": 2.04705077699964,
       "full_read_hash_seconds": 3.364892215000509,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.27417543299998215,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.27417543299998215,
       "total_bytes": 19450156,
       "control": {
         "rows": 1000000,
@@ -249,8 +249,8 @@
       "warmup": true,
       "write_seconds": 4.915796934999889,
       "full_read_hash_seconds": 6.821577873000024,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 1.042020333000437,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 1.042020333000437,
       "total_bytes": 19367204,
       "control": {
         "rows": 1000000,
@@ -263,8 +263,8 @@
       "warmup": true,
       "write_seconds": 3.045954177000567,
       "full_read_hash_seconds": 4.031527064999864,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.2082237200002055,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.2082237200002055,
       "total_bytes": 19358388,
       "control": {
         "rows": 1000000,
@@ -277,8 +277,8 @@
       "warmup": false,
       "write_seconds": 0.9280666759996166,
       "full_read_hash_seconds": 3.2120940160002647,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.3486021590006203,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.3486021590006203,
       "total_bytes": 21869207,
       "control": {
         "rows": 1000000,
@@ -291,8 +291,8 @@
       "warmup": false,
       "write_seconds": 0.9879302839999582,
       "full_read_hash_seconds": 2.8133477499995934,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.1264875540000503,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.1264875540000503,
       "total_bytes": 19450156,
       "control": {
         "rows": 1000000,
@@ -305,8 +305,8 @@
       "warmup": false,
       "write_seconds": 1.6392307019996224,
       "full_read_hash_seconds": 4.560119877999568,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.6348192759996891,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.6348192759996891,
       "total_bytes": 19367204,
       "control": {
         "rows": 1000000,
@@ -319,8 +319,8 @@
       "warmup": false,
       "write_seconds": 1.1037331689994971,
       "full_read_hash_seconds": 2.6947791419997884,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.08758039500025916,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.08758039500025916,
       "total_bytes": 19358380,
       "control": {
         "rows": 1000000,
@@ -333,8 +333,8 @@
       "warmup": false,
       "write_seconds": 0.6567352870006289,
       "full_read_hash_seconds": 2.8843313819998,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.07343037099963112,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.07343037099963112,
       "total_bytes": 19343724,
       "control": {
         "rows": 1000000,
@@ -347,8 +347,8 @@
       "warmup": false,
       "write_seconds": 0.7409337199997026,
       "full_read_hash_seconds": 2.8899185960008253,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.09163495499979035,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.09163495499979035,
       "total_bytes": 19450156,
       "control": {
         "rows": 1000000,
@@ -361,8 +361,8 @@
       "warmup": false,
       "write_seconds": 1.4650775960008104,
       "full_read_hash_seconds": 4.517161429000225,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.4525250920005419,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.4525250920005419,
       "total_bytes": 19367204,
       "control": {
         "rows": 1000000,
@@ -375,8 +375,8 @@
       "warmup": false,
       "write_seconds": 0.7651815199997145,
       "full_read_hash_seconds": 2.7261566909992325,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.09063526499994623,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.09063526499994623,
       "total_bytes": 19358379,
       "control": {
         "rows": 1000000,
@@ -389,8 +389,8 @@
       "warmup": false,
       "write_seconds": 0.704310307999549,
       "full_read_hash_seconds": 2.842611446999399,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.08125043000018195,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.08125043000018195,
       "total_bytes": 19343724,
       "control": {
         "rows": 1000000,
@@ -403,8 +403,8 @@
       "warmup": false,
       "write_seconds": 0.8199067120003747,
       "full_read_hash_seconds": 2.8298379409998233,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.34939500500058784,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.34939500500058784,
       "total_bytes": 21869207,
       "control": {
         "rows": 1000000,
@@ -417,8 +417,8 @@
       "warmup": false,
       "write_seconds": 1.1887667099999817,
       "full_read_hash_seconds": 4.004117563999898,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.41832589600016945,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.41832589600016945,
       "total_bytes": 19367204,
       "control": {
         "rows": 1000000,
@@ -431,8 +431,8 @@
       "warmup": false,
       "write_seconds": 0.8703835840005922,
       "full_read_hash_seconds": 2.809616735000418,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.10220729199954803,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.10220729199954803,
       "total_bytes": 19358392,
       "control": {
         "rows": 1000000,
@@ -445,8 +445,8 @@
       "warmup": false,
       "write_seconds": 0.6659395779997794,
       "full_read_hash_seconds": 2.7900778809998883,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.06615223600056197,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.06615223600056197,
       "total_bytes": 19343724,
       "control": {
         "rows": 1000000,
@@ -459,8 +459,8 @@
       "warmup": false,
       "write_seconds": 0.785097912999845,
       "full_read_hash_seconds": 3.0733126670002093,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.25481169700015016,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.25481169700015016,
       "total_bytes": 21869207,
       "control": {
         "rows": 1000000,
@@ -473,8 +473,8 @@
       "warmup": false,
       "write_seconds": 0.8327248109999346,
       "full_read_hash_seconds": 2.916602359000535,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.0944379120001031,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.0944379120001031,
       "total_bytes": 19450156,
       "control": {
         "rows": 1000000,
@@ -487,8 +487,8 @@
       "warmup": false,
       "write_seconds": 0.8627082580005663,
       "full_read_hash_seconds": 2.7475552249998145,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.06975423599942587,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.06975423599942587,
       "total_bytes": 19358388,
       "control": {
         "rows": 1000000,
@@ -501,8 +501,8 @@
       "warmup": false,
       "write_seconds": 0.6508614320000561,
       "full_read_hash_seconds": 2.610145077999732,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.0664032849999785,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.0664032849999785,
       "total_bytes": 19343724,
       "control": {
         "rows": 1000000,
@@ -515,8 +515,8 @@
       "warmup": false,
       "write_seconds": 0.7760791299997436,
       "full_read_hash_seconds": 2.9846371359999466,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.2984099150007751,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.2984099150007751,
       "total_bytes": 21869207,
       "control": {
         "rows": 1000000,
@@ -529,8 +529,8 @@
       "warmup": false,
       "write_seconds": 0.7524910420006563,
       "full_read_hash_seconds": 2.5590358189992912,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.07479269400027988,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.07479269400027988,
       "total_bytes": 19450156,
       "control": {
         "rows": 1000000,
@@ -543,8 +543,8 @@
       "warmup": false,
       "write_seconds": 1.1604005979997964,
       "full_read_hash_seconds": 3.987183976999404,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.408255110999562,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.408255110999562,
       "total_bytes": 19367204,
       "control": {
         "rows": 1000000,
@@ -557,8 +557,8 @@
       "warmup": false,
       "write_seconds": 0.7744545249997827,
       "full_read_hash_seconds": 2.699467329000072,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.063265673999922,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.063265673999922,
       "total_bytes": 19343724,
       "control": {
         "rows": 1000000,
@@ -571,8 +571,8 @@
       "warmup": false,
       "write_seconds": 0.8652861390000908,
       "full_read_hash_seconds": 2.9263053040003797,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.25745424700016883,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.25745424700016883,
       "total_bytes": 21869207,
       "control": {
         "rows": 1000000,
@@ -585,8 +585,8 @@
       "warmup": false,
       "write_seconds": 0.7712857140004417,
       "full_read_hash_seconds": 2.7573897570000554,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.0720840819994919,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.0720840819994919,
       "total_bytes": 19450156,
       "control": {
         "rows": 1000000,
@@ -599,8 +599,8 @@
       "warmup": false,
       "write_seconds": 1.2374730530000306,
       "full_read_hash_seconds": 4.198435246999907,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.4778750370005582,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.4778750370005582,
       "total_bytes": 19367204,
       "control": {
         "rows": 1000000,
@@ -613,8 +613,8 @@
       "warmup": false,
       "write_seconds": 0.8442255170002682,
       "full_read_hash_seconds": 2.7503772620002565,
-      "filtered_projected_count": 2422,
-      "filtered_projected_seconds": 0.1188404670001546,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.1188404670001546,
       "total_bytes": 19358387,
       "control": {
         "rows": 1000000,
@@ -655,7 +655,13 @@
           "retention": "original directory retained separately"
         },
         "capability_exercise_seconds": 4.367766346999815,
-        "total_retained_storage_bytes": 22545
+        "measured_storage_root_bytes": 22545,
+        "measured_storage_scope": "original raw-format directory only",
+        "omitted_storage_components": [
+          "evolved sibling directory",
+          "compacted sibling directory"
+        ],
+        "omitted_component_bytes": "unavailable in retained root-byte measurement; not reconstructed"
       },
       "avro": {
         "edge_control": {
@@ -684,7 +690,13 @@
           "retention": "original directory retained separately"
         },
         "capability_exercise_seconds": 2.272763783999835,
-        "total_retained_storage_bytes": 9808
+        "measured_storage_root_bytes": 9808,
+        "measured_storage_scope": "original raw-format directory only",
+        "omitted_storage_components": [
+          "evolved sibling directory",
+          "compacted sibling directory"
+        ],
+        "omitted_component_bytes": "unavailable in retained root-byte measurement; not reconstructed"
       },
       "orc": {
         "edge_control": {
@@ -713,7 +725,13 @@
           "retention": "original directory retained separately"
         },
         "capability_exercise_seconds": 2.5220857080003043,
-        "total_retained_storage_bytes": 11937
+        "measured_storage_root_bytes": 11937,
+        "measured_storage_scope": "original raw-format directory only",
+        "omitted_storage_components": [
+          "evolved sibling directory",
+          "compacted sibling directory"
+        ],
+        "omitted_component_bytes": "unavailable in retained root-byte measurement; not reconstructed"
       },
       "delta": {
         "edge_control": {
@@ -747,7 +765,9 @@
           "vacuum": false
         },
         "capability_exercise_seconds": 18.511823028000435,
-        "total_retained_storage_bytes": 52771
+        "measured_storage_root_bytes": 52771,
+        "measured_storage_scope": "native table root, including metadata and retained history",
+        "omitted_storage_components": "separate sibling capability fixtures outside table root"
       },
       "iceberg": {
         "edge_control": {
@@ -781,7 +801,9 @@
           "vacuum": false
         },
         "capability_exercise_seconds": 4.577870690000054,
-        "total_retained_storage_bytes": 88175
+        "measured_storage_root_bytes": 88175,
+        "measured_storage_scope": "native table root, including metadata and retained history",
+        "omitted_storage_components": "separate sibling capability fixtures outside table root"
       }
     },
     "vacuum": "not performed"
@@ -1920,5 +1942,11 @@
     "tests_passed": 30,
     "duration_seconds": 36.97,
     "status": "PASS"
+  },
+  "metric_label_correction": {
+    "measured_action": "filtered.count(); projected columns were not consumed by the timed action",
+    "latency_label": "filtered row-count latency, not projected-column read latency",
+    "separate_projection_evidence": "actual scan_metadata probe collected projected rows; separate from timed count",
+    "correction_scope": "labels only, original measured numeric values and execution heads unchanged; no Spark rerun"
   }
 }

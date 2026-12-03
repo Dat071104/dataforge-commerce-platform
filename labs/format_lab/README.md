@@ -24,3 +24,5 @@ are reported separately. Timing equality does not imply equal capabilities.
 Schema-evolution, snapshot/time-travel and compaction exercises have separate
 controls and must be completed before claiming full lab acceptance. No vacuum
 or retained-data cleanup is part of this experiment.
+
+The filtered timing measures `filtered.count()` only: call it filtered row-count latency. Projection consumption is verified by the separate `scan_metadata.py` collect probe, not by the timed count. Capability storage bytes cover the measured root only; raw evolved/compacted siblings are omitted and unmeasured in that figure.
