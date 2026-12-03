@@ -96,3 +96,17 @@ dataforge:
       threads: 1
       priority: interactive
       maximum_bytes_billed: 33554432
+
+    # Isolated M3 dimensional warehouse target. Routes all M3 layers into one
+    # dataset (m3_dev) with a 50 GiB runaway guard and 900s job timeout.
+    m3_dev:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('DBT_DATAFORGE_PROJECT_ID') }}"
+      dataset: "m3_dev"
+      location: "{{ env_var('DBT_DATAFORGE_LOCATION', 'us-central1') }}"
+      threads: 2
+      priority: interactive
+      maximum_bytes_billed: 53687091200
+      job_execution_timeout_seconds: 900
+      job_retries: 1
