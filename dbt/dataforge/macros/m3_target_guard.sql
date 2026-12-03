@@ -7,6 +7,10 @@
     or target.schema == 'm3_dev'
 ) -%}
 {%- if is_m3 -%}
+{%- set expected_project = env_var('DBT_DATAFORGE_PROJECT_ID', '') -%}
+{%- if target.database != expected_project -%}
+{{ exceptions.raise_compiler_error('M3 target project mismatch') }}
+{%- endif -%}
 {%- if target.name != 'm3_dev' or target.schema != 'm3_dev' -%}
 {{ exceptions.raise_compiler_error(
     'm3_dev isolation requires target.name and target.schema = m3_dev'
@@ -20,6 +24,11 @@
 {%- if execute -%}
 {%- for node in graph.nodes.values() -%}
 {%- if node.config.enabled | default(true) -%}
+{%- if node.database != expected_project -%}
+{{ exceptions.raise_compiler_error(
+    'M3 node project mismatch: ' ~ node.unique_id
+) }}
+{%- endif -%}
 {%- set node_schema = node.schema | default(target.schema, true) -%}
 {%- if node_schema != 'm3_dev' -%}
 {{ exceptions.raise_compiler_error(
