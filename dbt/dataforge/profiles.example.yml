@@ -102,7 +102,9 @@ dataforge:
     m3_dev:
       type: bigquery
       method: oauth
-      project: "{{ env_var('DBT_DATAFORGE_PROJECT_ID') }}"
+      # Required at profile rendering on every invocation, including cached parses.
+      # The mandatory M3 wrapper sets it from the checked target configuration.
+      project: "{{ env_var('DATAFORGE_M3_ENTRY_PROJECT') }}"
       dataset: "m3_dev"
       location: "{{ env_var('DBT_DATAFORGE_LOCATION', 'us-central1') }}"
       threads: 2

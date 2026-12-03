@@ -23,5 +23,44 @@
     "suite": "tests/m3/test_cloud_boundary.py + tests/m3/test_raw_loader.py",
     "passed": 11,
     "failed": 0
+  },
+  "command_template": "dbt parse --target <m3_dev|offline>; python scripts/m3_preflight.py --expected-target <target>; pytest tests/m3",
+  "exit_code": 0,
+  "source_commit": "7c542c89ba58fd3b98abb2249e577a6d60d32a51",
+  "source_commit_scope": "Implementation committed after the initial run; original reviewed source head. Fix-round validation is recorded separately.",
+  "fix_round": {
+    "recorded_at_utc": "2026-12-03T05:45:05.413332+00:00",
+    "exit_code": 0,
+    "source_base_commit": "7c542c89ba58fd3b98abb2249e577a6d60d32a51",
+    "source_snapshot_sha256": "d2b75d4f8bd6e1d6ed3d894b8604434460e6dfe058ff736b98b810aa5b724090",
+    "source_files": [
+      "scripts/m3_dbt.py",
+      "scripts/m3_preflight.py",
+      "scripts/m3_load_raw.py",
+      "dbt/dataforge/macros/generate_schema_name.sql",
+      "dbt/dataforge/macros/m3_target_guard.sql",
+      "dbt/dataforge/profiles.example.yml"
+    ],
+    "command_template": "pytest tests/m3; mypy --explicit-package-bases <M3 scripts>; dbt parse --target m3_dev; python scripts/m3_preflight.py",
+    "focused_tests_passed": 31,
+    "mypy": "PASS",
+    "parse": "PASS",
+    "boundary": "PASS",
+    "direct_live_command": "Rejected during schema-name generation before schema creation",
+    "mandatory_entry": "scripts/m3_dbt.py; parse and project/schema/hook validation before compile; compiled destination scan before live lifecycle",
+    "negative_controls": [
+      "external pre-hook",
+      "external post-hook",
+      "other-project destination",
+      "two-part INSERT",
+      "unproven resource collision",
+      "resource configuration drift",
+      "same-count wrong schema",
+      "wrong manifest",
+      "modified duplicate pair",
+      "missing expiry",
+      "out-of-window time travel",
+      "provenance rewrite prevention"
+    ]
   }
 }

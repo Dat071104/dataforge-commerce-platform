@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import importlib
 import json
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -40,6 +41,37 @@ from scripts.m3_verify_inputs import (  # noqa: E402
 CONTRACTS_DIR = ROOT / "contracts" / "commerce"
 DEFAULT_EXPIRATION_DAYS = 30
 DEFAULT_SOFT_DELETE_SECONDS = 7 * 86400
+CREATION_RECORD = ROOT / 'codex/runs/M3/creation_record.json'
+
+
+def _creation_identity(kind: str, resource: Any) -> dict[str, str]:
+    if kind == 'bucket':
+        return {'id': str(resource.id), 'created': resource.time_created.isoformat()}
+    return {'id': str(resource.full_dataset_id), 'created': resource.created.isoformat()}
+
+
+def _check_creation(kind: str, resource: Any, created: bool, path: Path) -> None:
+    record = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    if not created and kind not in record:
+        raise RawLoaderError(f'{kind} collision: missing batch creation record')
+    identity = _creation_identity(kind, resource)
+    if not created:
+        if record.get(kind) != identity:
+            raise RawLoaderError(f'{kind} collision: no matching batch creation record')
+    else:
+        if kind in record:
+            raise RawLoaderError(f'{kind} identity already recorded; refuse replacement')
+        record[kind] = identity
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(record, indent=2), encoding='utf-8')
+        temporary.replace(path)
+
+
+def _assert_new_creation(kind: str, path: Path) -> None:
+    record = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    if kind in record:
+        raise RawLoaderError(f'{kind} disappeared after creation; refusing recreation')
 
 _NUMERIC_PRECISION_SCALE: dict[tuple[str, str], tuple[int, int]] = {
     ("products", "base_price"): (18, 2),
@@ -161,6 +193,24 @@ def _approved_labels(expiration_date: str) -> dict[str, str]:
     }
 
 
+def schema_identity(fields: list[Any]) -> list[Any]:
+    """Compare exact schemas after BigQuery's documented type/number serialization."""
+    def normalize(value: Any) -> Any:
+        if isinstance(value, list):
+            return [normalize(item) for item in value]
+        if isinstance(value, dict):
+            result = {key: normalize(item) for key, item in value.items()}
+            aliases = {'INT64': 'INTEGER', 'BOOL': 'BOOLEAN', 'FLOAT64': 'FLOAT'}
+            if 'type' in result:
+                result['type'] = aliases.get(result['type'], result['type'])
+            for key in ('precision', 'scale', 'maxLength'):
+                if key in result:
+                    result[key] = int(result[key])
+            return result
+        return value
+    return [normalize(f.to_api_repr()) if hasattr(f, 'to_api_repr') else f for f in fields]
+
+
 def ensure_m3_bucket(
     storage_client: Any,
     *,
@@ -168,6 +218,7 @@ def ensure_m3_bucket(
     target_bronze_bucket: str,
     region: str,
     labels: dict[str, str],
+    creation_record: Path = CREATION_RECORD,
 ) -> dict[str, Any]:
     """Create the isolated M3 GCS bucket if absent, or verify matching existing config."""
     from google.api_core.exceptions import NotFound
@@ -178,6 +229,7 @@ def ensure_m3_bucket(
         bucket = storage_client.get_bucket(bucket_name)
         created = False
     except NotFound:
+        _assert_new_creation('bucket', creation_record)
         bucket = bucket_ref
         bucket.storage_class = "STANDARD"
         bucket.iam_configuration.uniform_bucket_level_access_enabled = True
@@ -191,6 +243,14 @@ def ensure_m3_bucket(
         bucket = storage_client.create_bucket(bucket, location=region)
         created = True
 
+    _check_creation('bucket', bucket, created, creation_record)
+    if (dict(bucket.labels or {}) != labels or bucket.storage_class != 'STANDARD'
+            or bucket.versioning_enabled
+            or int(bucket.soft_delete_policy.retention_duration_seconds or 0) != DEFAULT_SOFT_DELETE_SECONDS
+            or list(bucket.lifecycle_rules or []) != [
+                {'action': {'type': 'Delete'}, 'condition': {'age': DEFAULT_EXPIRATION_DAYS}}
+            ]):
+        raise RawLoaderError('bucket configuration drift')
     if str(bucket.location or "").upper() != region.upper():
         raise RawLoaderError(f"bucket {bucket_name} location {bucket.location} != {region}")
     if not bucket.iam_configuration.uniform_bucket_level_access_enabled:
@@ -219,6 +279,7 @@ def ensure_m3_dataset(
     dataset_id: str,
     region: str,
     labels: dict[str, str],
+    creation_record: Path = CREATION_RECORD,
 ) -> dict[str, Any]:
     """Create the isolated m3_dev BigQuery dataset if absent, or verify existing metadata."""
     from google.api_core.exceptions import NotFound
@@ -230,6 +291,7 @@ def ensure_m3_dataset(
         dataset = bq_client.get_dataset(full_id)
         created = False
     except NotFound:
+        _assert_new_creation('dataset', creation_record)
         dataset = bigquery.Dataset(full_id)
         dataset.location = region
         dataset.default_table_expiration_ms = DEFAULT_EXPIRATION_DAYS * 86400 * 1000
@@ -237,6 +299,10 @@ def ensure_m3_dataset(
         dataset = bq_client.create_dataset(dataset)
         created = True
 
+    _check_creation('dataset', dataset, created, creation_record)
+    if (dict(dataset.labels or {}) != labels
+            or dataset.default_table_expiration_ms != DEFAULT_EXPIRATION_DAYS * 86400 * 1000):
+        raise RawLoaderError('dataset configuration drift')
     if str(dataset.location or "") != region:
         raise RawLoaderError(f"dataset {dataset_id} location {dataset.location} != {region}")
     existing_labels = dict(dataset.labels or {})
@@ -331,6 +397,61 @@ def upload_file_create_only(
         )
 
 
+def prove_unchanged_content(client: Any, table_id: str, job: Any) -> dict[str, Any]:
+    """Bounded duplicate-sensitive time-travel control, authorized for M3 resume."""
+    from google.cloud import bigquery
+
+    ended = job.ended
+    if not ended or datetime.now(timezone.utc) - ended > timedelta(days=7):
+        raise RawLoaderError('time-travel content proof unavailable outside seven-day window')
+    stamp = ended.isoformat()
+    project, dataset, table = table_id.split('.')
+    if dataset != M3_DATASET or not all(re.fullmatch(r'[\w-]+', x) for x in (project, dataset, table)):
+        raise RawLoaderError('invalid content-proof destination')
+    sql = f"""
+      SELECT COUNT(*) AS n,
+        SUM(CAST(FARM_FINGERPRINT(TO_JSON_STRING(t)) AS NUMERIC)) AS hash_sum,
+        BIT_XOR(FARM_FINGERPRINT(TO_JSON_STRING(t))) AS hash_xor
+      FROM `{table_id}` AS t
+    """
+    historical_sql = f"""
+      SELECT COUNT(*) AS n,
+        SUM(CAST(FARM_FINGERPRINT(TO_JSON_STRING(t)) AS NUMERIC)) AS hash_sum,
+        BIT_XOR(FARM_FINGERPRINT(TO_JSON_STRING(t))) AS hash_xor
+      FROM `{table_id}` AS t FOR SYSTEM_TIME AS OF TIMESTAMP('{stamp}')
+    """
+    config = bigquery.QueryJobConfig(maximum_bytes_billed=10 * 1024**3,
+                                    labels={'phase': 'm3', 'purpose': 'resume-proof'})
+    for statement in (sql, historical_sql):
+        estimate = client.query(statement, job_config=bigquery.QueryJobConfig(
+            dry_run=True, use_query_cache=False, maximum_bytes_billed=10 * 1024**3))
+        if int(estimate.total_bytes_processed or 0) > 10 * 1024**3:
+            raise RawLoaderError('content proof exceeds bounded query allowance')
+    query = client.query(sql, job_config=config)
+    rows = [dict(row.items()) for row in query.result(timeout=300)]
+    historical = client.query(historical_sql, job_config=config)
+    rows += [dict(row.items()) for row in historical.result(timeout=300)]
+    if len(rows) != 2 or any(rows[0][key] != rows[1][key] for key in ('n', 'hash_sum', 'hash_xor')):
+        raise RawLoaderError('time-travel content mismatch (count/sum/xor)')
+    audit_sql = f"""
+    SELECT COUNT(*) AS n FROM `{project}.region-us-central1.INFORMATION_SCHEMA.JOBS_BY_PROJECT`
+    WHERE creation_time > TIMESTAMP('{stamp}') AND job_id != '{job.job_id}'
+      AND destination_table.project_id = '{project}'
+      AND destination_table.dataset_id = '{dataset}' AND destination_table.table_id = '{table}'
+      AND (job_type IN ('LOAD', 'COPY') OR statement_type IN
+        ('INSERT', 'UPDATE', 'DELETE', 'MERGE', 'TRUNCATE_TABLE', 'CREATE_TABLE_AS_SELECT'))
+    """
+    audit = client.query(audit_sql, job_config=config)
+    audit_rows = list(audit.result(timeout=120))
+    if int(audit_rows[0]['n']):
+        raise RawLoaderError('write job after original load')
+    return {'status': 'PASS', 'table': table, 'as_of': stamp,
+            'rows': rows[0]['n'], 'hash_sum': str(rows[0]['hash_sum']),
+            'hash_xor': rows[0]['hash_xor'], 'later_write_jobs': 0,
+            'job_ids': [query.job_id, historical.job_id, audit.job_id],
+            'bytes_billed': sum(int(q.total_bytes_billed or 0) for q in (query, historical, audit))}
+
+
 def load_gcs_csvs_to_bigquery(
     bq_client: Any,
     *,
@@ -342,6 +463,8 @@ def load_gcs_csvs_to_bigquery(
     expected_rows: int,
     labels: dict[str, str],
     expiration_days: int = DEFAULT_EXPIRATION_DAYS,
+    initial_load: dict[str, Any] | None = None,
+    manifest_sha: str | None = None,
 ) -> dict[str, Any]:
     """Load CSV URIs into BigQuery with WRITE_EMPTY or checked NOOP; never blind append."""
     from google.api_core.exceptions import Conflict, NotFound
@@ -353,14 +476,40 @@ def load_gcs_csvs_to_bigquery(
         existing = bq_client.get_table(table_id)
         actual_rows = int(existing.num_rows or 0)
         if actual_rows == expected_rows:
+            if not initial_load or not initial_load.get('job_id'):
+                raise RawLoaderError('existing table missing immutable initial load provenance')
+            if initial_load.get('manifest_sha256') != manifest_sha or not manifest_sha:
+                raise RawLoaderError('existing table manifest mismatch')
+            if schema_identity(list(existing.schema)) != schema_identity(schema):
+                raise RawLoaderError('existing table schema mismatch')
+            if (dict(existing.labels or {}) != labels or not existing.expires
+                    or existing.expires.isoformat() != initial_load.get('expiration_utc')):
+                raise RawLoaderError('existing table labels/expiry mismatch')
+            original = bq_client.get_job(initial_load['job_id'], location='us-central1')
+            if (original.state != 'DONE' or original.error_result or original.errors
+                    or str(original.destination) != table_id
+                    or sorted(original.source_uris or []) != sorted(gcs_uris)
+                    or schema_identity(list(original.schema or [])) != schema_identity(schema)
+                    or original.write_disposition != 'WRITE_EMPTY'
+                    or original.output_rows != expected_rows):
+                raise RawLoaderError('original load job does not match verified manifest inputs')
+            patch_time = initial_load.get('metadata_patch_at_utc')
+            permitted_modified = datetime.fromisoformat(patch_time) if patch_time else original.ended
+            proof = None
+            if not permitted_modified or not existing.modified or existing.modified > permitted_modified:
+                proof = prove_unchanged_content(bq_client, table_id, original)
             return {
                 "table": table_name,
                 "action": "NOOP",
-                "job_id": None,
+                "job_id": str(original.job_id),
                 "rows_loaded": actual_rows,
                 "expected_rows": expected_rows,
                 "input_file_bytes": None,
                 "expiration_utc": existing.expires.isoformat() if existing.expires else None,
+                "loaded_at_utc": initial_load['loaded_at_utc'],
+                "manifest_sha256": manifest_sha,
+                "content_proof": proof,
+                "metadata_patch_at_utc": patch_time,
             }
         raise RawLoaderError(
             f"existing table {table_id} has {actual_rows} rows != expected {expected_rows}; "
@@ -397,6 +546,7 @@ def load_gcs_csvs_to_bigquery(
     loaded.expires = expires_at
     loaded.labels = dict(labels)
     loaded = bq_client.update_table(loaded, ["expires", "labels"])
+    metadata_patch_at = loaded.modified.isoformat()
     actual_rows = int(loaded.num_rows or 0)
     if actual_rows != expected_rows:
         raise RawLoaderError(
@@ -410,6 +560,11 @@ def load_gcs_csvs_to_bigquery(
         "expected_rows": expected_rows,
         "input_file_bytes": int(getattr(job, "input_file_bytes", 0) or 0),
         "expiration_utc": loaded.expires.isoformat() if loaded.expires else None,
+        "loaded_at_utc": job.ended.isoformat(),
+        "manifest_sha256": manifest_sha,
+        "metadata_patch_at_utc": metadata_patch_at,
+        "metadata_patch_request": 'tables.patch expires,labels',
+        "metadata_patch_etag": loaded.etag,
     }
 
 
@@ -480,6 +635,8 @@ def run_preflight_smoke(
         bq_table = f"test_smoke_{entity}"
         schema = to_bigquery_schema(specs[entity])
         uri = f"gs://{bucket_name}/{obj_path}"
+        initial_file = work_dir / f'{entity}_initial_load.json'
+        initial = json.loads(initial_file.read_text(encoding='utf-8')) if initial_file.exists() else None
         first_load = load_gcs_csvs_to_bigquery(
             bq_client,
             project_id=project_id,
@@ -489,7 +646,11 @@ def run_preflight_smoke(
             schema=schema,
             expected_rows=expected_rows,
             labels=labels,
+            manifest_sha=file_sha,
+            initial_load=initial,
         )
+        if not initial_file.exists():
+            initial_file.write_text(json.dumps(first_load, indent=2), encoding='utf-8')
         second_load = load_gcs_csvs_to_bigquery(
             bq_client,
             project_id=project_id,
@@ -499,6 +660,8 @@ def run_preflight_smoke(
             schema=schema,
             expected_rows=expected_rows,
             labels=labels,
+            manifest_sha=file_sha,
+            initial_load=first_load,
         )
         if second_load["action"] != "NOOP":
             raise RawLoaderError(f"smoke BQ rerun was not NOOP for {bq_table}")
@@ -601,9 +764,29 @@ def _write_provenance_table(
     plan: VerifiedInputPlan,
     labels: dict[str, str],
 ) -> dict[str, Any]:
+    from google.api_core.exceptions import NotFound
     from google.cloud import bigquery
 
     table_id = f"{project_id}.{dataset_id}.raw__load_provenance"
+    try:
+        existing = bq_client.get_table(table_id)
+    except NotFound:
+        existing = None
+    if existing is not None:
+        records_existing = [dict(r.items()) for r in bq_client.list_rows(existing)]
+        expected_names = {f'raw_{t}' for t in COMMERCE_TABLES}
+        if (len(records_existing) != len(COMMERCE_TABLES)
+                or {r['table_name'] for r in records_existing} != expected_names
+                or not existing.expires or dict(existing.labels or {}) != labels):
+            raise RawLoaderError('existing provenance metadata mismatch')
+        for record in records_existing:
+            table = record['table_name'][4:]
+            if (record['manifest_sha256'] != manifest_sha or record['gcs_prefix'] != gcs_prefix
+                    or record['load_job_id'] != load_results[table]['job_id']
+                    or record['physical_rows'] != plan.tables[table]['physical_rows']):
+                raise RawLoaderError('existing provenance differs from immutable initial load')
+        return {'table': 'raw__load_provenance', 'action': 'NOOP',
+                'rows': len(records_existing), 'expiration_utc': existing.expires.isoformat()}
     schema = [
         bigquery.SchemaField("table_name", "STRING", mode="REQUIRED"),
         bigquery.SchemaField("manifest_sha256", "STRING", mode="REQUIRED"),
@@ -624,13 +807,13 @@ def _write_provenance_table(
             "physical_rows": plan.tables[table]["physical_rows"],
             "logical_rows": plan.tables[table]["logical_rows"],
             "duplicate_rows": plan.tables[table]["duplicate_rows"],
-            "loaded_at_utc": now_iso,
+            "loaded_at_utc": load_results[table].get('loaded_at_utc', now_iso),
         }
         for table in COMMERCE_TABLES
     ]
     job_config = bigquery.LoadJobConfig(
         schema=schema,
-        write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+        write_disposition=bigquery.WriteDisposition.WRITE_EMPTY,
         labels=labels,
     )
     job = bq_client.load_table_from_json(records, table_id, job_config=job_config)
@@ -688,7 +871,9 @@ def run_execute(
         labels=labels,
     )
 
-    smoke_receipt = run_preflight_smoke(
+    initial_path = private_receipt_dir / 'raw_load_full.json'
+    smoke_receipt = (json.loads((private_receipt_dir / 'smoke_receipt.json').read_text(encoding='utf-8'))
+                     if initial_path.exists() and not smoke_only else run_preflight_smoke(
         storage_client=storage_client,
         bq_client=bq_client,
         project_id=project_id,
@@ -697,7 +882,7 @@ def run_execute(
         labels=labels,
         specs=specs,
         work_dir=private_receipt_dir / "smoke_tmp",
-    )
+    ))
     private_receipt_dir.mkdir(parents=True, exist_ok=True)
     (private_receipt_dir / "smoke_receipt.json").write_text(
         json.dumps(smoke_receipt, indent=2) + "\n", encoding="utf-8"
@@ -764,7 +949,13 @@ def run_execute(
         uris_by_table[item.table].append(f"gs://{bucket_name}/{item.gcs_object_path}")
 
     load_results: dict[str, dict[str, Any]] = {}
+    initial_path = private_receipt_dir / 'raw_load_full.json'
+    initial_receipt = json.loads(initial_path.read_text(encoding='utf-8')) if initial_path.exists() else {}
     for table in COMMERCE_TABLES:
+        checkpoint_path = private_receipt_dir / f'initial_raw_{table}.json'
+        original_table = initial_receipt.get('tables', {}).get(table, {})
+        if checkpoint_path.exists():
+            original_table = json.loads(checkpoint_path.read_text(encoding='utf-8'))
         load_results[table] = load_gcs_csvs_to_bigquery(
             bq_client,
             project_id=project_id,
@@ -774,7 +965,13 @@ def run_execute(
             schema=to_bigquery_schema(specs[table]),
             expected_rows=plan.tables[table]["physical_rows"],
             labels=labels,
+            initial_load={**original_table,
+                          'manifest_sha256': original_table.get('manifest_sha256', initial_receipt.get('manifest_sha256')),
+                          'loaded_at_utc': original_table.get('loaded_at_utc', initial_receipt.get('recorded_at_ict'))},
+            manifest_sha=plan.manifest_sha256,
         )
+        if load_results[table]['action'] == 'LOADED' and not checkpoint_path.exists():
+            checkpoint_path.write_text(json.dumps(load_results[table], indent=2), encoding='utf-8')
 
     prov_result = _write_provenance_table(
         bq_client,
@@ -812,7 +1009,9 @@ def run_execute(
         },
         "provenance_table": prov_result,
     }
-    (private_receipt_dir / "raw_load_full.json").write_text(
+    receipt_name = ('raw_load_full.json' if not initial_path.exists()
+                    else 'raw_load_verify_' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S') + '.json')
+    (private_receipt_dir / receipt_name).write_text(
         json.dumps(full_receipt, indent=2) + "\n", encoding="utf-8"
     )
     return full_receipt

@@ -189,17 +189,11 @@ def test_load_gcs_csvs_checked_noop_and_mismatch_refuses_append() -> None:
         def get_table(self, table_id: str) -> _FakeTable:
             return _FakeTable(self._rows)
 
-    res = load_gcs_csvs_to_bigquery(
-        _FakeBQ(10),
-        project_id="p1",
-        dataset_id="m3_dev",
-        table_name="raw_orders",
-        gcs_uris=["gs://b/o.csv"],
-        schema=[],
-        expected_rows=10,
-        labels={"phase": "m3"},
-    )
-    assert res["action"] == "NOOP"
+    with pytest.raises(RawLoaderError, match='initial load provenance'):
+        load_gcs_csvs_to_bigquery(
+            _FakeBQ(10), project_id='p1', dataset_id='m3_dev', table_name='raw_orders',
+            gcs_uris=['gs://b/o.csv'], schema=[], expected_rows=10, labels={'phase': 'm3'},
+        )
 
     with pytest.raises(RawLoaderError, match="refusing blind append"):
         load_gcs_csvs_to_bigquery(
