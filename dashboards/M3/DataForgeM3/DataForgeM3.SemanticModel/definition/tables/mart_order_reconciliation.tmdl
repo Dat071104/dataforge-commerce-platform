@@ -1,0 +1,131 @@
+table mart_order_reconciliation
+	lineageTag: c38f0358-175a-5250-a931-3a00bce9f6ba
+
+	column order_id
+		dataType: string
+		lineageTag: a5533f01-dcd6-5bfb-a602-e4e15e063271
+		summarizeBy: none
+		sourceColumn: order_id
+		isHidden
+
+	column order_date_key
+		dataType: int64
+		lineageTag: e09f1c71-b25a-54f4-b659-517f5d9e74dc
+		summarizeBy: none
+		sourceColumn: order_date_key
+		isHidden
+
+	column order_date
+		dataType: dateTime
+		lineageTag: 2da2594e-7b57-5267-99a5-9babf165f8b4
+		summarizeBy: none
+		sourceColumn: order_date
+
+	column customer_key
+		dataType: string
+		lineageTag: a25ad979-6c60-5a64-8088-ddd4dea3a926
+		summarizeBy: none
+		sourceColumn: customer_key
+		isHidden
+
+	column province_key
+		dataType: string
+		lineageTag: 8ea965e7-6128-58fa-acdf-215311db99ab
+		summarizeBy: none
+		sourceColumn: province_key
+		isHidden
+
+	column province_id
+		dataType: string
+		lineageTag: b34acce8-482d-545d-96ed-33fe0ec7f077
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column order_status
+		dataType: string
+		lineageTag: 341f9152-37a4-5695-8938-ad9b9b5547aa
+		summarizeBy: none
+		sourceColumn: order_status
+
+	column is_deleted
+		dataType: boolean
+		lineageTag: aadd13d7-a157-5381-bcef-15befe2584e1
+		summarizeBy: none
+		sourceColumn: is_deleted
+
+	column net_ordered_value
+		dataType: decimal
+		lineageTag: bacb2c06-ce08-50a0-97c6-c9c7475e60dc
+		summarizeBy: none
+		sourceColumn: net_ordered_value
+
+	column fulfilled_sales_proxy
+		dataType: decimal
+		lineageTag: 0f2f07f1-96d2-5587-82f0-817720374f60
+		summarizeBy: none
+		sourceColumn: fulfilled_sales_proxy
+
+	column fulfilled_cogs_proxy
+		dataType: decimal
+		lineageTag: 2bc7ff2a-0161-5d41-8d4e-4b6caa57eec8
+		summarizeBy: none
+		sourceColumn: fulfilled_cogs_proxy
+
+	column gross_margin_proxy
+		dataType: decimal
+		lineageTag: a0a31ef5-3a85-5476-ac58-0eb0d7f70184
+		summarizeBy: none
+		sourceColumn: gross_margin_proxy
+
+	column attempted_payment_amount
+		dataType: decimal
+		lineageTag: 506c707c-fe78-5f91-9e3c-563679bc3d45
+		summarizeBy: none
+		sourceColumn: attempted_payment_amount
+
+	column collected_amount
+		dataType: decimal
+		lineageTag: 80e881a7-2149-5ac7-bbd7-9bb3e72128c7
+		summarizeBy: none
+		sourceColumn: collected_amount
+
+	column payment_attempt_count
+		dataType: int64
+		lineageTag: 0406ab7e-0984-5590-bdbf-866bf86587c1
+		summarizeBy: none
+		sourceColumn: payment_attempt_count
+
+	column refund_amount
+		dataType: decimal
+		lineageTag: 809da463-5494-5338-b10a-308cff72dde3
+		summarizeBy: none
+		sourceColumn: refund_amount
+
+	column completed_refund_amount
+		dataType: decimal
+		lineageTag: cc10f2aa-f4d4-5a2e-becd-9991848c26bd
+		summarizeBy: none
+		sourceColumn: completed_refund_amount
+
+	column return_count
+		dataType: int64
+		lineageTag: 426ee9b2-be8a-5a70-96ab-4047a947dc49
+		summarizeBy: none
+		sourceColumn: return_count
+
+	column collection_variance
+		dataType: decimal
+		lineageTag: 59f099b4-0d9c-55eb-a446-3f9271e30561
+		summarizeBy: none
+		sourceColumn: collection_variance
+
+	partition mart_order_reconciliation = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `order_id`, `order_date_key`, `order_date`, `customer_key`, `province_key`, `province_id`, `order_status`, `is_deleted`, `net_ordered_value`, `fulfilled_sales_proxy`, `fulfilled_cogs_proxy`, `gross_margin_proxy`, `attempted_payment_amount`, `collected_amount`, `payment_attempt_count`, `refund_amount`, `completed_refund_amount`, `return_count`, `collection_variance` FROM `" & GcpProject & ".m3_dev.mart_bi_mart_order_reconciliation_v1` WHERE order_date BETWEEN DATE '" & ImportStartDate & "' AND DATE '" & ImportEndDate & "'", null, [EnableFolding=true])
+			in
+			    Result

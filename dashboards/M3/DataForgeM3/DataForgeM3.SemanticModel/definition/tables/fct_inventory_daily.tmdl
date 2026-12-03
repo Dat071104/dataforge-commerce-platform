@@ -1,0 +1,61 @@
+table fct_inventory_daily
+	lineageTag: 283664a4-8cb0-5816-a61b-017f94c27e9c
+
+	measure 'Global Inventory Last Date' = VAR LastDay=MAX('fct_inventory_daily'[snapshot_date]) RETURN CALCULATE(SUM('fct_inventory_daily'[quantity_in_stock]),'fct_inventory_daily'[snapshot_date]=LastDay)
+		formatString: #,##0.00
+		lineageTag: cafe3371-2b18-5f58-8851-11086d4d61c5
+
+	column snapshot_date_key
+		dataType: int64
+		lineageTag: 517bab0d-75dd-55fc-9aca-8b51c581a6d7
+		summarizeBy: none
+		sourceColumn: snapshot_date_key
+		isHidden
+
+	column snapshot_date
+		dataType: dateTime
+		lineageTag: 19c6a268-8bdc-5860-a853-95d0c389b585
+		summarizeBy: none
+		sourceColumn: snapshot_date
+
+	column product_key
+		dataType: string
+		lineageTag: 9ecb93f1-f38a-53b0-9c08-b769b2a7f830
+		summarizeBy: none
+		sourceColumn: product_key
+		isHidden
+
+	column product_id
+		dataType: string
+		lineageTag: 72e2bafe-7ed3-57b1-8b98-b743273451f7
+		summarizeBy: none
+		sourceColumn: product_id
+		isHidden
+
+	column quantity_in_stock
+		dataType: int64
+		lineageTag: 57ba56db-89e4-58dc-9acb-f63077e3e503
+		summarizeBy: none
+		sourceColumn: quantity_in_stock
+
+	column reorder_point
+		dataType: int64
+		lineageTag: f0b22e79-f4cf-5206-8c4c-a54a26d710da
+		summarizeBy: none
+		sourceColumn: reorder_point
+
+	column is_below_reorder
+		dataType: boolean
+		lineageTag: d2e9711e-bc0a-564a-a9c6-180432242703
+		summarizeBy: none
+		sourceColumn: is_below_reorder
+
+	partition fct_inventory_daily = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `snapshot_date_key`, `snapshot_date`, `product_key`, `product_id`, `quantity_in_stock`, `reorder_point`, `is_below_reorder` FROM `" & GcpProject & ".m3_dev.mart_bi_fct_inventory_daily_v1` WHERE snapshot_date BETWEEN DATE '" & ImportStartDate & "' AND DATE '" & ImportEndDate & "'", null, [EnableFolding=true])
+			in
+			    Result

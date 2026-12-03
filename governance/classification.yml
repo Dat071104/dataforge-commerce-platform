@@ -1866,3 +1866,11 @@ legal_mapping:
     in Vietnam were stored or processed there, this would be a cross-border-transfer scenario under Article 20;
     no exception is assumed. This work uses synthetic data only.
   phone_prefix_source: https://english.mic.gov.vn/vietnamese-mobile-carriers-roll-out-new-prefixes-197137770.htm
+
+m3_domain_registry:
+  path: governance/m3/classification.yml
+  active_domains: [commerce, weather]
+  hr_status: declared_unused
+  runtime_enforcement: PENDING
+  consumer_projection: governance/m3/consumer_views.json
+  access_proof: NOT_VERIFIED

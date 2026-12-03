@@ -1,0 +1,178 @@
+table fct_order_line
+	lineageTag: 20e8361f-e77a-5726-94e7-84852f1044d3
+
+	measure 'Fulfilled Sales Proxy' = SUM('fct_order_line'[fulfilled_sales_proxy])
+		formatString: #,##0.00
+		lineageTag: a167d9e7-4bed-5291-9be1-ab9af679baf7
+
+	measure 'Net Ordered Value' = SUM('fct_order_line'[net_order_value])
+		formatString: #,##0.00
+		lineageTag: 6d3f6c16-35fa-5a72-9e61-8d09946ea1f1
+
+	measure 'Gross Margin Proxy' = SUM('fct_order_line'[gross_margin_proxy])
+		formatString: #,##0.00
+		lineageTag: c8f08a08-0c13-54db-9b70-fa06609daaa0
+
+	measure 'Delivered Orders' = CALCULATE(DISTINCTCOUNT('fct_order_line'[order_id]),'fct_order_line'[order_status]="delivered",'fct_order_line'[is_deleted]=FALSE())
+		formatString: #,##0.00
+		lineageTag: ad3e894c-2f01-5c69-925d-9febb8450e5c
+
+	measure 'Average Order Value' = DIVIDE([Fulfilled Sales Proxy],[Delivered Orders])
+		formatString: #,##0.00
+		lineageTag: f99b69c3-01cc-56cc-a091-2538c5e7049e
+
+	measure 'Campaign Allocated Sales' = SUMX('bridge_order_promotion', VAR CurrentOrder='bridge_order_promotion'[order_id] VAR Weight='bridge_order_promotion'[allocation_weight] RETURN Weight*CALCULATE([Fulfilled Sales Proxy],TREATAS({CurrentOrder},'fct_order_line'[order_id])))
+		formatString: #,##0.00
+		lineageTag: 174cf19e-90df-5bcd-b248-b38c67cb59f7
+
+	column order_item_id
+		dataType: string
+		lineageTag: b46ca404-b43c-5830-999f-ccb09ffcf02c
+		summarizeBy: none
+		sourceColumn: order_item_id
+		isHidden
+
+	column order_id
+		dataType: string
+		lineageTag: 7cb052b1-761f-5f94-b0e4-f520e056652e
+		summarizeBy: none
+		sourceColumn: order_id
+		isHidden
+
+	column order_date_key
+		dataType: int64
+		lineageTag: e178e99c-f149-5200-843b-5924e13e2952
+		summarizeBy: none
+		sourceColumn: order_date_key
+		isHidden
+
+	column order_date
+		dataType: dateTime
+		lineageTag: 81090e40-7593-5ad8-9f5a-68c1971bb50a
+		summarizeBy: none
+		sourceColumn: order_date
+
+	column customer_key
+		dataType: string
+		lineageTag: 1e5dcff8-37cd-5c84-82de-b06ff935538c
+		summarizeBy: none
+		sourceColumn: customer_key
+		isHidden
+
+	column product_key
+		dataType: string
+		lineageTag: 6b63dabd-cd77-58f6-b088-8cd12debb97e
+		summarizeBy: none
+		sourceColumn: product_key
+		isHidden
+
+	column province_key
+		dataType: string
+		lineageTag: 4a1c9db0-64d9-511e-9727-d8210aa3595c
+		summarizeBy: none
+		sourceColumn: province_key
+		isHidden
+
+	column junk_flags_key
+		dataType: string
+		lineageTag: 5436bb6f-31c7-589a-88b9-9c7888475293
+		summarizeBy: none
+		sourceColumn: junk_flags_key
+		isHidden
+
+	column customer_id
+		dataType: string
+		lineageTag: 0fd26192-fca6-5953-9fb2-2e007a9ba98b
+		summarizeBy: none
+		sourceColumn: customer_id
+		isHidden
+
+	column product_id
+		dataType: string
+		lineageTag: 34daf8c7-08bd-527f-94eb-7451d4c84992
+		summarizeBy: none
+		sourceColumn: product_id
+		isHidden
+
+	column province_id
+		dataType: string
+		lineageTag: 52f3def2-c752-5408-8c70-eb77060feb83
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column order_status
+		dataType: string
+		lineageTag: 24769e56-8951-5ef7-8ea8-3a84831d93ac
+		summarizeBy: none
+		sourceColumn: order_status
+
+	column is_deleted
+		dataType: boolean
+		lineageTag: 69b5e18f-bc78-5935-83b9-9a244a5de3b5
+		summarizeBy: none
+		sourceColumn: is_deleted
+
+	column quantity
+		dataType: int64
+		lineageTag: 12a9e86d-ed31-5fc6-b3a7-61972c3e1f3e
+		summarizeBy: none
+		sourceColumn: quantity
+
+	column unit_price
+		dataType: decimal
+		lineageTag: 2e3efdc2-b76e-5a1a-bfa7-79a8c8a43f55
+		summarizeBy: none
+		sourceColumn: unit_price
+
+	column discount_pct
+		dataType: decimal
+		lineageTag: ebeb5c93-d3e6-5e05-bc3e-c99640523f63
+		summarizeBy: none
+		sourceColumn: discount_pct
+
+	column gross_item_value
+		dataType: decimal
+		lineageTag: 1af2b794-8680-5023-9829-935e825f0f23
+		summarizeBy: none
+		sourceColumn: gross_item_value
+
+	column discount_amount
+		dataType: decimal
+		lineageTag: 4a6d9535-ce9c-5707-93b5-102a25a5da1c
+		summarizeBy: none
+		sourceColumn: discount_amount
+
+	column net_order_value
+		dataType: decimal
+		lineageTag: f5377546-7e4b-5c1f-bb01-aed628039df9
+		summarizeBy: none
+		sourceColumn: net_order_value
+
+	column fulfilled_sales_proxy
+		dataType: decimal
+		lineageTag: b7f3c92d-9c34-55db-a7b3-95a8c9c3becc
+		summarizeBy: none
+		sourceColumn: fulfilled_sales_proxy
+
+	column fulfilled_cogs_proxy
+		dataType: decimal
+		lineageTag: e9fce015-a040-5a3e-b97f-19128ed96374
+		summarizeBy: none
+		sourceColumn: fulfilled_cogs_proxy
+
+	column gross_margin_proxy
+		dataType: decimal
+		lineageTag: d33678f0-1ca0-5649-9492-be0df48460b3
+		summarizeBy: none
+		sourceColumn: gross_margin_proxy
+
+	partition fct_order_line = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `order_item_id`, `order_id`, `order_date_key`, `order_date`, `customer_key`, `product_key`, `province_key`, `junk_flags_key`, `customer_id`, `product_id`, `province_id`, `order_status`, `is_deleted`, `quantity`, `unit_price`, `discount_pct`, `gross_item_value`, `discount_amount`, `net_order_value`, `fulfilled_sales_proxy`, `fulfilled_cogs_proxy`, `gross_margin_proxy` FROM `" & GcpProject & ".m3_dev.mart_bi_fct_order_line_v1` WHERE order_date BETWEEN DATE '" & ImportStartDate & "' AND DATE '" & ImportEndDate & "'", null, [EnableFolding=true])
+			in
+			    Result

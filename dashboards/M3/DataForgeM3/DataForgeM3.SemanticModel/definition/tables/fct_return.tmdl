@@ -1,0 +1,142 @@
+table fct_return
+	lineageTag: 5c114bdb-bf92-51ea-a2ce-878764f0d1ea
+
+	measure 'Completed Refunds' = SUM('fct_return'[completed_refund_amount])
+		formatString: #,##0.00
+		lineageTag: b9a38d4e-0ad3-5e05-a6bc-8ccc6875ce22
+
+	column return_id
+		dataType: string
+		lineageTag: 76d3a16a-b472-5dea-a51a-319e3d4f658b
+		summarizeBy: none
+		sourceColumn: return_id
+		isHidden
+
+	column order_item_id
+		dataType: string
+		lineageTag: a997168c-29cb-5e08-84e7-a28709a20217
+		summarizeBy: none
+		sourceColumn: order_item_id
+		isHidden
+
+	column order_id
+		dataType: string
+		lineageTag: 8added5c-f55c-5d17-894e-b2cb533eb87c
+		summarizeBy: none
+		sourceColumn: order_id
+		isHidden
+
+	column return_date_key
+		dataType: int64
+		lineageTag: 3d56d734-6283-5b73-980f-990501c7ec52
+		summarizeBy: none
+		sourceColumn: return_date_key
+		isHidden
+
+	column return_date
+		dataType: dateTime
+		lineageTag: b9692aeb-c98e-5aab-be20-841855b5c837
+		summarizeBy: none
+		sourceColumn: return_date
+
+	column order_date_key
+		dataType: int64
+		lineageTag: 83971d20-29c3-5d07-8e9d-c7cde5828e3e
+		summarizeBy: none
+		sourceColumn: order_date_key
+		isHidden
+
+	column order_date
+		dataType: dateTime
+		lineageTag: c687eeea-0636-57ec-b8b3-b80bef1a1ae3
+		summarizeBy: none
+		sourceColumn: order_date
+
+	column customer_key
+		dataType: string
+		lineageTag: 9b9b9df4-e1f6-5c68-977f-51f28848f173
+		summarizeBy: none
+		sourceColumn: customer_key
+		isHidden
+
+	column product_key
+		dataType: string
+		lineageTag: 77df8834-8287-5860-8ab0-9dab23f352a4
+		summarizeBy: none
+		sourceColumn: product_key
+		isHidden
+
+	column province_key
+		dataType: string
+		lineageTag: 80fe4dda-1149-5dde-880c-560fb1dd14e6
+		summarizeBy: none
+		sourceColumn: province_key
+		isHidden
+
+	column junk_flags_key
+		dataType: string
+		lineageTag: e723311b-5496-57b2-8806-574988dfc3b2
+		summarizeBy: none
+		sourceColumn: junk_flags_key
+		isHidden
+
+	column customer_id
+		dataType: string
+		lineageTag: fb9cb08d-6399-540b-87dc-8d34dfb7a534
+		summarizeBy: none
+		sourceColumn: customer_id
+		isHidden
+
+	column product_id
+		dataType: string
+		lineageTag: e319c17d-5bf7-50dc-aa80-130d23b15892
+		summarizeBy: none
+		sourceColumn: product_id
+		isHidden
+
+	column province_id
+		dataType: string
+		lineageTag: 931f18c9-a4ea-553f-8bde-a79429bd28af
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column return_status
+		dataType: string
+		lineageTag: 1d1fe5af-3d5d-5be8-a976-de5d000675cc
+		summarizeBy: none
+		sourceColumn: return_status
+
+	column is_order_deleted
+		dataType: boolean
+		lineageTag: 8fb4ca82-e568-506e-8e97-78b262e52686
+		summarizeBy: none
+		sourceColumn: is_order_deleted
+
+	column refund_amount
+		dataType: decimal
+		lineageTag: 385cf29b-81dd-57b2-88f1-5913f6c5dedd
+		summarizeBy: none
+		sourceColumn: refund_amount
+
+	column completed_refund_amount
+		dataType: decimal
+		lineageTag: a65af135-9d73-5c9e-8a0c-119c06afa776
+		summarizeBy: none
+		sourceColumn: completed_refund_amount
+
+	column return_count
+		dataType: int64
+		lineageTag: abdc668e-ff00-50ab-b5f3-92e086f682a1
+		summarizeBy: none
+		sourceColumn: return_count
+
+	partition fct_return = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `return_id`, `order_item_id`, `order_id`, `return_date_key`, `return_date`, `order_date_key`, `order_date`, `customer_key`, `product_key`, `province_key`, `junk_flags_key`, `customer_id`, `product_id`, `province_id`, `return_status`, `is_order_deleted`, `refund_amount`, `completed_refund_amount`, `return_count` FROM `" & GcpProject & ".m3_dev.mart_bi_fct_return_v1` WHERE return_date BETWEEN DATE '" & ImportStartDate & "' AND DATE '" & ImportEndDate & "'", null, [EnableFolding=true])
+			in
+			    Result

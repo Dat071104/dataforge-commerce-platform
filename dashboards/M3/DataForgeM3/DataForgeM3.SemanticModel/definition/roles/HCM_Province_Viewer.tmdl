@@ -1,0 +1,4 @@
+role HCM_Province_Viewer
+	modelPermission: read
+
+	tablePermission dim_province = 'dim_province'[province_id] = "HCM"

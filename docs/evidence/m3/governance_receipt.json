@@ -1,0 +1,26 @@
+{
+  "status": "METADATA_AND_PROJECTION_PASS",
+  "timestamp": "2026-12-03T08:09:12.839120+00:00",
+  "exit_code": 0,
+  "command_template": "python scripts/m3_pii_guard.py governance/m3/consumer_views.json --create-views; read-only existing taxonomy/policy-tag inventory",
+  "consumer_views": 15,
+  "consumer_columns": 186,
+  "consumer_expiry": "2027-01-02T00:00:00Z",
+  "transformation": "Synthetic natural business IDs tokenized with deterministic SHA256; existing conformed surrogate keys unchanged. No direct PII fields are projected.",
+  "existing_taxonomies": 1,
+  "existing_policy_tags": 4,
+  "policy_tag_semantic_scope": "Existing tags describe birth date, e-mail, name/national identity and phone. These direct fields are absent from the current commerce contracts; attaching those tags to unrelated synthetic business identifiers would be misleading.",
+  "runtime_enforcement": "PENDING for confidential business-identifier policy enforcement; no suitable existing tag reference for these fields was identified. No tag, taxonomy, data-policy or IAM changes made.",
+  "raw_access_denial": "NOT VERIFIED; no independently authorized principal test available. Projection views alone do not prove denial.",
+  "hr": "Salary and national-ID logical tag hooks declared unused; no HR entities/data.",
+  "desktop": "NOT VERIFIED; owner waived screenshots due RAM, replaced by live schema endpoint and SQL measure equivalence controls.",
+  "powerbi_model_tree_sha256": "002c6a9ddf6ea3fc1427f2dc73ca71ff25193ffb5665301e593c22267df2ff82",
+  "scope": "Metadata/projection controls only; no legal or authorization-completion claim.",
+  "classification": {
+    "nodes": 83,
+    "columns": 646,
+    "complete": 646,
+    "dbt_meta_checked": true
+  },
+  "H5_replacement": "./powerbi_h5_replacement.json"
+}

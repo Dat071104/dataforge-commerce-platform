@@ -1,0 +1,166 @@
+relationship 14871d2c-a97a-5644-8c50-f6b32cef830e
+	fromColumn: fct_order_line.order_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+
+relationship 506fa83c-9912-5317-bd7b-328669685ea9
+	fromColumn: fct_order_line.province_key
+	toColumn: dim_province.province_key
+	crossFilteringBehavior: oneDirection
+
+relationship 3255cbc4-8bcd-571a-8c1f-7c817490d24a
+	fromColumn: fct_order_line.customer_key
+	toColumn: dim_customer.customer_key
+	crossFilteringBehavior: oneDirection
+
+relationship 2a945a57-0817-53d5-8bbe-426d3a79b172
+	fromColumn: fct_order_line.product_key
+	toColumn: dim_product.product_key
+	crossFilteringBehavior: oneDirection
+
+relationship 7b3fdc32-8dee-567e-87c0-3dd467d683ae
+	fromColumn: fct_order_line.junk_flags_key
+	toColumn: dim_junk_flags.junk_flags_key
+	crossFilteringBehavior: oneDirection
+
+relationship 8f929dbb-2d86-510b-a62e-9017217ed271
+	fromColumn: fct_payment.payment_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+
+relationship 702cae7d-f977-55ba-9394-e7d42f214375
+	fromColumn: fct_payment.province_key
+	toColumn: dim_province.province_key
+	crossFilteringBehavior: oneDirection
+
+relationship 89684a9e-9f9f-5d48-83ce-2f3144e97032
+	fromColumn: fct_payment.customer_key
+	toColumn: dim_customer.customer_key
+	crossFilteringBehavior: oneDirection
+
+relationship 1bedcfa0-c44a-58fd-80ca-83bf7d6d10c7
+	fromColumn: fct_payment.junk_flags_key
+	toColumn: dim_junk_flags.junk_flags_key
+	crossFilteringBehavior: oneDirection
+
+relationship b6630bb7-f244-5971-a5fa-7b74f1509da2
+	fromColumn: fct_return.return_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+
+relationship 586b78fd-4dfe-5983-889e-8f1dc8768548
+	fromColumn: fct_return.province_key
+	toColumn: dim_province.province_key
+	crossFilteringBehavior: oneDirection
+
+relationship 7eaf2ade-9d5a-5d28-9016-b67cb29cab5c
+	fromColumn: fct_return.customer_key
+	toColumn: dim_customer.customer_key
+	crossFilteringBehavior: oneDirection
+
+relationship 58bd2963-1f43-5089-9d29-bf620bbd8f7d
+	fromColumn: fct_return.product_key
+	toColumn: dim_product.product_key
+	crossFilteringBehavior: oneDirection
+
+relationship 41af37f7-6923-5d66-b876-34234e57f1da
+	fromColumn: fct_return.junk_flags_key
+	toColumn: dim_junk_flags.junk_flags_key
+	crossFilteringBehavior: oneDirection
+
+relationship 34e3a782-629c-5d0a-bfad-531fab6ef985
+	fromColumn: fct_order_fulfillment.ordered_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+
+relationship e78fbb5e-d037-5f87-8bf6-01de5a28d368
+	fromColumn: fct_order_fulfillment.province_key
+	toColumn: dim_province.province_key
+	crossFilteringBehavior: oneDirection
+
+relationship 9a203de8-d5fc-5a1a-aecd-1030f3d1b4bb
+	fromColumn: fct_order_fulfillment.customer_key
+	toColumn: dim_customer.customer_key
+	crossFilteringBehavior: oneDirection
+
+relationship cfdaf59e-2f48-574f-8d14-b3f85a1535ee
+	fromColumn: fct_inventory_daily.snapshot_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+
+relationship dc076425-024b-50f3-9bdc-37326b0c35d3
+	fromColumn: fct_inventory_daily.product_key
+	toColumn: dim_product.product_key
+	crossFilteringBehavior: oneDirection
+
+relationship a0484b5f-14f2-5460-bafe-feb2f1fbde34
+	fromColumn: fct_weather_daily.observation_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+
+relationship 63d0cb0a-e811-584f-bcf9-6c13fed86425
+	fromColumn: fct_weather_daily.province_key
+	toColumn: dim_province.province_key
+	crossFilteringBehavior: oneDirection
+
+relationship 00f61512-e156-564c-9118-3e92fbccc471
+	fromColumn: mart_order_reconciliation.order_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+
+relationship dd12e655-9bf1-51b0-b4ba-90cd2daf2d88
+	fromColumn: mart_order_reconciliation.province_key
+	toColumn: dim_province.province_key
+	crossFilteringBehavior: oneDirection
+
+relationship a63d339a-d864-5848-a459-5f786aad194a
+	fromColumn: mart_sales_weather_daily.date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+
+relationship ea83fd65-5e6c-57fa-b47d-4b2aeaab18f0
+	fromColumn: mart_sales_weather_daily.province_key
+	toColumn: dim_province.province_key
+	crossFilteringBehavior: oneDirection
+
+relationship 26afb772-94d8-599a-adcb-a55537d3f92c
+	fromColumn: fct_order_fulfillment.first_paid_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+	isActive: false
+
+relationship 1c1e2870-0273-57ea-8858-e6ae021fd170
+	fromColumn: fct_order_fulfillment.first_shipped_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+	isActive: false
+
+relationship 931eab6e-c5f7-5ce7-8ffd-b1ad00b0b81a
+	fromColumn: fct_order_fulfillment.last_delivered_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+	isActive: false
+
+relationship 3f94deb3-8924-5a22-88fb-46bd45b9ff5e
+	fromColumn: fct_payment.order_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+	isActive: false
+
+relationship 5314d712-1060-5bc8-84c1-050a5996cc37
+	fromColumn: fct_return.order_date_key
+	toColumn: dim_date.date_key
+	crossFilteringBehavior: oneDirection
+	isActive: false
+
+relationship 3e5394e9-50a8-54ab-b519-583052098a76
+	fromColumn: bridge_order_promotion.promotion_key
+	toColumn: dim_promotion.promotion_key
+	crossFilteringBehavior: oneDirection
+
+relationship 602eb519-367a-5e2e-9f91-dea7ee580de3
+	fromColumn: fct_order_line.order_id
+	toColumn: bridge_order_promotion.order_id
+	crossFilteringBehavior: oneDirection
+	fromCardinality: many
+	toCardinality: many
