@@ -243,6 +243,27 @@ def test_timeout_retries_then_exhausts() -> None:
     assert clock.sleeps == [0.5, 1.0]
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.exceptions.ChunkedEncodingError("response body ended early"),
+        requests.exceptions.ContentDecodingError("response body could not be decoded"),
+    ],
+    ids=("chunked-body", "content-decoding"),
+)
+def test_mid_body_errors_retry_then_succeed(error: requests.RequestException) -> None:
+    clock = FakeClock()
+    session = FakeSession([error, _response({"ok": True})], clock)
+    source = _source(session, clock, max_retries=1)
+
+    result = source.fetch("https://api.example.test/body")
+
+    assert len(result.pages) == 1
+    assert json.loads(result.pages[0].body) == {"ok": True}
+    assert len(session.calls) == 2
+    assert clock.sleeps == [0.5]
+
+
 def test_github_403_rate_limit_waits_until_reset() -> None:
     clock = FakeClock()
     reset_at = str(int(clock() + 4))

@@ -163,6 +163,7 @@ narwhals==2.29.0
 numpy==2.4.6
     # via
     #   -c requirements-py311.lock
+    #   dataforge-vn-commerce (pyproject.toml)
     #   great-expectations
     #   pandas
     #   scipy

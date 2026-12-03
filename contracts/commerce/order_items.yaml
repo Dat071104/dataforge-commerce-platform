@@ -1,0 +1,66 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:commerce:order_items:v1
+name: order_items
+version: 1.0.0
+status: active
+domain: commerce
+dataProduct: dataforge-commerce-generator-v2
+description:
+  purpose: Synthetic commerce order_items records for deterministic local analytics.
+  usage: Load through the M2 v2 generator loader after validating the manifest and
+    contract.
+  limitations: Synthetic training and performance data; not observed retailer activity.
+schema:
+- name: order_items
+  physicalType: table
+  description: Commerce generator v2 table order_items.
+  dataGranularityDescription: One row per order_item_id.
+  properties:
+  - name: order_item_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce order_items.order_item_id field.
+    primaryKey: true
+    primaryKeyPosition: 1
+  - name: order_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce order_items.order_id field.
+  - name: product_id
+    logicalType: string
+    physicalType: STRING
+    required: true
+    description: Synthetic commerce order_items.product_id field.
+  - name: quantity
+    logicalType: integer
+    physicalType: INT64
+    required: true
+    description: Synthetic commerce order_items.quantity field.
+  - name: unit_price
+    logicalType: number
+    physicalType: DECIMAL
+    required: true
+    description: Synthetic commerce order_items.unit_price field.
+  - name: discount_pct
+    logicalType: number
+    physicalType: DECIMAL
+    required: true
+    description: Synthetic commerce order_items.discount_pct field.
+customProperties:
+- property: foreignKeys
+  value:
+  - columns:
+    - order_id
+    references:
+      table: orders
+      columns:
+      - order_id
+  - columns:
+    - product_id
+    references:
+      table: products
+      columns:
+      - product_id

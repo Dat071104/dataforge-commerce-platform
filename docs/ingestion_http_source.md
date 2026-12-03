@@ -18,6 +18,8 @@ The default wait budget is 60 seconds. The default retry policy permits three re
 
 The idempotency key is SHA-256 over the uppercased method, URL without credentials, sorted query/parameter pairs, and cursor. When a landing directory is configured, each successful page is stored as `<key>.json` with a sibling `<key>.manifest.json`. Both files are create-only. A repeat with the same key and body hash returns `NOOP`; a different body hash or incomplete existing landing fails closed without replacing files. In the public receipt, `canonical_request_sha256` is the idempotency key. Authorization headers are sent when supplied, but are not written to logs or manifests; sensitive URL components are redacted from stored metadata and exception messages avoid raw request details.
 
+The key represents the request, not a point in time. Re-running the same request against a mutable endpoint (for example, a closed-pull list) after its contents change produces a different body for the same key and raises `IdempotencyConflictError`; this is intentional fail-closed behavior. A scheduled pull should use a per-run landing directory, such as a `run_date` partition, so each run can retain its own snapshot.
+
 ## GitHub example
 
 Run the closed-pulls reader from the repository root:

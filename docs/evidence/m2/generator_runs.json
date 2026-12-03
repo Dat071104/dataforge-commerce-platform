@@ -1,0 +1,452 @@
+{
+  "runs": [
+    {
+      "anomaly_counts": {
+        "duplicate_order_items": 306,
+        "duplicate_orders": 62,
+        "duplicate_payments": 72,
+        "hard_deletes": 62,
+        "late_customer_changes": 19,
+        "late_order_updates": 1208,
+        "order_promotions": 7031,
+        "orders_by_province_BD": 3038,
+        "orders_by_province_CT": 3137,
+        "orders_by_province_DN": 4880,
+        "orders_by_province_HCM": 21580,
+        "orders_by_province_HN": 18055,
+        "orders_by_province_HP": 3225,
+        "orders_by_province_KH": 3053,
+        "orders_by_province_LA": 3032,
+        "out_of_order_order_change_rows": 1224,
+        "partial_shipment_orders": 4195,
+        "payment_retry_orders": 3028,
+        "returns": 10299,
+        "same_timestamp_orders": 286,
+        "soft_deletes": 189
+      },
+      "command": ".venv/Scripts/python.exe scripts/m2_generate_profile.py --profile medium --seed 42",
+      "data_file_bytes": 47158062,
+      "date": null,
+      "exit_code": 0,
+      "git_sha": "9798d9b1232f43b33a74bac4064071cb3c1a2477",
+      "manifest_bytes": 73319,
+      "manifest_sha256": "30a35e931d28403436c1d36bfdb4e4070ffabc1243724b1b97f64bafaa571299",
+      "metrics": {
+        "hot_seller_item_lines": 54330,
+        "hot_seller_item_share": 0.178914,
+        "order_item_lines": 303666
+      },
+      "peak_working_set_bytes": 163971072,
+      "profile": "medium",
+      "recorded_at_ict": "2026-12-02T12:54:52+07:00",
+      "seed": 42,
+      "tables": {
+        "customer_changes": {
+          "duplicate_rows": 0,
+          "physical_rows": 7200,
+          "rows": 7200
+        },
+        "customer_segments": {
+          "duplicate_rows": 0,
+          "physical_rows": 7200,
+          "rows": 7200
+        },
+        "customers": {
+          "duplicate_rows": 0,
+          "physical_rows": 6000,
+          "rows": 6000
+        },
+        "geography": {
+          "duplicate_rows": 0,
+          "physical_rows": 8,
+          "rows": 8
+        },
+        "inventory": {
+          "duplicate_rows": 0,
+          "physical_rows": 73100,
+          "rows": 73100
+        },
+        "order_changes": {
+          "duplicate_rows": 0,
+          "physical_rows": 120410,
+          "rows": 120410
+        },
+        "order_items": {
+          "duplicate_rows": 306,
+          "physical_rows": 303972,
+          "rows": 303666
+        },
+        "order_promotions": {
+          "duplicate_rows": 0,
+          "physical_rows": 7031,
+          "rows": 7031
+        },
+        "orders": {
+          "duplicate_rows": 62,
+          "physical_rows": 60062,
+          "rows": 60000
+        },
+        "payments": {
+          "duplicate_rows": 72,
+          "physical_rows": 74112,
+          "rows": 74040
+        },
+        "product_sellers": {
+          "duplicate_rows": 0,
+          "physical_rows": 200,
+          "rows": 200
+        },
+        "products": {
+          "duplicate_rows": 0,
+          "physical_rows": 100,
+          "rows": 100
+        },
+        "promotions": {
+          "duplicate_rows": 0,
+          "physical_rows": 30,
+          "rows": 30
+        },
+        "returns": {
+          "duplicate_rows": 0,
+          "physical_rows": 10299,
+          "rows": 10299
+        },
+        "sellers": {
+          "duplicate_rows": 0,
+          "physical_rows": 12,
+          "rows": 12
+        },
+        "shipment_items": {
+          "duplicate_rows": 0,
+          "physical_rows": 260316,
+          "rows": 260316
+        },
+        "shipments": {
+          "duplicate_rows": 0,
+          "physical_rows": 55654,
+          "rows": 55654
+        },
+        "weather_daily": {
+          "duplicate_rows": 0,
+          "physical_rows": 5848,
+          "rows": 5848
+        }
+      },
+      "total_bytes": 47231381,
+      "total_lines": 991114,
+      "wall_seconds": 29.971
+    },
+    {
+      "anomaly_counts": {
+        "daily_same_change_id_resends": 20,
+        "duplicate_daily_resends": 20
+      },
+      "command": ".venv/Scripts/python.exe scripts/m2_generate_profile.py --profile daily --seed 42 --date 2026-01-02",
+      "data_file_bytes": 7622447,
+      "date": "2026-01-02",
+      "exit_code": 0,
+      "git_sha": "9798d9b1232f43b33a74bac4064071cb3c1a2477",
+      "manifest_bytes": 1571,
+      "manifest_sha256": "1501243a61d4936b0294d4e7d9296f47c385f99b3d4d6532bff87a61b947daec",
+      "metrics": {
+        "orders": 6840,
+        "same_timestamp_pairs": 45,
+        "soft_deletes": 4,
+        "successful_payment_events": 5871
+      },
+      "peak_working_set_bytes": 99725312,
+      "profile": "daily",
+      "recorded_at_ict": "2026-12-02T12:56:59+07:00",
+      "seed": 42,
+      "tables": {
+        "operations": {
+          "duplicate_rows": 20,
+          "physical_rows": 19616,
+          "rows": 19596
+        }
+      },
+      "total_bytes": 7624018,
+      "total_lines": 19596,
+      "wall_seconds": 0.982
+    },
+    {
+      "anomaly_counts": {
+        "duplicate_order_items": 20204,
+        "duplicate_orders": 4004,
+        "duplicate_payments": 4955,
+        "hard_deletes": 4004,
+        "late_customer_changes": 1606,
+        "late_order_updates": 79988,
+        "order_promotions": 477797,
+        "orders_by_province_BD": 208163,
+        "orders_by_province_CT": 208159,
+        "orders_by_province_DN": 319993,
+        "orders_by_province_HCM": 1440920,
+        "orders_by_province_HN": 1199518,
+        "orders_by_province_HP": 207889,
+        "orders_by_province_KH": 207571,
+        "orders_by_province_LA": 207787,
+        "out_of_order_order_change_rows": 80312,
+        "partial_shipment_orders": 275129,
+        "payment_retry_orders": 206547,
+        "returns": 696005,
+        "same_timestamp_orders": 20083,
+        "soft_deletes": 12040
+      },
+      "command": ".venv/bin/python scripts/m2_generate_profile.py --profile large --out .local/m2/data/large-seed42",
+      "data_file_bytes": 3113303710,
+      "date": null,
+      "exit_code": 0,
+      "git_sha": "ecd1f2de7dd82c6c56e299478f1c9a4c662d297e",
+      "manifest_bytes": 72190,
+      "manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+      "metrics": {
+        "hot_seller_item_lines": 2445644,
+        "hot_seller_item_share": 0.121056,
+        "order_item_lines": 20202632
+      },
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes": 2333835264,
+      "profile": "large",
+      "recorded_at_ict": "2026-12-02T17:36:48+07:00",
+      "seed": 42,
+      "tables": {
+        "customer_changes": {
+          "duplicate_rows": 0,
+          "physical_rows": 480000,
+          "rows": 480000
+        },
+        "customer_segments": {
+          "duplicate_rows": 0,
+          "physical_rows": 480000,
+          "rows": 480000
+        },
+        "customers": {
+          "duplicate_rows": 0,
+          "physical_rows": 400000,
+          "rows": 400000
+        },
+        "geography": {
+          "duplicate_rows": 0,
+          "physical_rows": 8,
+          "rows": 8
+        },
+        "inventory": {
+          "duplicate_rows": 0,
+          "physical_rows": 3655000,
+          "rows": 3655000
+        },
+        "order_changes": {
+          "duplicate_rows": 0,
+          "physical_rows": 8028091,
+          "rows": 8028091
+        },
+        "order_items": {
+          "duplicate_rows": 20204,
+          "physical_rows": 20222836,
+          "rows": 20202632
+        },
+        "order_promotions": {
+          "duplicate_rows": 0,
+          "physical_rows": 477797,
+          "rows": 477797
+        },
+        "orders": {
+          "duplicate_rows": 4004,
+          "physical_rows": 4004004,
+          "rows": 4000000
+        },
+        "payments": {
+          "duplicate_rows": 4955,
+          "physical_rows": 4960573,
+          "rows": 4955618
+        },
+        "product_sellers": {
+          "duplicate_rows": 0,
+          "physical_rows": 10000,
+          "rows": 10000
+        },
+        "products": {
+          "duplicate_rows": 0,
+          "physical_rows": 5000,
+          "rows": 5000
+        },
+        "promotions": {
+          "duplicate_rows": 0,
+          "physical_rows": 30,
+          "rows": 30
+        },
+        "returns": {
+          "duplicate_rows": 0,
+          "physical_rows": 696005,
+          "rows": 696005
+        },
+        "sellers": {
+          "duplicate_rows": 0,
+          "physical_rows": 50,
+          "rows": 50
+        },
+        "shipment_items": {
+          "duplicate_rows": 0,
+          "physical_rows": 17377405,
+          "rows": 17377405
+        },
+        "shipments": {
+          "duplicate_rows": 0,
+          "physical_rows": 3715756,
+          "rows": 3715756
+        },
+        "weather_daily": {
+          "duplicate_rows": 0,
+          "physical_rows": 5848,
+          "rows": 5848
+        }
+      },
+      "total_bytes": 3113375900,
+      "total_lines": 64489240,
+      "wall_seconds": 2393.071,
+      "command_note": "Actual VM invocation; the original helper emitted a fixed Windows reproduce command. Default seed is 42."
+    },
+    {
+      "anomaly_counts": {
+        "duplicate_order_items": 20204,
+        "duplicate_orders": 4004,
+        "duplicate_payments": 4955,
+        "hard_deletes": 4004,
+        "late_customer_changes": 1606,
+        "late_order_updates": 79988,
+        "order_promotions": 477797,
+        "orders_by_province_BD": 208163,
+        "orders_by_province_CT": 208159,
+        "orders_by_province_DN": 319993,
+        "orders_by_province_HCM": 1440920,
+        "orders_by_province_HN": 1199518,
+        "orders_by_province_HP": 207889,
+        "orders_by_province_KH": 207571,
+        "orders_by_province_LA": 207787,
+        "out_of_order_order_change_rows": 80312,
+        "partial_shipment_orders": 275129,
+        "payment_retry_orders": 206547,
+        "returns": 696005,
+        "same_timestamp_orders": 20083,
+        "soft_deletes": 12040
+      },
+      "command": ".venv/bin/python scripts/m2_generate_profile.py --profile large --out .local/m2/data/large-seed42-run2",
+      "data_file_bytes": 3113303710,
+      "date": null,
+      "exit_code": 0,
+      "git_sha": "ecd1f2de7dd82c6c56e299478f1c9a4c662d297e",
+      "manifest_bytes": 72190,
+      "manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+      "metrics": {
+        "hot_seller_item_lines": 2445644,
+        "hot_seller_item_share": 0.121056,
+        "order_item_lines": 20202632
+      },
+      "peak_memory_method": "resource.getrusage.ru_maxrss_kib",
+      "peak_working_set_bytes": 2304294912,
+      "profile": "large",
+      "recorded_at_ict": "2026-12-02T18:16:25+07:00",
+      "seed": 42,
+      "tables": {
+        "customer_changes": {
+          "duplicate_rows": 0,
+          "physical_rows": 480000,
+          "rows": 480000
+        },
+        "customer_segments": {
+          "duplicate_rows": 0,
+          "physical_rows": 480000,
+          "rows": 480000
+        },
+        "customers": {
+          "duplicate_rows": 0,
+          "physical_rows": 400000,
+          "rows": 400000
+        },
+        "geography": {
+          "duplicate_rows": 0,
+          "physical_rows": 8,
+          "rows": 8
+        },
+        "inventory": {
+          "duplicate_rows": 0,
+          "physical_rows": 3655000,
+          "rows": 3655000
+        },
+        "order_changes": {
+          "duplicate_rows": 0,
+          "physical_rows": 8028091,
+          "rows": 8028091
+        },
+        "order_items": {
+          "duplicate_rows": 20204,
+          "physical_rows": 20222836,
+          "rows": 20202632
+        },
+        "order_promotions": {
+          "duplicate_rows": 0,
+          "physical_rows": 477797,
+          "rows": 477797
+        },
+        "orders": {
+          "duplicate_rows": 4004,
+          "physical_rows": 4004004,
+          "rows": 4000000
+        },
+        "payments": {
+          "duplicate_rows": 4955,
+          "physical_rows": 4960573,
+          "rows": 4955618
+        },
+        "product_sellers": {
+          "duplicate_rows": 0,
+          "physical_rows": 10000,
+          "rows": 10000
+        },
+        "products": {
+          "duplicate_rows": 0,
+          "physical_rows": 5000,
+          "rows": 5000
+        },
+        "promotions": {
+          "duplicate_rows": 0,
+          "physical_rows": 30,
+          "rows": 30
+        },
+        "returns": {
+          "duplicate_rows": 0,
+          "physical_rows": 696005,
+          "rows": 696005
+        },
+        "sellers": {
+          "duplicate_rows": 0,
+          "physical_rows": 50,
+          "rows": 50
+        },
+        "shipment_items": {
+          "duplicate_rows": 0,
+          "physical_rows": 17377405,
+          "rows": 17377405
+        },
+        "shipments": {
+          "duplicate_rows": 0,
+          "physical_rows": 3715756,
+          "rows": 3715756
+        },
+        "weather_daily": {
+          "duplicate_rows": 0,
+          "physical_rows": 5848,
+          "rows": 5848
+        }
+      },
+      "total_bytes": 3113375900,
+      "total_lines": 64489240,
+      "wall_seconds": 2366.954,
+      "command_note": "Actual VM invocation; the original helper emitted a fixed Windows reproduce command. Default seed is 42."
+    }
+  ],
+  "cross_platform_medium_sha_equal": true,
+  "large_sha_equal": true,
+  "second_large_copy_deleted_bytes": 3113375900
+}

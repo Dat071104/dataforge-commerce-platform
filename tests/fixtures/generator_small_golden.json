@@ -1,0 +1,23 @@
+{
+  "count": 3000,
+  "file_sha256": {
+    "_DATAFORGE_SOURCE.json": "0d41c217abf850d8ad1e8c97e80e312864113707e544472ba005b197e5384145",
+    "customer_segments.csv": "c5d46224faafe9d80260aa79f0263f77dbfe515e0de7641e43afe664218e0372",
+    "customers.csv": "07cba486cfd081d2d194e0c4fe2273acc204c71d4185cf61b9ed4df01473b4ef",
+    "geography.csv": "3bcdf90e15c2dfea7a6226ecaec6b62e85c6cc7cc6eea493f38d725fcef4422d",
+    "inventory.csv": "e229b42130c15083e902def1262c6e4a72a3fb4902b62bd94ea950fbbcdfd35d",
+    "order_items.csv": "66a4114a975c704564e58575670b7aa186ecd5b9456e786081ff3d56c703c41a",
+    "orders.csv": "05b8039ada6e6ca05c63b9fd8c126c731545e68ab237b0afc6f17da27662314f",
+    "payments.csv": "78dd316936ae0148f9de364edb4ad6ee65cdb62ea7c7525ee89580444db0d952",
+    "products.csv": "c16650ef01eccdadfc017c1071945289d4735a3f091728dd90572f4f27688e26",
+    "returns.csv": "76b5c1c31bfa47e12555e7736588cf9ce0742f6fb810571d7ba051c059440c54",
+    "shipments.csv": "16d4ec135583aa74891729839204893a326d3d62693dd7ccd1e70c90e49463e0",
+    "weather_daily.csv": "0309382961e6ee602a8f098c6922f66a25e55306f1dfd14aa98bf396fd0e7cff"
+  },
+  "generator": "dataforge.generator.generate",
+  "seed": 42,
+  "marker_sha256_by_os": {
+    "nt": "0d41c217abf850d8ad1e8c97e80e312864113707e544472ba005b197e5384145",
+    "posix": "d1bf75f0f8e13d371571a7457e3ed7f7dcf6693dbeef847036b846b0e12b1f32"
+  }
+}
