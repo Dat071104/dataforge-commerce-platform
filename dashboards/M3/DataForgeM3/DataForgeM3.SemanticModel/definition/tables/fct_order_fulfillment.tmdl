@@ -1,0 +1,163 @@
+table fct_order_fulfillment
+	lineageTag: 3832fe54-d85a-5475-bdda-1ebd866a4620
+
+	measure 'Delivered Orders by Delivery Date' = CALCULATE(COUNTROWS('fct_order_fulfillment'),USERELATIONSHIP('dim_date'[date_key],'fct_order_fulfillment'[last_delivered_date_key]),NOT ISBLANK('fct_order_fulfillment'[last_delivered_date]))
+		formatString: #,##0.00
+		lineageTag: 0fde9620-9ab5-573f-96bb-91c2e95ff419
+
+	column order_id
+		dataType: string
+		lineageTag: 51f1a1dd-95cd-524b-bb44-757f016989b2
+		summarizeBy: none
+		sourceColumn: order_id
+		isHidden
+
+	column ordered_date_key
+		dataType: int64
+		lineageTag: cb25e83d-d4e2-5b11-8c61-87cb818cb315
+		summarizeBy: none
+		sourceColumn: ordered_date_key
+		isHidden
+
+	column ordered_date
+		dataType: dateTime
+		lineageTag: 70fe19ae-d6e8-5dae-8b93-0fc222be6a3d
+		summarizeBy: none
+		sourceColumn: ordered_date
+
+	column first_paid_date_key
+		dataType: int64
+		lineageTag: e44b8ad9-d7f4-56ca-9db6-b9a37928b3c5
+		summarizeBy: none
+		sourceColumn: first_paid_date_key
+		isHidden
+
+	column first_paid_date
+		dataType: dateTime
+		lineageTag: 29f4588c-1731-5888-94de-835288fcfdd5
+		summarizeBy: none
+		sourceColumn: first_paid_date
+
+	column first_shipped_date_key
+		dataType: int64
+		lineageTag: bf661053-d447-5455-8a86-451870846cc5
+		summarizeBy: none
+		sourceColumn: first_shipped_date_key
+		isHidden
+
+	column first_shipped_date
+		dataType: dateTime
+		lineageTag: 3304bd49-5c8d-5687-ba21-eba19545d68e
+		summarizeBy: none
+		sourceColumn: first_shipped_date
+
+	column last_delivered_date_key
+		dataType: int64
+		lineageTag: f58e254d-3c6c-53cb-a385-d45eedd1e3da
+		summarizeBy: none
+		sourceColumn: last_delivered_date_key
+		isHidden
+
+	column last_delivered_date
+		dataType: dateTime
+		lineageTag: 2b185110-822a-5593-9c32-1ef078e9156e
+		summarizeBy: none
+		sourceColumn: last_delivered_date
+
+	column customer_key
+		dataType: string
+		lineageTag: e64230b8-88eb-5e65-ab1a-9ceb5876dad4
+		summarizeBy: none
+		sourceColumn: customer_key
+		isHidden
+
+	column province_key
+		dataType: string
+		lineageTag: 279ae3ac-8c0b-5f5a-805f-dc500d5b0c7d
+		summarizeBy: none
+		sourceColumn: province_key
+		isHidden
+
+	column customer_id
+		dataType: string
+		lineageTag: ab647cf3-48f2-5693-8e7b-daa09d958da6
+		summarizeBy: none
+		sourceColumn: customer_id
+		isHidden
+
+	column province_id
+		dataType: string
+		lineageTag: 10e06315-73c1-5496-96d0-c9a483727e94
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column order_status
+		dataType: string
+		lineageTag: 599d6de9-0c67-530f-9c03-387500b44fd6
+		summarizeBy: none
+		sourceColumn: order_status
+
+	column is_deleted
+		dataType: boolean
+		lineageTag: 3359d149-8c47-5085-b48b-e7be44aa6467
+		summarizeBy: none
+		sourceColumn: is_deleted
+
+	column order_item_count
+		dataType: int64
+		lineageTag: b70579bf-f247-5811-9539-f3319bc65830
+		summarizeBy: none
+		sourceColumn: order_item_count
+
+	column shipped_item_count
+		dataType: int64
+		lineageTag: b5ee47ed-b289-59c4-96a0-ce31ba6d638d
+		summarizeBy: none
+		sourceColumn: shipped_item_count
+
+	column delivered_item_count
+		dataType: int64
+		lineageTag: ca25fddd-d45e-59ed-a7f7-6ab81ae0c14f
+		summarizeBy: none
+		sourceColumn: delivered_item_count
+
+	column shipment_count
+		dataType: int64
+		lineageTag: 09169ff2-496e-5fe8-bafb-79da6e7f96a8
+		summarizeBy: none
+		sourceColumn: shipment_count
+
+	column days_order_to_first_paid
+		dataType: int64
+		lineageTag: 8ee8e0bc-cc9d-552d-822d-bdf374bca50f
+		summarizeBy: none
+		sourceColumn: days_order_to_first_paid
+
+	column days_order_to_first_ship
+		dataType: int64
+		lineageTag: 33e776fd-9850-5280-ac86-4db38a32b6af
+		summarizeBy: none
+		sourceColumn: days_order_to_first_ship
+
+	column days_ship_to_last_delivery
+		dataType: int64
+		lineageTag: 67451c80-1191-56ae-87dc-e8c1aa24354d
+		summarizeBy: none
+		sourceColumn: days_ship_to_last_delivery
+
+	column is_late_over_3_days
+		dataType: boolean
+		lineageTag: dcbd4a7a-4c2d-53fa-84e0-51dc37cec4b1
+		summarizeBy: none
+		sourceColumn: is_late_over_3_days
+
+	partition fct_order_fulfillment = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `order_id`, `ordered_date_key`, `ordered_date`, `first_paid_date_key`, `first_paid_date`, `first_shipped_date_key`, `first_shipped_date`, `last_delivered_date_key`, `last_delivered_date`, `customer_key`, `province_key`, `customer_id`, `province_id`, `order_status`, `is_deleted`, `order_item_count`, `shipped_item_count`, `delivered_item_count`, `shipment_count`, `days_order_to_first_paid`, `days_order_to_first_ship`, `days_ship_to_last_delivery`, `is_late_over_3_days` FROM `" & GcpProject & ".m3_dev.mart_bi_fct_order_fulfillment_v1` WHERE ordered_date BETWEEN DATE '" & ImportStartDate & "' AND DATE '" & ImportEndDate & "'", null, [EnableFolding=true])
+			in
+			    Result

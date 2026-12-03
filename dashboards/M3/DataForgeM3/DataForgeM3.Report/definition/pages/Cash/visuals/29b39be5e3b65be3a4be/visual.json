@@ -1,0 +1,54 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
+  "name": "29b39be5e3b65be3a4be",
+  "position": {
+    "x": 60,
+    "y": 100,
+    "z": 0,
+    "width": 520,
+    "height": 160,
+    "tabOrder": 0
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fct_payment"
+                    }
+                  },
+                  "Property": "Collected Payments"
+                }
+              },
+              "queryRef": "fct_payment.Collected Payments",
+              "nativeQueryRef": "Collected Payments",
+              "displayName": "Collected Payments"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

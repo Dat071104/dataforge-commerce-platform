@@ -22,6 +22,8 @@ def main() -> int:
     parser.add_argument('command', choices=['build', 'run', 'test', 'snapshot', 'docs'])
     parser.add_argument('args', nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.command == 'docs' and args.args != ['generate']:
+        parser.error('only docs generate is supported by the live M3 controller')
     allowed = {'--select', '-s', '--exclude', '--full-refresh', '--fail-fast', '--store-failures'}
     if any(x.startswith('-') and x not in allowed for x in args.args):
         parser.error('unsupported argument; routing/state overrides are forbidden')
@@ -49,7 +51,10 @@ def main() -> int:
                                    expected_project=cfg['project_id'], require_compiled=command == 'compile')
     if args.check_only:
         return 0
-    return subprocess.call([str(executable), args.command, *common, *args.args], env=env)
+    invocation = ([str(executable), 'docs', 'generate', *common]
+                  if args.command == 'docs'
+                  else [str(executable), args.command, *common, *args.args])
+    return subprocess.call(invocation, env=env)
 
 
 

@@ -1,0 +1,131 @@
+table fct_payment
+	lineageTag: 76853813-57d5-52ee-9f50-ecf5bda6a848
+
+	measure 'Collected Payments' = SUM('fct_payment'[collected_amount])
+		formatString: #,##0.00
+		lineageTag: e0218c7f-c0ea-55f3-af77-50bd654f6770
+
+	measure 'Collections by Order Date' = CALCULATE([Collected Payments],USERELATIONSHIP('dim_date'[date_key],'fct_payment'[order_date_key]))
+		formatString: #,##0.00
+		lineageTag: fe45599e-1252-5ab7-9a5a-cfe4ab586f80
+
+	column payment_id
+		dataType: string
+		lineageTag: 801bab8b-a62e-5f22-9660-8e5261db1c99
+		summarizeBy: none
+		sourceColumn: payment_id
+		isHidden
+
+	column order_id
+		dataType: string
+		lineageTag: dd373468-aefb-5752-be14-116ad8814a9c
+		summarizeBy: none
+		sourceColumn: order_id
+		isHidden
+
+	column payment_date_key
+		dataType: int64
+		lineageTag: 7e557b98-6726-52e1-9a59-7bed972efc72
+		summarizeBy: none
+		sourceColumn: payment_date_key
+		isHidden
+
+	column payment_date
+		dataType: dateTime
+		lineageTag: 762b8d34-6539-530e-8023-0c6f6be4846e
+		summarizeBy: none
+		sourceColumn: payment_date
+
+	column order_date_key
+		dataType: int64
+		lineageTag: e8473ef0-bc8f-515a-8822-770a9aa26e24
+		summarizeBy: none
+		sourceColumn: order_date_key
+		isHidden
+
+	column order_date
+		dataType: dateTime
+		lineageTag: e77399dd-48b3-5789-afe3-76c262048c4d
+		summarizeBy: none
+		sourceColumn: order_date
+
+	column customer_key
+		dataType: string
+		lineageTag: f6566140-1b17-5a41-8586-77e83f5330f7
+		summarizeBy: none
+		sourceColumn: customer_key
+		isHidden
+
+	column province_key
+		dataType: string
+		lineageTag: fc0c8c8e-a853-5cb1-b700-0d5aaeb46c9c
+		summarizeBy: none
+		sourceColumn: province_key
+		isHidden
+
+	column junk_flags_key
+		dataType: string
+		lineageTag: 7e06ce00-ce07-596a-b64d-9cc57a8771c9
+		summarizeBy: none
+		sourceColumn: junk_flags_key
+		isHidden
+
+	column customer_id
+		dataType: string
+		lineageTag: eb06c809-65c6-54e2-a924-ff35ca6030f0
+		summarizeBy: none
+		sourceColumn: customer_id
+		isHidden
+
+	column province_id
+		dataType: string
+		lineageTag: f937c176-89d9-5b1b-907b-ffeb3d820729
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column payment_status
+		dataType: string
+		lineageTag: e516c7cb-aa9e-566b-bdd0-57135d7b0b70
+		summarizeBy: none
+		sourceColumn: payment_status
+
+	column payment_method
+		dataType: string
+		lineageTag: 1fd7edee-3251-5608-b8de-8038faf3482d
+		summarizeBy: none
+		sourceColumn: payment_method
+
+	column is_order_deleted
+		dataType: boolean
+		lineageTag: 95f5d6b9-3ef9-539e-be2c-0499581b6e39
+		summarizeBy: none
+		sourceColumn: is_order_deleted
+
+	column payment_amount
+		dataType: decimal
+		lineageTag: 86f46913-26e9-57a3-8c24-e899569a4d5d
+		summarizeBy: none
+		sourceColumn: payment_amount
+
+	column collected_amount
+		dataType: decimal
+		lineageTag: b01e025c-ec90-5b04-a7d7-5e68b1885455
+		summarizeBy: none
+		sourceColumn: collected_amount
+
+	column attempt_count
+		dataType: int64
+		lineageTag: 2390e4d5-4ceb-5080-9ee8-97859103e2c8
+		summarizeBy: none
+		sourceColumn: attempt_count
+
+	partition fct_payment = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `payment_id`, `order_id`, `payment_date_key`, `payment_date`, `order_date_key`, `order_date`, `customer_key`, `province_key`, `junk_flags_key`, `customer_id`, `province_id`, `payment_status`, `payment_method`, `is_order_deleted`, `payment_amount`, `collected_amount`, `attempt_count` FROM `" & GcpProject & ".m3_dev.mart_bi_fct_payment_v1` WHERE payment_date BETWEEN DATE '" & ImportStartDate & "' AND DATE '" & ImportEndDate & "'", null, [EnableFolding=true])
+			in
+			    Result

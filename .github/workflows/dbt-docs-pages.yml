@@ -8,6 +8,8 @@ on:
       - 'fix/w7-pages-render'
     paths:
       - 'dbt/dataforge/**'
+      - 'docs/evidence/m3/**'
+      - 'scripts/m3_package_docs.py'
       - 'cloud/jobs/week7/requirements.lock'
       - 'README.md'
       - '.github/workflows/dbt-docs-pages.yml'
@@ -16,6 +18,8 @@ on:
       - main
     paths:
       - 'dbt/dataforge/**'
+      - 'docs/evidence/m3/**'
+      - 'scripts/m3_package_docs.py'
       - 'cloud/jobs/week7/requirements.lock'
       - 'README.md'
       - '.github/workflows/dbt-docs-pages.yml'
@@ -81,6 +85,10 @@ jobs:
           dbt docs generate --project-dir . --profiles-dir . --target offline \
             --no-compile --empty-catalog --static \
             --no-send-anonymous-usage-stats --no-version-check
+          python ../../scripts/m3_package_docs.py \
+            --manifest ../../docs/evidence/m3/manifest.json \
+            --catalog ../../docs/evidence/m3/catalog.json \
+            --output "$DBT_TARGET_PATH/static_index.html"
       - name: Prepare repository-base static site
         env:
           DBT_TARGET_PATH: ${{ runner.temp }}/dbt-target

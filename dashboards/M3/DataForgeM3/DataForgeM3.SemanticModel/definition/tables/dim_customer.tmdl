@@ -1,0 +1,81 @@
+table dim_customer
+	lineageTag: 069c07d8-fc0c-5e21-9f65-530eaa96a079
+
+	column customer_key
+		dataType: string
+		lineageTag: 54b7596d-ced8-5c1f-a792-63665f98cbb1
+		summarizeBy: none
+		sourceColumn: customer_key
+		isHidden
+
+	column customer_id
+		dataType: string
+		lineageTag: eb813cc7-bbb7-5b2c-a5cb-16037271bb98
+		summarizeBy: none
+		sourceColumn: customer_id
+		isHidden
+
+	column segment
+		dataType: string
+		lineageTag: 9aec115f-609b-5a9b-86f2-dcaa8bd7dee7
+		summarizeBy: none
+		sourceColumn: segment
+
+	column province_id
+		dataType: string
+		lineageTag: 0350dd65-8ee2-5e38-8cb9-cab0d2de33c4
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column signup_date
+		dataType: dateTime
+		lineageTag: 24e20d23-1a8f-5d1c-8141-45b44e16ae23
+		summarizeBy: none
+		sourceColumn: signup_date
+
+	column valid_from
+		dataType: dateTime
+		lineageTag: d0964364-5c81-5e78-9a79-2994fc0d4757
+		summarizeBy: none
+		sourceColumn: valid_from
+
+	column valid_to
+		dataType: dateTime
+		lineageTag: 082ea2ba-2950-5871-8be1-c4b3a1573dd7
+		summarizeBy: none
+		sourceColumn: valid_to
+
+	column is_current
+		dataType: boolean
+		lineageTag: 53628ec1-a39c-52a2-8a0e-3403fc6df4c3
+		summarizeBy: none
+		sourceColumn: is_current
+
+	column version_seq
+		dataType: int64
+		lineageTag: 20fad4da-38bd-5f52-9236-7f1be0245430
+		summarizeBy: none
+		sourceColumn: version_seq
+
+	column is_inferred
+		dataType: boolean
+		lineageTag: efc3de8f-19f2-5a0b-ad34-4935d09e9807
+		summarizeBy: none
+		sourceColumn: is_inferred
+
+	column is_unknown
+		dataType: boolean
+		lineageTag: 4e3cf6aa-ff03-5dc7-b112-dc373018b619
+		summarizeBy: none
+		sourceColumn: is_unknown
+
+	partition dim_customer = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `customer_key`, `customer_id`, `segment`, `province_id`, `signup_date`, `valid_from`, `valid_to`, `is_current`, `version_seq`, `is_inferred`, `is_unknown` FROM `" & GcpProject & ".m3_dev.mart_bi_dim_customer_v1`", null, [EnableFolding=true])
+			in
+			    Result

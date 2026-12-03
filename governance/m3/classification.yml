@@ -1,0 +1,3494 @@
+version: 1
+scope: Synthetic M3 warehouse; metadata classifications do not prove runtime authorization.
+retention_days: 30
+domains:
+  commerce:
+    enabled: true
+  weather:
+    enabled: true
+  hr:
+    enabled: false
+    unused_tags:
+    - salary
+    - national_id
+    policy_tag_references: null
+nodes:
+  model.dataforge.cmp_hub_customer:
+    domain: commerce
+    columns:
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.cmp_hub_order:
+    domain: commerce
+    columns:
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.cmp_hub_product:
+    domain: commerce
+    columns:
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.cmp_link_order_line:
+    domain: commerce
+    columns:
+      fulfilled_sales_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_version_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_line_link_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.cmp_obt_order_line:
+    domain: commerce
+    columns:
+      fulfilled_sales_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      category:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.cmp_sat_customer:
+    domain: commerce
+    columns:
+      valid_to:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      valid_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_version_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.cmp_sat_order:
+    domain: commerce
+    columns:
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.cmp_sat_product:
+    domain: commerce
+    columns:
+      category:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_hub_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.int_commerce__customer_base_events:
+    domain: commerce
+    columns:
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      effective_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      change_version:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      recorded_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      signup_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.int_commerce__customer_scd2_history:
+    domain: commerce
+    columns:
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      recorded_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      version_seq:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_current:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      valid_to:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      valid_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      signup_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.int_commerce__orders_current:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      latest_updated_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      latest_change_seq:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.int_commerce__order_payments_agg:
+    domain: commerce
+    columns:
+      last_payment_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      first_paid_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      collected_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      total_attempted_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      failed_payment_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      successful_payment_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_attempt_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.int_commerce__order_returns_agg:
+    domain: commerce
+    columns:
+      completed_refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      completed_return_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.int_commerce__order_shipments_agg:
+    domain: commerce
+    columns:
+      last_delivered_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      delivered_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipped_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipment_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      first_shipped_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.int_commerce__product_enriched:
+    domain: commerce
+    columns:
+      primary_seller_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      primary_seller_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      unit_cogs:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      base_price:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      subcategory:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      category:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.int_weather__daily_synthetic:
+    domain: weather
+    columns:
+      is_rain_day:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      weather_source:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      temp_max_c:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      precipitation_mm:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      observation_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.bridge_order_promotion:
+    domain: commerce
+    columns:
+      allocation_weight:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_promotion_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_promotion_bridge_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.dim_customer:
+    domain: commerce
+    columns:
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_inferred:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      version_seq:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_current:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      valid_to:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      valid_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      signup_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.dim_date:
+    domain: commerce
+    columns:
+      is_tet_holiday:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_vn_holiday:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_weekend:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      day_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      day_of_week:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      day_of_month:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      month_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      calendar_month:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      calendar_quarter:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      calendar_year:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      holiday_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      calendar_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.dim_junk_flags:
+    domain: commerce
+    columns:
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      secondary_code:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      status_code:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      domain_scope:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      junk_flags_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.dim_product:
+    domain: commerce
+    columns:
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_inferred:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      primary_seller_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      primary_seller_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      unit_cogs:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      base_price:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      subcategory:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      category:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.dim_promotion:
+    domain: commerce
+    columns:
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      discount_pct:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      end_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      start_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.dim_province:
+    domain: commerce
+    columns:
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_inferred:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      region_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.fct_inventory_daily:
+    domain: commerce
+    columns:
+      is_below_reorder:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      reorder_point:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      quantity_in_stock:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      snapshot_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      snapshot_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.fct_order_fulfillment:
+    domain: commerce
+    columns:
+      is_late_over_3_days:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      days_ship_to_last_delivery:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      days_order_to_first_ship:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      days_order_to_first_paid:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipment_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      delivered_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipped_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      last_delivered_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      last_delivered_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      first_shipped_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      first_shipped_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      first_paid_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      first_paid_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      ordered_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      ordered_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.fct_order_line:
+    domain: commerce
+    columns:
+      gross_margin_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      fulfilled_cogs_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      fulfilled_sales_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      net_order_value:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      discount_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      gross_item_value:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      discount_pct:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      unit_price:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      quantity:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      junk_flags_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.fct_payment:
+    domain: commerce
+    columns:
+      attempt_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      collected_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_order_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_method:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      junk_flags_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.fct_return:
+    domain: commerce
+    columns:
+      return_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      completed_refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_order_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      junk_flags_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.fct_weather_daily:
+    domain: weather
+    columns:
+      weather_source:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_rain_day:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      temp_max_c:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      precipitation_mm:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      observation_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      observation_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__customers:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      signup_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__customer_changes:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      recorded_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      change_version:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      effective_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__customer_segments:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      valid_to:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      valid_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__geography:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      region_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__inventory:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      reorder_point:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      quantity_in_stock:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      snapshot_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__orders:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__order_changes:
+    domain: commerce
+    columns:
+      change_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      change_op:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      recorded_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      updated_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      change_seq:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__order_items:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      discount_pct:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      unit_price:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      quantity:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__order_promotions:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__payments:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_method:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__products:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      subcategory:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      category:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      unit_cogs:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      base_price:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__product_sellers:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      seller_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_primary:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__promotions:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      discount_pct:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      end_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      start_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__returns:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__sellers:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      seller_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      seller_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__shipments:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      carrier:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipment_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipment_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      delivery_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      ship_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__shipment_items:
+    domain: commerce
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipment_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.stg_commerce__weather_daily:
+    domain: weather
+    columns:
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      weather_source:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      temp_max_c:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      precipitation_mm:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      observation_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  snapshot.dataforge.snap_m3_customer_daily:
+    domain: commerce
+    columns:
+      dbt_valid_to:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      dbt_valid_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      dbt_updated_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      dbt_scd_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      signup_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.mart_order_reconciliation.v1:
+    domain: commerce
+    columns:
+      collection_variance:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      completed_refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_attempt_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      collected_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      attempted_payment_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      gross_margin_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      fulfilled_cogs_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      fulfilled_sales_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      net_ordered_value:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  model.dataforge.mart_sales_weather_daily.v1:
+    domain: weather
+    columns:
+      weather_source:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      gross_margin_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      fulfilled_cogs_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      fulfilled_sales_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      delivered_order_count:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      calendar_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      date_key:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_rain_day:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      temp_max_c:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      precipitation_mm:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_geography:
+    domain: commerce
+    columns:
+      region:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_customers:
+    domain: commerce
+    columns:
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      signup_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_customer_segments:
+    domain: commerce
+    columns:
+      valid_to:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      valid_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_products:
+    domain: commerce
+    columns:
+      unit_cogs:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      base_price:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      subcategory:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      category:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_sellers:
+    domain: commerce
+    columns:
+      seller_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      seller_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_product_sellers:
+    domain: commerce
+    columns:
+      is_primary:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      seller_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_customer_changes:
+    domain: commerce
+    columns:
+      recorded_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      effective_from:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      version:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_promotions:
+    domain: commerce
+    columns:
+      discount_pct:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      end_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      start_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_name:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      promotion_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_orders:
+    domain: commerce
+    columns:
+      status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_order_items:
+    domain: commerce
+    columns:
+      discount_pct:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      unit_price:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      quantity:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_payments:
+    domain: commerce
+    columns:
+      method:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      payment_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_shipments:
+    domain: commerce
+    columns:
+      carrier:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      delivery_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      ship_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipment_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_shipment_items:
+    domain: commerce
+    columns:
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      shipment_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_returns:
+    domain: commerce
+    columns:
+      status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      return_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_order_promotions:
+    domain: commerce
+    columns:
+      promotion_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_order_changes:
+    domain: commerce
+    columns:
+      recorded_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      updated_at:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      status:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      op:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      change_seq:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_inventory:
+    domain: commerce
+    columns:
+      reorder_point:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      quantity_in_stock:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      snapshot_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.commerce_raw.raw_weather_daily:
+    domain: weather
+    columns:
+      source:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      temp_max_c:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      precipitation_mm:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      observation_date:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_dim_date_v1:
+    domain: commerce
+    columns:
+      calendar_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      holiday_name:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      calendar_year:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      calendar_quarter:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      calendar_month:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      month_name:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      day_of_month:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      day_of_week:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      day_name:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_weekend:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_vn_holiday:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_tet_holiday:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_dim_province_v1:
+    domain: commerce
+    columns:
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_name:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      region_name:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_inferred:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_dim_product_v1:
+    domain: commerce
+    columns:
+      product_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      category:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      subcategory:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      base_price:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      unit_cogs:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      primary_seller_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      primary_seller_name:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_inferred:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_dim_customer_v1:
+    domain: commerce
+    columns:
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      segment:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      signup_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      valid_from:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      valid_to:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_current:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      version_seq:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_inferred:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_dim_promotion_v1:
+    domain: commerce
+    columns:
+      promotion_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      promotion_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      promotion_name:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      start_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      end_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      discount_pct:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_dim_junk_flags_v1:
+    domain: commerce
+    columns:
+      junk_flags_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      domain_scope:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      status_code:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      secondary_code:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_unknown:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_bridge_order_promotion_v1:
+    domain: commerce
+    columns:
+      order_promotion_bridge_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      promotion_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      promotion_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_promotion_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      allocation_weight:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_fct_order_line_v1:
+    domain: commerce
+    columns:
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      product_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      junk_flags_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_status:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      quantity:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      unit_price:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      discount_pct:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      gross_item_value:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      discount_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      net_order_value:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      fulfilled_sales_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      fulfilled_cogs_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      gross_margin_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_fct_payment_v1:
+    domain: commerce
+    columns:
+      payment_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      payment_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      payment_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      junk_flags_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      payment_status:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      payment_method:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_order_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      payment_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      collected_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      attempt_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_fct_return_v1:
+    domain: commerce
+    columns:
+      return_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_item_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      return_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      return_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      product_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      junk_flags_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      return_status:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_order_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      completed_refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      return_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_fct_order_fulfillment_v1:
+    domain: commerce
+    columns:
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      ordered_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      ordered_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      first_paid_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      first_paid_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      first_shipped_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      first_shipped_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      last_delivered_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      last_delivered_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_status:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      shipped_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      delivered_item_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      shipment_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      days_order_to_first_paid:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      days_order_to_first_ship:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      days_ship_to_last_delivery:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_late_over_3_days:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_fct_inventory_daily_v1:
+    domain: commerce
+    columns:
+      snapshot_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      snapshot_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      product_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      product_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      quantity_in_stock:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      reorder_point:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_below_reorder:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_fct_weather_daily_v1:
+    domain: weather
+    columns:
+      observation_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      observation_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      precipitation_mm:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      temp_max_c:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_rain_day:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      weather_source:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_mart_order_reconciliation_v1:
+    domain: commerce
+    columns:
+      order_id:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      customer_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      order_status:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_deleted:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      net_ordered_value:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      fulfilled_sales_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      fulfilled_cogs_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      gross_margin_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      attempted_payment_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      collected_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      payment_attempt_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      completed_refund_amount:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      return_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      collection_variance:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+  source.dataforge.m3_consumer.mart_bi_mart_sales_weather_daily_v1:
+    domain: weather
+    columns:
+      precipitation_mm:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      temp_max_c:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      is_rain_day:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      date_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      calendar_date:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_key:
+        classification: confidential
+        pii_type: synthetic_business_token
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      province_id:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      delivered_order_count:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      fulfilled_sales_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      fulfilled_cogs_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      gross_margin_proxy:
+        classification: confidential
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30
+      weather_source:
+        classification: internal
+        pii_type: none
+        purpose: Bounded synthetic BI consumer projection and metric reconciliation.
+        retention_days: 30

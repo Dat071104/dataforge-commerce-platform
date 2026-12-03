@@ -1,0 +1,95 @@
+table dim_date
+	lineageTag: b0caaed3-8138-52a8-8a6d-7e8533b8cd32
+	dataCategory: Time
+
+	column calendar_date
+		dataType: dateTime
+		lineageTag: 4e97ac7e-b8ad-54f4-bb7a-668727418a33
+		summarizeBy: none
+		sourceColumn: calendar_date
+		isKey
+		formatString: yyyy-mm-dd
+		annotation UnderlyingDateTimeDataType = Date
+
+	column holiday_name
+		dataType: string
+		lineageTag: 99aa3bc2-7d47-504b-9e7a-ceee8e578765
+		summarizeBy: none
+		sourceColumn: holiday_name
+
+	column date_key
+		dataType: int64
+		lineageTag: 12e91ba4-847e-5263-8542-bdf9904f0c8f
+		summarizeBy: none
+		sourceColumn: date_key
+		isHidden
+
+	column calendar_year
+		dataType: int64
+		lineageTag: 86b07e08-9755-5876-8ea8-8dfe38bd6895
+		summarizeBy: none
+		sourceColumn: calendar_year
+
+	column calendar_quarter
+		dataType: int64
+		lineageTag: 5d4b2623-229e-5cf9-8631-9297777432e9
+		summarizeBy: none
+		sourceColumn: calendar_quarter
+
+	column calendar_month
+		dataType: int64
+		lineageTag: ff154a4c-31d2-5506-8fe3-fffcb065f103
+		summarizeBy: none
+		sourceColumn: calendar_month
+
+	column month_name
+		dataType: string
+		lineageTag: 9d4dd48d-19bb-52ec-a579-dd616fcc6d9a
+		summarizeBy: none
+		sourceColumn: month_name
+
+	column day_of_month
+		dataType: int64
+		lineageTag: f96ef27a-1a53-52a2-b881-9b112e4decc9
+		summarizeBy: none
+		sourceColumn: day_of_month
+
+	column day_of_week
+		dataType: int64
+		lineageTag: 2f5ff0ae-2be9-50e4-8070-6f8ea5280262
+		summarizeBy: none
+		sourceColumn: day_of_week
+
+	column day_name
+		dataType: string
+		lineageTag: 5cdf9ec2-7bc2-5acb-9338-057317e8f513
+		summarizeBy: none
+		sourceColumn: day_name
+
+	column is_weekend
+		dataType: boolean
+		lineageTag: d06dea89-854b-5829-9907-82c6f8b05c70
+		summarizeBy: none
+		sourceColumn: is_weekend
+
+	column is_vn_holiday
+		dataType: boolean
+		lineageTag: 5d702025-98f0-54ff-be02-ea28e7c91bbe
+		summarizeBy: none
+		sourceColumn: is_vn_holiday
+
+	column is_tet_holiday
+		dataType: boolean
+		lineageTag: b6730d9e-cb72-54ce-b148-91e3d0a0d671
+		summarizeBy: none
+		sourceColumn: is_tet_holiday
+
+	partition dim_date = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `calendar_date`, `holiday_name`, `date_key`, `calendar_year`, `calendar_quarter`, `calendar_month`, `month_name`, `day_of_month`, `day_of_week`, `day_name`, `is_weekend`, `is_vn_holiday`, `is_tet_holiday` FROM `" & GcpProject & ".m3_dev.mart_bi_dim_date_v1` WHERE calendar_date BETWEEN DATE '2022-01-01' AND DATE '2026-12-31'", null, [EnableFolding=true])
+			in
+			    Result

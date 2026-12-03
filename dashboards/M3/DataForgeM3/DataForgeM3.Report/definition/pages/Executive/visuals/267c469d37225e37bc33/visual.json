@@ -1,0 +1,54 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
+  "name": "267c469d37225e37bc33",
+  "position": {
+    "x": 640,
+    "y": 320,
+    "z": 3,
+    "width": 520,
+    "height": 160,
+    "tabOrder": 3
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fct_order_line"
+                    }
+                  },
+                  "Property": "Campaign Allocated Sales"
+                }
+              },
+              "queryRef": "fct_order_line.Campaign Allocated Sales",
+              "nativeQueryRef": "Campaign Allocated Sales",
+              "displayName": "Campaign Allocated Sales"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

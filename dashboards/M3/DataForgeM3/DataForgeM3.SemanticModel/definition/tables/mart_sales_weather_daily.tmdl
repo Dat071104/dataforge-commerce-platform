@@ -1,0 +1,87 @@
+table mart_sales_weather_daily
+	lineageTag: 2be77a37-1e6c-5469-bcfb-cf07e8391091
+
+	column precipitation_mm
+		dataType: decimal
+		lineageTag: c7f62f8b-5b00-52da-8ed0-8e09f5ee0d15
+		summarizeBy: none
+		sourceColumn: precipitation_mm
+
+	column temp_max_c
+		dataType: decimal
+		lineageTag: 9bbadcec-b56f-5043-8ba6-1ea501aeebb0
+		summarizeBy: none
+		sourceColumn: temp_max_c
+
+	column is_rain_day
+		dataType: boolean
+		lineageTag: be6f0fc5-8ebd-584d-bbcf-33651dcf018e
+		summarizeBy: none
+		sourceColumn: is_rain_day
+
+	column date_key
+		dataType: int64
+		lineageTag: 2ba35b40-afce-5f57-aad3-3c24018e94f7
+		summarizeBy: none
+		sourceColumn: date_key
+		isHidden
+
+	column calendar_date
+		dataType: dateTime
+		lineageTag: fbf7aa03-add2-5cf5-9d1f-30735b425647
+		summarizeBy: none
+		sourceColumn: calendar_date
+
+	column province_key
+		dataType: string
+		lineageTag: 391352f6-c68a-572a-9f5f-195b68b8d6cc
+		summarizeBy: none
+		sourceColumn: province_key
+		isHidden
+
+	column province_id
+		dataType: string
+		lineageTag: ab14663c-8b2b-5606-a05c-1252f35bad3a
+		summarizeBy: none
+		sourceColumn: province_id
+		isHidden
+
+	column delivered_order_count
+		dataType: int64
+		lineageTag: bb4c6abe-7f0f-508f-9da7-c50757ce7110
+		summarizeBy: none
+		sourceColumn: delivered_order_count
+
+	column fulfilled_sales_proxy
+		dataType: decimal
+		lineageTag: cd0c5ced-60e2-59ec-8687-c5791c969db6
+		summarizeBy: none
+		sourceColumn: fulfilled_sales_proxy
+
+	column fulfilled_cogs_proxy
+		dataType: decimal
+		lineageTag: ce9f145b-a7a3-5217-b757-4991b033a60b
+		summarizeBy: none
+		sourceColumn: fulfilled_cogs_proxy
+
+	column gross_margin_proxy
+		dataType: decimal
+		lineageTag: 71b98c26-4aee-53a3-a18b-81826ce5fcf3
+		summarizeBy: none
+		sourceColumn: gross_margin_proxy
+
+	column weather_source
+		dataType: string
+		lineageTag: f41d4fa6-7f23-59ab-8ffa-25a5d79f1564
+		summarizeBy: none
+		sourceColumn: weather_source
+
+	partition mart_sales_weather_daily = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `precipitation_mm`, `temp_max_c`, `is_rain_day`, `date_key`, `calendar_date`, `province_key`, `province_id`, `delivered_order_count`, `fulfilled_sales_proxy`, `fulfilled_cogs_proxy`, `gross_margin_proxy`, `weather_source` FROM `" & GcpProject & ".m3_dev.mart_bi_mart_sales_weather_daily_v1` WHERE calendar_date BETWEEN DATE '" & ImportStartDate & "' AND DATE '" & ImportEndDate & "'", null, [EnableFolding=true])
+			in
+			    Result
