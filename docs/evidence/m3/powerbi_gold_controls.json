@@ -34,10 +34,12 @@
     }
   },
   "exit_code": 0,
-  "source_commit": "91f569a",
+  "source_commit": "102e38c",
   "command_template": "Bounded SELECT controls on version1 consumer views for imported week, all provinces and HCM role; global inventory intentionally unchanged.",
   "desktop_equality": "NOT VERIFIED; SQL-equivalent controls only, no DAX-engine execution",
-  "bytes_billed": 182452224,
+  "bytes_billed": 281018368,
   "context_receipt": "./powerbi_h5_replacement.json",
-  "evaluation_context": "Committed PBIP/TMDL as-is: native fact import ranges only, full calendar, no report/page/visual date filter; measure filters and HCM RLS applied where declared."
+  "evaluation_context": "Committed PBIP/TMDL as-is: native fact import ranges only, full calendar, no report/page/visual date filter; measure filters and HCM RLS applied where declared.",
+  "source_scope": "Regenerated equivalent SELECT controls bound to corrected H-5 receipt and unchanged committed PBIP/TMDL; no Desktop or DAX engine execution.",
+  "context_receipt_sha256": "5cc466109c31bbbb1f5ad74af187273b7d27191715673932f8a446f98d3f3fe7"
 }
