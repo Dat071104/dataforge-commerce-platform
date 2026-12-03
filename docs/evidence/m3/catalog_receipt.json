@@ -1,9 +1,9 @@
 {
   "status": "PASS",
-  "recorded_at_utc": "2026-12-03T09:09:24.946191+00:00",
+  "recorded_at_utc": "2026-12-03T09:27:00.299388+00:00",
   "exit_code": 0,
-  "source_commit": "31ad234",
-  "command_template": "python scripts/m3_dbt.py --profiles-dir <profile-dir> docs generate; python scripts/m3_sanitize_catalog.py <private-inputs> --output-dir docs/evidence/m3; python scripts/m3_package_docs.py --manifest <sanitized-manifest> --catalog <sanitized-catalog> --output <static-page>",
+  "source_commit": "4988e86fe35963163351a3da21c0c6476142aa0e",
+  "command_template": "python scripts/m3_dbt.py --profiles-dir <private-profile-dir> docs generate; python scripts/m3_sanitize_catalog.py --manifest <private-manifest.json> --catalog <private-catalog.json> --legacy-manifest <private-legacy-manifest.json> --project <PROJECT_ID> --output-dir docs/evidence/m3; python scripts/m3_package_docs.py --manifest docs/evidence/m3/manifest.json --catalog docs/evidence/m3/catalog.json --output <static-page>",
   "catalog_model_snapshot_nodes": 49,
   "catalog_sources": 39,
   "catalog_columns": 732,
@@ -12,13 +12,13 @@
   "sanitization": "Explicit metadata allowlist; no raw/compiled SQL, owner, credentials, row samples or statistics values. Project identity replaced.",
   "static_payload": "Exactly one manifest/catalog template substitution; script-ending sequences escaped without changing parsed payload; known M3 and legacy nodes embedded.",
   "artifact_sha256": {
-    "manifest.json": "847a923de43ca367282fcdfac8962e4461cad7cc7d9edd443df248e2d436aeb8",
-    "catalog.json": "ee8af6eb28e01befa84484e2df22d85d220c5dd87de6ba13f9e8d552e82dd202"
+    "manifest.json": "7ced3f19042e34b38cdaf715ed6a6114b0f04d2d9b886330efcd29d4bf0cec77",
+    "catalog.json": "6006658d37255625814401dae84065e27d55a44316eb09d9373a87704de4b85b"
   },
   "deployment": "NOT VERIFIED; owner merge and Pages deployment required before MET",
-  "source_scope": "Merged M3.3 plus M3.4 metadata declarations; live generation after classification; artifact hashes bind exact published bytes.",
-  "source_tree_sha256": "e61a19974d54934936290f4750e5b5824de38972c6c41fe9105731877cad80a8",
-  "source_tree_scope": "dbt project checked-in SQL/YAML/Markdown/JSON excluding generated targets/logs/environments and private profiles; working metadata declarations included, then committed without logical changes.",
+  "source_scope": "Final merged warehouse source plus classified metadata; unit target gating affects selection only and does not change catalog relation/column identities.",
+  "source_tree_sha256": "13d7394ba1d634770ccbb7f705a04df6c3203fbcd1f8e8aeb708af6f0f43a575",
+  "source_tree_scope": "Final dbt SQL/YAML/Markdown/JSON source excluding generated outputs/private profiles; unit target gate changes selection only, not catalog column metadata.",
   "sanitizer_sha256": "c5c3c94ff084ba64e5972b5c91ea84cdda1ae96fdbac825ef6022e4124aaec6a",
   "packager_sha256": "cb7f976f4185287a5e9c625bd2f1fd85a854e1dca376501aa51536a320b52c23"
 }

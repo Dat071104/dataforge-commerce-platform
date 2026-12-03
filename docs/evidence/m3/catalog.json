@@ -2,7 +2,7 @@
   "metadata": {
     "dbt_schema_version": "https://schemas.getdbt.com/dbt/catalog/v1.json",
     "dbt_version": "1.11.17",
-    "generated_at": "2026-12-03T09:08:36.488478Z"
+    "generated_at": "2026-12-03T09:25:27.936907Z"
   },
   "nodes": {
     "model.dataforge.bridge_order_promotion": {
@@ -4825,108 +4825,6 @@
         }
       }
     },
-    "source.dataforge.week5_gold.week5_order_controls": {
-      "unique_id": "source.dataforge.week5_gold.week5_order_controls",
-      "metadata": {
-        "type": "table",
-        "schema": "gold",
-        "name": "week5_order_controls",
-        "database": "<PROJECT_ID>",
-        "comment": ""
-      },
-      "columns": {
-        "updated_at": {
-          "name": "updated_at",
-          "type": "TIMESTAMP",
-          "index": 15,
-          "comment": ""
-        },
-        "published_run_id": {
-          "name": "published_run_id",
-          "type": "STRING",
-          "index": 14,
-          "comment": ""
-        },
-        "published_batch_id": {
-          "name": "published_batch_id",
-          "type": "STRING",
-          "index": 13,
-          "comment": ""
-        },
-        "order_effective_seq": {
-          "name": "order_effective_seq",
-          "type": "INT64",
-          "index": 12,
-          "comment": ""
-        },
-        "successful_payment_count": {
-          "name": "successful_payment_count",
-          "type": "INT64",
-          "index": 11,
-          "comment": ""
-        },
-        "active_payment_count": {
-          "name": "active_payment_count",
-          "type": "INT64",
-          "index": 10,
-          "comment": ""
-        },
-        "collection_variance": {
-          "name": "collection_variance",
-          "type": "NUMERIC",
-          "index": 9,
-          "comment": ""
-        },
-        "collected_amount": {
-          "name": "collected_amount",
-          "type": "NUMERIC",
-          "index": 8,
-          "comment": ""
-        },
-        "delivered_sales_proxy": {
-          "name": "delivered_sales_proxy",
-          "type": "NUMERIC",
-          "index": 7,
-          "comment": ""
-        },
-        "order_is_deleted": {
-          "name": "order_is_deleted",
-          "type": "BOOL",
-          "index": 6,
-          "comment": ""
-        },
-        "order_status": {
-          "name": "order_status",
-          "type": "STRING",
-          "index": 5,
-          "comment": ""
-        },
-        "province_id": {
-          "name": "province_id",
-          "type": "STRING",
-          "index": 4,
-          "comment": ""
-        },
-        "order_date": {
-          "name": "order_date",
-          "type": "DATE",
-          "index": 3,
-          "comment": ""
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "STRING",
-          "index": 2,
-          "comment": ""
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "STRING",
-          "index": 1,
-          "comment": ""
-        }
-      }
-    },
     "source.dataforge.week5_ops.pipeline_checkpoints": {
       "unique_id": "source.dataforge.week5_ops.pipeline_checkpoints",
       "metadata": {
@@ -5179,6 +5077,108 @@
         },
         "event_id": {
           "name": "event_id",
+          "type": "STRING",
+          "index": 1,
+          "comment": ""
+        }
+      }
+    },
+    "source.dataforge.week5_gold.week5_order_controls": {
+      "unique_id": "source.dataforge.week5_gold.week5_order_controls",
+      "metadata": {
+        "type": "table",
+        "schema": "gold",
+        "name": "week5_order_controls",
+        "database": "<PROJECT_ID>",
+        "comment": ""
+      },
+      "columns": {
+        "updated_at": {
+          "name": "updated_at",
+          "type": "TIMESTAMP",
+          "index": 15,
+          "comment": ""
+        },
+        "published_run_id": {
+          "name": "published_run_id",
+          "type": "STRING",
+          "index": 14,
+          "comment": ""
+        },
+        "published_batch_id": {
+          "name": "published_batch_id",
+          "type": "STRING",
+          "index": 13,
+          "comment": ""
+        },
+        "order_effective_seq": {
+          "name": "order_effective_seq",
+          "type": "INT64",
+          "index": 12,
+          "comment": ""
+        },
+        "successful_payment_count": {
+          "name": "successful_payment_count",
+          "type": "INT64",
+          "index": 11,
+          "comment": ""
+        },
+        "active_payment_count": {
+          "name": "active_payment_count",
+          "type": "INT64",
+          "index": 10,
+          "comment": ""
+        },
+        "collection_variance": {
+          "name": "collection_variance",
+          "type": "NUMERIC",
+          "index": 9,
+          "comment": ""
+        },
+        "collected_amount": {
+          "name": "collected_amount",
+          "type": "NUMERIC",
+          "index": 8,
+          "comment": ""
+        },
+        "delivered_sales_proxy": {
+          "name": "delivered_sales_proxy",
+          "type": "NUMERIC",
+          "index": 7,
+          "comment": ""
+        },
+        "order_is_deleted": {
+          "name": "order_is_deleted",
+          "type": "BOOL",
+          "index": 6,
+          "comment": ""
+        },
+        "order_status": {
+          "name": "order_status",
+          "type": "STRING",
+          "index": 5,
+          "comment": ""
+        },
+        "province_id": {
+          "name": "province_id",
+          "type": "STRING",
+          "index": 4,
+          "comment": ""
+        },
+        "order_date": {
+          "name": "order_date",
+          "type": "DATE",
+          "index": 3,
+          "comment": ""
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "STRING",
+          "index": 2,
+          "comment": ""
+        },
+        "order_id": {
+          "name": "order_id",
           "type": "STRING",
           "index": 1,
           "comment": ""
