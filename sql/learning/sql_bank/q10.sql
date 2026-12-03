@@ -1,0 +1,1 @@
+WITH r AS (SELECT *,row_number() OVER(PARTITION BY order_id ORDER BY updated_at DESC,change_seq DESC) AS rn FROM raw.order_changes) SELECT status,count(*) FROM r WHERE rn=1 GROUP BY status ORDER BY status;

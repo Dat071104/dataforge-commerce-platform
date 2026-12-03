@@ -1,0 +1,1 @@
+WITH d AS (SELECT DISTINCT order_date FROM raw.orders), g AS (SELECT order_date,order_date-row_number() OVER(ORDER BY order_date)::integer AS island FROM d) SELECT min(order_date) AS start_date,max(order_date) AS end_date,count(*) AS days FROM g GROUP BY island ORDER BY start_date;
