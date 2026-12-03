@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: fct_weather_daily
+    description: Synthetic daily province weather observation fact preserving nulls.
+    meta:
+      partition_column: observation_date
+      require_partition_filter: true
+      measures:
+        precipitation_mm: non_additive
+        temp_max_c: non_additive
+        is_rain_day: non_additive

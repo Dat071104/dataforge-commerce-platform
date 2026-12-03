@@ -28,6 +28,7 @@ repos:
           models/weather/staging/stg_weather_mini3_landing\.sql|
           snapshots/week5_orders_history\.sql|
           snapshots/week7_scd2_proof_history\.sql|
+          snapshots/m3/snap_m3_customer_daily\.sql|
           tests/assert_mart_weather_province_daily_calendar_windows\.sql|
           tests/assert_mart_weather_province_daily_metric_ranges\.sql|
           tests/assert_mini3_weather_gold_matches_silver\.sql|
