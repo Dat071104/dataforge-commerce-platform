@@ -201,7 +201,7 @@
       "rerun_action": "NOOP"
     }
   },
-  "command_template": "python scripts/m3_load_raw.py --execute --approved-file <private-approval-file> --source-dir <verified-large-input>",
+  "command_template": "python scripts/m3_load_raw.py --execute --approved-resources <private-approval-file> --source <verified-large-input>",
   "recorded_at_ict": "2026-12-03T11:20:14+07:00",
   "exit_code": 0,
   "source_commit": "7c542c89ba58fd3b98abb2249e577a6d60d32a51",
@@ -219,7 +219,6 @@
       "dbt/dataforge/macros/m3_target_guard.sql",
       "dbt/dataforge/profiles.example.yml"
     ],
-    "command_template": "python <raw-resume-control> --project <PROJECT_ID> --dataset m3_dev --source <verified-input>; original provenance restore only",
     "scope": "Read-only raw verification; only original provenance restored. No raw data rewritten.",
     "manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
     "input_files_reverified": 365,
@@ -231,6 +230,18 @@
     "provenance_restored_rows": 18,
     "original_provenance_expiration_utc": "2027-01-02T04:20:13.977000+00:00",
     "provenance_snapshot_bytes_billed": 10485760,
-    "tests_passed": 31
+    "tests_passed": 31,
+    "execution_kind": "Separate one-time Python BigQuery SDK verification and authorized provenance restore procedure; not a loader CLI invocation.",
+    "verification_and_restore_procedure": [
+      "Verify input hashes and resource/table/job identities with read-only metadata calls.",
+      "Run separate bounded current and load-end time-travel COUNT, NUMERIC fingerprint SUM, XOR queries; verify no later destination writes.",
+      "Recover original 18 provenance records via time travel; restore raw__load_provenance once; patch only its exact original audited expiry; read back equality."
+    ]
+  },
+  "initial_run_command_template": "python scripts/m3_load_raw.py --execute --approved-resources <private-approval-file> --source <verified-large-input>",
+  "initial_run_template_scope": "Initial loader CLI invocation; not re-executed for the review fixes.",
+  "receipt_correction": {
+    "recorded_at_utc": "2026-12-03T06:06:41.724989+00:00",
+    "reason": "CLI flags corrected to --approved-resources and --source; no cloud rerun."
   }
 }
