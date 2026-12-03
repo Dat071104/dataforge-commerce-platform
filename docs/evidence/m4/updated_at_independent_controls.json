@@ -1,0 +1,12 @@
+{
+  "source": "verified original medium payment CSV projection",
+  "manifest_identity": "30a35e931d28403436c1d36bfdb4e4070ffabc1243724b1b97f64bafaa571299",
+  "expected_count": 74040,
+  "expected_hash": "29f6b9cc4bccef7a04debaa93b0a50d446ff4199dca3c6500604bfdfec7facdb",
+  "physical_amount_sum": "256370495500.00",
+  "success_amount_sum": "235538409000.00",
+  "matches_pg_extraction": true,
+  "post_change_expected_hash": "579851f14cec20da63b0751b80a999dcf3eb96fb3fb30daf5756b2f680e356b4",
+  "polls2_and3_match_independent_expected": true,
+  "headSha": "2da314eadf9b53531ccddd2bb4b5a12759db2490"
+}
