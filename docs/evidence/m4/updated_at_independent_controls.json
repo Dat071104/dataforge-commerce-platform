@@ -11,10 +11,10 @@
   "logical_deduplicated_amount_sum": "256370495500.00",
   "execution_context": {
     "command_template": ".venv/Scripts/python.exe <private-reference-script>",
-    "source_script": "codex/runs/M4/verify_medium_controls.py (private)",
     "exit_code": 0,
     "recorded_output": "CSV reference controls PASS 74040; Independent changed/replay controls PASS 74040",
     "timestamp": "not retained in original command output; no rerun performed for timestamp",
-    "context_limit": "receipt supplemented from retained tool output; original per-command start/end unavailable"
+    "context_limit": "receipt supplemented from retained tool output; original per-command start/end unavailable",
+    "source_reference": "independent original-CSV projection verifier; private execution artifact"
   }
 }
