@@ -1,0 +1,615 @@
+{
+  "status": "BOUNDED_BACKFILL_LIVE_CONTROLS_VERIFIED",
+  "headSha": "6ec6f1f54fddb1048829017d13616cd26f560d9e",
+  "recorded_at": "2026-12-03T18:25:34.946503+00:00",
+  "interval": {
+    "from": "2024-01-01",
+    "to": "2024-01-30",
+    "inclusive_dates": 30
+  },
+  "source_identity": "dataforge-m4-payments-v1",
+  "source_manifest_identity": "30a35e931d28403436c1d36bfdb4e4070ffabc1243724b1b97f64bafaa571299",
+  "original_run_identity": "c0792a8214ef9f11571c36ba35dc3b5d600fba8f795779a7994435580173b7e7",
+  "original_code_sha256": "0c9c47689843d4be78d412d6bbe6fe1a82bf0b615f4ca3ad1998aedfaae1a339",
+  "original_source_sha256": "5febe893fa704f5bb11f37ba12fc5ee584c1d0e687ab329e0a1b4778b56d0777",
+  "partial_completed_dates": 5,
+  "recovered_first_five_statuses": [
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP"
+  ],
+  "partitions": [
+    {
+      "date": "2024-01-01",
+      "rows": 29,
+      "hash": "c0c517fa8a74555932b693609a08b2208b3ed0cf928375cee0cec32e83aa838a",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240101_1",
+      "job_metrics": {
+        "processed_bytes": 15538397,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 17:52:10.547000+00:00",
+        "ended": "2026-12-03 17:52:18.873000+00:00",
+        "duration_seconds": 8.326,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-02",
+      "rows": 72,
+      "hash": "8c8c64ec43a0108043de4e8e0cc0a54144805f56dc666b9325e025b6fa83569a",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240102_1",
+      "job_metrics": {
+        "processed_bytes": 15543473,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 17:52:24.850000+00:00",
+        "ended": "2026-12-03 17:52:32.744000+00:00",
+        "duration_seconds": 7.894,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-03",
+      "rows": 83,
+      "hash": "74586a53c763e50fcedbd2c5cfc83abd03789fdf34b569c1dac8aa03efb1f2d1",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240103_1",
+      "job_metrics": {
+        "processed_bytes": 15544775,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 17:52:39.543000+00:00",
+        "ended": "2026-12-03 17:52:48.311000+00:00",
+        "duration_seconds": 8.768,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-04",
+      "rows": 115,
+      "hash": "f3234ce6bc8338e158a0a37e363bf06920abed82112f8b71f15f59f675cdd283",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240104_1",
+      "job_metrics": {
+        "processed_bytes": 15548529,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 17:52:54.612000+00:00",
+        "ended": "2026-12-03 17:53:02.656000+00:00",
+        "duration_seconds": 8.044,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-05",
+      "rows": 85,
+      "hash": "e8a0e1acb1b946d0da9782c6a5ee48c33ad61b97405a3d2a8f4ffca04b9ecb4a",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240105_1",
+      "job_metrics": {
+        "processed_bytes": 15545009,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 17:53:08.823000+00:00",
+        "ended": "2026-12-03 17:53:17.134000+00:00",
+        "duration_seconds": 8.311,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-06",
+      "rows": 98,
+      "hash": "29250dbd7069eb6e3a6291f6386b266b8b7d87b5d7ca166d784e3b02186ec2de",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240106_2",
+      "job_metrics": {
+        "processed_bytes": 15546537,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:04:18.887000+00:00",
+        "ended": "2026-12-03 18:04:27.791000+00:00",
+        "duration_seconds": 8.904,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-07",
+      "rows": 85,
+      "hash": "1c4dbf40dd02ca31cdc2a883b9619c7fb43c11824a085196a636fcdd5873e0e5",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240107_2",
+      "job_metrics": {
+        "processed_bytes": 15544997,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:04:34.292000+00:00",
+        "ended": "2026-12-03 18:04:43.140000+00:00",
+        "duration_seconds": 8.848,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-08",
+      "rows": 97,
+      "hash": "f7399f6a5268b2a645ae93ba16aeab4706d75c9b7950bb6660bdb2b3662a2111",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240108_2",
+      "job_metrics": {
+        "processed_bytes": 15546415,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:04:49.491000+00:00",
+        "ended": "2026-12-03 18:04:57.733000+00:00",
+        "duration_seconds": 8.242,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-09",
+      "rows": 86,
+      "hash": "bedb2a7176005d0b439d8c4f5a72ffa393554d403112d2391e3bd830791bb4ba",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240109_2",
+      "job_metrics": {
+        "processed_bytes": 15545119,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:05:03.871000+00:00",
+        "ended": "2026-12-03 18:05:13.512000+00:00",
+        "duration_seconds": 9.641,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-10",
+      "rows": 94,
+      "hash": "700b83d6de6439fb6fc2da694c638049b303f830842a4b45f26d5b21648b554b",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240110_2",
+      "job_metrics": {
+        "processed_bytes": 15546059,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:05:19.751000+00:00",
+        "ended": "2026-12-03 18:05:27.762000+00:00",
+        "duration_seconds": 8.011,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-11",
+      "rows": 91,
+      "hash": "99af260d2fb293a6ded96fcccb42ce8cdcddc8014c173881d3937fe694edf8c0",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240111_2",
+      "job_metrics": {
+        "processed_bytes": 15545713,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:05:34.056000+00:00",
+        "ended": "2026-12-03 18:05:42.228000+00:00",
+        "duration_seconds": 8.172,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-12",
+      "rows": 101,
+      "hash": "9b3b29c7232c1751bb7e0498bc0984ebef77db9a03ac801c254073ab96697803",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240112_2",
+      "job_metrics": {
+        "processed_bytes": 15546891,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:05:48.373000+00:00",
+        "ended": "2026-12-03 18:05:56.759000+00:00",
+        "duration_seconds": 8.386,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-13",
+      "rows": 67,
+      "hash": "7f5ca9da41480ece7315f5aca2cd3f7d84dab469d856aadf810dcc2f93f8ef39",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240113_2",
+      "job_metrics": {
+        "processed_bytes": 15542885,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:06:02.602000+00:00",
+        "ended": "2026-12-03 18:06:10.192000+00:00",
+        "duration_seconds": 7.59,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-14",
+      "rows": 79,
+      "hash": "f0e40de15cbd12f649540e4fde62ec8fc5a86b271ee1f8ae66f311411e81c584",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240114_2",
+      "job_metrics": {
+        "processed_bytes": 15544301,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:06:16.514000+00:00",
+        "ended": "2026-12-03 18:06:25.009000+00:00",
+        "duration_seconds": 8.495,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-15",
+      "rows": 95,
+      "hash": "a11915ef9b8954863e5ee2dc1ba663a755b57f1d3b4f570278cee7472f5bd01c",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240115_2",
+      "job_metrics": {
+        "processed_bytes": 15546177,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:06:31.066000+00:00",
+        "ended": "2026-12-03 18:06:38.942000+00:00",
+        "duration_seconds": 7.876,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-16",
+      "rows": 67,
+      "hash": "4462cefa2af836fa9cec1ad1d6ead43bb13c6eed4b2bd84b41004272aab28d2e",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240116_2",
+      "job_metrics": {
+        "processed_bytes": 15542883,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:06:45.204000+00:00",
+        "ended": "2026-12-03 18:06:53.384000+00:00",
+        "duration_seconds": 8.18,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-17",
+      "rows": 95,
+      "hash": "a86c38addc44cc2ca3d62ce376b71039b856788e991e9c15fc5024662594f981",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240117_2",
+      "job_metrics": {
+        "processed_bytes": 15546181,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:06:59.893000+00:00",
+        "ended": "2026-12-03 18:07:08.910000+00:00",
+        "duration_seconds": 9.017,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-18",
+      "rows": 74,
+      "hash": "c95e781053b6646fb5770ce5096bf553297bcf2ad4dc514f4a38cf4c1038ac5e",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240118_2",
+      "job_metrics": {
+        "processed_bytes": 15543707,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:07:14.977000+00:00",
+        "ended": "2026-12-03 18:07:22.774000+00:00",
+        "duration_seconds": 7.797,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-19",
+      "rows": 76,
+      "hash": "6665ed850040d86cc2dda7dce799861bb676a9ba9e13abf788c6a3ae2d579b7c",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240119_2",
+      "job_metrics": {
+        "processed_bytes": 15543947,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:07:28.702000+00:00",
+        "ended": "2026-12-03 18:07:36.305000+00:00",
+        "duration_seconds": 7.603,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-20",
+      "rows": 97,
+      "hash": "0279ab27e97ec1ceb352347664a675ab0774ef9480f95219088bf9735ad33c8c",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240120_2",
+      "job_metrics": {
+        "processed_bytes": 15546423,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:07:42.831000+00:00",
+        "ended": "2026-12-03 18:07:51.153000+00:00",
+        "duration_seconds": 8.322,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-21",
+      "rows": 96,
+      "hash": "35c4f10909ec269ec5093cf78ee571e743dc5297b3f5dd649804dd363807f08c",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240121_2",
+      "job_metrics": {
+        "processed_bytes": 15546299,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:07:56.933000+00:00",
+        "ended": "2026-12-03 18:08:04.799000+00:00",
+        "duration_seconds": 7.866,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-22",
+      "rows": 116,
+      "hash": "4924c4886794bb1d606806577279436221aefdfa7999aa5e4d93cc7b651aaf97",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240122_2",
+      "job_metrics": {
+        "processed_bytes": 15548651,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:08:10.657000+00:00",
+        "ended": "2026-12-03 18:08:18.627000+00:00",
+        "duration_seconds": 7.97,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-23",
+      "rows": 76,
+      "hash": "7eae8520dfd74f6820b2a074c1b15c2419095f2dc4d20632ec4c5759382bccab",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240123_2",
+      "job_metrics": {
+        "processed_bytes": 15543949,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:08:24.902000+00:00",
+        "ended": "2026-12-03 18:08:32.497000+00:00",
+        "duration_seconds": 7.595,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-24",
+      "rows": 104,
+      "hash": "f7c9cf54fcec77d2bd1e9e9a42b7df90de6917be89821b34ac2271decf9ae7fc",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240124_2",
+      "job_metrics": {
+        "processed_bytes": 15547243,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:08:38.867000+00:00",
+        "ended": "2026-12-03 18:08:47.067000+00:00",
+        "duration_seconds": 8.2,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-25",
+      "rows": 84,
+      "hash": "ffdd4fb1a34c49dd3bf217189586be9252344202c11df2677d8eed2a2b4135b6",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240125_2",
+      "job_metrics": {
+        "processed_bytes": 15544889,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:08:53.301000+00:00",
+        "ended": "2026-12-03 18:09:01.067000+00:00",
+        "duration_seconds": 7.766,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-26",
+      "rows": 91,
+      "hash": "0bed660f271d87997919486ba8817088c4c4b16b8b61cb0c623cb64f08ea011e",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240126_2",
+      "job_metrics": {
+        "processed_bytes": 15545703,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:09:06.797000+00:00",
+        "ended": "2026-12-03 18:09:14.782000+00:00",
+        "duration_seconds": 7.985,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-27",
+      "rows": 98,
+      "hash": "e399759c3c116aecbfe6f108682c278437a1e582830261af3e30857c6820ed08",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240127_2",
+      "job_metrics": {
+        "processed_bytes": 15546541,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:09:21.059000+00:00",
+        "ended": "2026-12-03 18:09:30.198000+00:00",
+        "duration_seconds": 9.139,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-28",
+      "rows": 142,
+      "hash": "00a520858e56fe013db2da47c75d67aa030526c300d1c7c7d16d4365ad50e1f5",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240128_2",
+      "job_metrics": {
+        "processed_bytes": 15551709,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:09:36.650000+00:00",
+        "ended": "2026-12-03 18:09:44.961000+00:00",
+        "duration_seconds": 8.311,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-29",
+      "rows": 176,
+      "hash": "e7168f85265a95cd0992488b6a55f830bf49bc4265dac1871d2cb3af0e88c239",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240129_2",
+      "job_metrics": {
+        "processed_bytes": 15555729,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:09:50.956000+00:00",
+        "ended": "2026-12-03 18:09:58.480000+00:00",
+        "duration_seconds": 7.524,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    },
+    {
+      "date": "2024-01-30",
+      "rows": 158,
+      "hash": "1b9e18545fd5fc8cb3342e3ac147fb7a0929a8edca590134119d2a0481c12384",
+      "status": "PUBLISHED",
+      "job_id": "m4_backfill_c0792a8214ef9f11571c36ba35dc3b5d_20240130_2",
+      "job_metrics": {
+        "processed_bytes": 15553605,
+        "billed_bytes": 104857600,
+        "started": "2026-12-03 18:10:04.811000+00:00",
+        "ended": "2026-12-03 18:10:12.926000+00:00",
+        "duration_seconds": 8.115,
+        "statement_type": "SCRIPT",
+        "note": "SCRIPT parent aggregate; excluded when rolling up billed child jobs"
+      }
+    }
+  ],
+  "unchanged_rerun_statuses": [
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP",
+    "NO_OP"
+  ],
+  "concurrency": {
+    "independent_processes": 2,
+    "loser_status": "REFUSED_ACTIVE_WRITER",
+    "loser_published_partitions": 0
+  },
+  "empty_current_input": {
+    "before": {
+      "hash": "806bc9c2702d433f7e74e7f1daeb5c9b56c365eeeda4e95732fdaed25276e9a8",
+      "rows": 2827,
+      "modified": "2026-12-03 18:10:12.666000+00:00"
+    },
+    "after": {
+      "hash": "806bc9c2702d433f7e74e7f1daeb5c9b56c365eeeda4e95732fdaed25276e9a8",
+      "rows": 2827,
+      "modified": "2026-12-03 18:10:12.666000+00:00"
+    },
+    "no_mutation": true
+  },
+  "late_business_dates": {
+    "three_date_excludes_D_minus_3": true,
+    "four_date_equals_full_recomputation": true,
+    "expected_hash": "bfcdf15ec005c697fb319555694453be3563e2797ead818d45701914496a56f8",
+    "actual_hash": "bfcdf15ec005c697fb319555694453be3563e2797ead818d45701914496a56f8"
+  },
+  "one_sided_date_move": {
+    "before": {
+      "hash": "bfcdf15ec005c697fb319555694453be3563e2797ead818d45701914496a56f8",
+      "rows": 2827,
+      "modified": "2026-12-03 18:19:10.874000+00:00"
+    },
+    "after": {
+      "hash": "bfcdf15ec005c697fb319555694453be3563e2797ead818d45701914496a56f8",
+      "rows": 2827,
+      "modified": "2026-12-03 18:19:10.874000+00:00"
+    },
+    "no_mutation": true
+  },
+  "two_sided_date_move": {
+    "full_recomputation_equal": true,
+    "expected_hash": "04844e433d1a7c731d4b10fb481a32a9b98806ee7a3f58f164749902d40d8f48",
+    "actual_hash": "04844e433d1a7c731d4b10fb481a32a9b98806ee7a3f58f164749902d40d8f48"
+  },
+  "active_job_recovery": {
+    "original_job_reconciled": {
+      "id": "m4_backfill_1543a3fac5670b8b2b6195e30b6ef8d3_20240131_7",
+      "state": "DONE",
+      "errors": null
+    },
+    "successor_partition_status": "NO_OP",
+    "old_fence": 7,
+    "new_fence": 8,
+    "stale_writer_refused_job": "56f2553f-29a0-49ec-9fec-2099513708cb",
+    "table_rows_after": 3026,
+    "normal_lease_seconds": 600,
+    "isolated_active_job_case_lease_seconds": 120
+  },
+  "final_independent_reference": {
+    "source": "independent original CSV recomputation, declared D-3/D-2 corrections and date move",
+    "expected_count": 3026,
+    "actual_count": 3026,
+    "expected_hash": "f3a4ba25654806d472d6aa04fe61e368674eff2e506cc73665fc23a64b22d860",
+    "actual_hash": "f3a4ba25654806d472d6aa04fe61e368674eff2e506cc73665fc23a64b22d860",
+    "duplicate_current_keys": 0
+  },
+  "untouched_partition_hashes": {
+    "four_date_late": {
+      "before": "58bb01d196041163067197a500feba486d463f65035ee6402f0e7b606eca43aa",
+      "after": "58bb01d196041163067197a500feba486d463f65035ee6402f0e7b606eca43aa"
+    },
+    "moved_both": {
+      "before": "02cbc99093dca0599b99f67d1da22c9a1b4f5beb0c6b317210a552eb1e70fb22",
+      "after": "02cbc99093dca0599b99f67d1da22c9a1b4f5beb0c6b317210a552eb1e70fb22"
+    },
+    "active_successor": {
+      "before": "04844e433d1a7c731d4b10fb481a32a9b98806ee7a3f58f164749902d40d8f48",
+      "after": "04844e433d1a7c731d4b10fb481a32a9b98806ee7a3f58f164749902d40d8f48"
+    }
+  }
+}
