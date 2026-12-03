@@ -10,6 +10,13 @@ real project identity is embedded. The default import window is December 25–31
 2025, chosen to bound local memory on the demonstration computer. Change both
 date parameters together and regenerate gold controls before claiming equality.
 The calendar remains complete for 2022–2026; dimension histories are imported.
+No report, page or visual calendar/date filter is declared in the committed PBIR.
+The imported fact population is the native query window, not a calendar selection.
+`USERELATIONSHIP` selects a relationship and does not invent a selected week:
+Collections by Order Date therefore sums all imported payment-date rows in the
+unfiltered calendar context. The delivery-role count uses the imported order-date
+cohort with non-null delivery dates, without an extra delivery-date week bound.
+The replacement receipt cites each DAX definition and native import by file/line.
 
 The model imports version-1 consumer views only. Synthetic natural business IDs
 are deterministic SHA-256 tokens; conformed surrogate keys remain unchanged.
