@@ -1,0 +1,27 @@
+{
+  "recorded_at_ict": "2026-12-03T11:05:30+07:00",
+  "status": "PASS",
+  "targets_checked": {
+    "m3_dev": {
+      "target_name": "m3_dev",
+      "dataset": "m3_dev",
+      "maximum_bytes_billed": 53687091200,
+      "job_execution_timeout_seconds": 900,
+      "dq_results_enabled": false,
+      "enabled_nodes": 2,
+      "enabled_legacy_nodes": 0,
+      "all_destinations_equal_m3_dev": true
+    },
+    "offline": {
+      "target_name": "offline",
+      "enabled_nodes": 125,
+      "enabled_m3_nodes": 0,
+      "legacy_selectors_preserved": true
+    }
+  },
+  "boundary_unit_tests": {
+    "suite": "tests/m3/test_cloud_boundary.py + tests/m3/test_raw_loader.py",
+    "passed": 11,
+    "failed": 0
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "phase": "M3.1",
+  "status": "PASS",
+  "project_id": "<PROJECT_ID>",
+  "dataset_id": "m3_dev",
+  "gcs_bucket": "<M3_BUCKET>",
+  "region": "us-central1",
+  "expiration_deadline_date": "2027-01-02",
+  "manifest_sha256": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+  "total_files": 365,
+  "total_data_bytes": 3113303710,
+  "total_physical_rows": 64518403,
+  "total_logical_rows": 64489240,
+  "initial_load": {
+    "duration_seconds": 878.952,
+    "uploaded_count": 365,
+    "noop_upload_count": 0,
+    "provenance_rows": 18
+  },
+  "idempotent_rerun": {
+    "duration_seconds": 79.739,
+    "uploaded_count": 0,
+    "noop_upload_count": 365,
+    "manifest_action": "NOOP",
+    "transfer_manifest_action": "NOOP",
+    "all_18_tables_noop": true
+  },
+  "dedupe_verification_query": {
+    "bytes_processed": 508749366,
+    "bytes_billed": 509607936,
+    "tables": {
+      "raw__load_provenance": {"physical_rows": 18, "distinct_pks": 18},
+      "raw_customers": {"physical_rows": 400000, "distinct_pks": 400000},
+      "raw_order_changes": {"physical_rows": 8028091, "distinct_pks": 8028091},
+      "raw_order_items": {"physical_rows": 20222836, "distinct_pks": 20202632},
+      "raw_orders": {"physical_rows": 4004004, "distinct_pks": 4000000},
+      "raw_payments": {"physical_rows": 4960573, "distinct_pks": 4955618}
+    }
+  },
+  "tables": {
+    "geography": {"physical_rows": 8, "logical_rows": 8, "duplicate_rows": 0, "input_file_bytes": 183, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "customers": {"physical_rows": 400000, "logical_rows": 400000, "duplicate_rows": 0, "input_file_bytes": 12807040, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "customer_segments": {"physical_rows": 480000, "logical_rows": 480000, "duplicate_rows": 0, "input_file_bytes": 15865580, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "products": {"physical_rows": 5000, "logical_rows": 5000, "duplicate_rows": 0, "input_file_bytes": 245875, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "orders": {"physical_rows": 4004004, "logical_rows": 4000000, "duplicate_rows": 4004, "input_file_bytes": 189912293, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "order_items": {"physical_rows": 20222836, "logical_rows": 20202632, "duplicate_rows": 20204, "input_file_bytes": 1014493537, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "payments": {"physical_rows": 4960573, "logical_rows": 4955618, "duplicate_rows": 4955, "input_file_bytes": 324443510, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "shipments": {"physical_rows": 3715756, "logical_rows": 3715756, "duplicate_rows": 0, "input_file_bytes": 247094262, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "returns": {"physical_rows": 696005, "logical_rows": 696005, "duplicate_rows": 0, "input_file_bytes": 41290791, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "inventory": {"physical_rows": 3655000, "logical_rows": 3655000, "duplicate_rows": 0, "input_file_bytes": 94228235, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "weather_daily": {"physical_rows": 5848, "logical_rows": 5848, "duplicate_rows": 0, "input_file_bytes": 173096, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "sellers": {"physical_rows": 50, "logical_rows": 50, "duplicate_rows": 0, "input_file_bytes": 1772, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "product_sellers": {"physical_rows": 10000, "logical_rows": 10000, "duplicate_rows": 0, "input_file_bytes": 245032, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "customer_changes": {"physical_rows": 480000, "logical_rows": 480000, "duplicate_rows": 0, "input_file_bytes": 26439702, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "promotions": {"physical_rows": 30, "logical_rows": 30, "duplicate_rows": 0, "input_file_bytes": 3216, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "order_promotions": {"physical_rows": 477797, "logical_rows": 477797, "duplicate_rows": 0, "input_file_bytes": 14053652, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "shipment_items": {"physical_rows": 17377405, "logical_rows": 17377405, "duplicate_rows": 0, "input_file_bytes": 486567964, "initial_action": "LOADED", "rerun_action": "NOOP"},
+    "order_changes": {"physical_rows": 8028091, "logical_rows": 8028091, "duplicate_rows": 0, "input_file_bytes": 645437970, "initial_action": "LOADED", "rerun_action": "NOOP"}
+  }
+}
