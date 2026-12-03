@@ -14,6 +14,60 @@ models:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
           where: order_date between date '2024-01-01' and date '2025-12-31'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: fulfilled_sales_proxy
+    description: Fulfilled sales proxy.
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: segment
+    description: Segment.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: category
+    description: Category.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    description: Province id.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_date
+    description: Order date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_id
+    description: Order id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
 - name: cmp_hub_customer
   description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
   columns:
@@ -26,6 +80,20 @@ models:
     - unique:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_id
+    description: Customer id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
 - name: cmp_hub_product
   description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
   columns:
@@ -38,6 +106,20 @@ models:
     - unique:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: product_id
+    description: Product id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
 - name: cmp_hub_order
   description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
   columns:
@@ -50,6 +132,20 @@ models:
     - unique:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_id
+    description: Order id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
 - name: cmp_sat_customer
   description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
   columns:
@@ -62,6 +158,44 @@ models:
     - unique:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: valid_to
+    description: Valid to.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: valid_from
+    description: Valid from.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: segment
+    description: Segment.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_hub_key
+    description: Customer hub key.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
 - name: cmp_sat_product
   description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
   columns:
@@ -74,6 +208,20 @@ models:
     - unique:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: category
+    description: Category.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
 - name: cmp_sat_order
   description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
   columns:
@@ -88,6 +236,28 @@ models:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
           where: order_date between date '2024-01-01' and date '2025-12-31'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    description: Province id.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_date
+    description: Order date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
 - name: cmp_link_order_line
   description: Learning comparison of the verified gold fixture; not an operational enterprise Data Vault.
   columns:
@@ -102,3 +272,57 @@ models:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
           where: order_date between date '2024-01-01' and date '2025-12-31'
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: fulfilled_sales_proxy
+    description: Fulfilled sales proxy.
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_date
+    description: Order date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_version_key
+    description: Customer version key.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_hub_key
+    description: Customer hub key.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: product_hub_key
+    description: Product hub key.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_hub_key
+    description: Order hub key.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30

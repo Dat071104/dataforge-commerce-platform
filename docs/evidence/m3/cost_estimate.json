@@ -1,0 +1,56 @@
+{
+  "status": "ESTIMATE_NOT_INVOICE",
+  "timestamp": "2026-12-03T09:17:23.379782+00:00",
+  "region": "us-central1",
+  "job_window_start": "2026-12-03T03:40:00Z",
+  "scope": "Same-user project jobs in batch window, including model/test/control/reviewer SELECT jobs and retries. SCRIPT parents excluded to avoid double counting. Not a per-principal universal audit or invoice.",
+  "usage": {
+    "jobs_without_SCRIPT_parents": 1154,
+    "bytes_processed": 515741373169,
+    "bytes_billed": 516815847424,
+    "slot_ms": 151389708,
+    "cache_hit_jobs": 73,
+    "current_logical_storage_bytes": 26603715674,
+    "bq_remaining_gib_hours_forecast": 17623.1420487245,
+    "gcs_live_bytes": 3113492963,
+    "gcs_soft_deleted_bytes_observed": 127110,
+    "gcs_remaining_gib_hours_forecast": 2073.0350169436647,
+    "gcs_additional_soft_delete_gib_hours_scenario": 487.14393543452024,
+    "known_minimum_object_insert_operations": 371,
+    "M3_VM_hours": 0
+  },
+  "rates_checked_on": "2026-12-03",
+  "rates": {
+    "BQ_analysis_USD_per_TiB": 6.25,
+    "BQ_active_logical_USD_per_GiB_hour": 3.1507e-05,
+    "GCS_standard_USD_per_GiB_hour": 2.7397e-05,
+    "GCS_classA_USD_per1000": 0.005,
+    "GCS_classB_USD_per1000": 0.0004
+  },
+  "sources": [
+    "https://cloud.google.com/bigquery/pricing",
+    "https://cloud.google.com/storage/pricing",
+    "https://docs.cloud.google.com/bigquery/docs/information-schema-jobs"
+  ],
+  "estimates_usd": {
+    "gross_analysis_before_free_tier": 2.937757968902588,
+    "remaining_BQ_current_footprint_forecast": 0.555252336529163,
+    "remaining_GCS_live_plus7daysoft_delete_scenario": 0.07014122275830513,
+    "known_minimum_classA_insert_operations": 0.001855,
+    "sum_of_these_components": 3.565006528190056
+  },
+  "formulae": {
+    "analysis": "bytes_billed/2^40*6.25",
+    "BQ_remaining": "sum(current_table_bytes/2^30*remaining_hours)*0.000031507",
+    "GCS_remaining": "sum(current_object_bytes/2^30*(remaining_lifecycle_hours+168))*0.000027397",
+    "known_minimum_inserts": "live_object_count/1000*0.005"
+  },
+  "limitations": [
+    "Free tiers,credits,discounts,tax and actual bill are not applied.",
+    "Storage numbers are forward forecasts at current footprint, not reconstructed historical byte-hours; removed/replaced tables and metadata overhead are not fully reconstructed.",
+    "GCS operation counts are a known minimum from surviving created objects, not full API-request accounting; metadata reads,retries and query-result network transfer are not fully priced.",
+    "Initial GCS uploads were ingress; same-region GCS-to-BigQuery loading is the approved path. No source-data export or new VM transfer path was used.",
+    "External owner VM/disks/projectSSHmetadata are NOT M3 and excluded; owner verifies their separate billing.",
+    "Final later gate/query jobs after this snapshot are outside this measured cutoff; invoices/billing export remain owner items."
+  ]
+}

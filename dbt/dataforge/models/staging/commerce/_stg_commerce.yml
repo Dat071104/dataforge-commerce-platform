@@ -1,39 +1,832 @@
 version: 2
-
 models:
-  - name: stg_commerce__geography
-    description: Staged Vietnamese province and region reference view.
-  - name: stg_commerce__customers
-    description: Staged customer snapshot view anchored by signup_date.
-  - name: stg_commerce__customer_segments
-    description: Staged customer segment history intervals.
-  - name: stg_commerce__customer_changes
-    description: Staged versioned customer segment and province change log.
-  - name: stg_commerce__products
-    description: Staged product catalog view with pricing and unit COGS.
-  - name: stg_commerce__sellers
-    description: Staged seller master view.
-  - name: stg_commerce__product_sellers
-    description: Staged product-to-seller assignment view.
-  - name: stg_commerce__promotions
-    description: Staged promotional campaign master view.
-  - name: stg_commerce__orders
-    description: Deduplicated order header view failing on conflicting PKs.
-  - name: stg_commerce__order_items
-    description: Deduplicated order line view failing on conflicting PKs.
-  - name: stg_commerce__payments
-    description: Deduplicated payment attempt view failing on conflicting PKs.
-  - name: stg_commerce__shipments
-    description: Staged order shipment view.
-  - name: stg_commerce__shipment_items
-    description: Staged shipment line item bridge view.
-  - name: stg_commerce__returns
-    description: Staged customer return and refund view.
-  - name: stg_commerce__order_promotions
-    description: Deduplicated order-to-promotion bridge staging view.
-  - name: stg_commerce__order_changes
-    description: Staged order CDC log ordered by change_seq.
-  - name: stg_commerce__inventory
-    description: Staged daily global product inventory view.
-  - name: stg_commerce__weather_daily
-    description: Staged synthetic daily weather observation view.
+- name: stg_commerce__geography
+  description: Staged Vietnamese province and region reference view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: region_name
+    description: Region name.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_name
+    description: Province name.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    description: Province id.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__customers
+  description: Staged customer snapshot view anchored by signup_date.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: segment
+    description: Segment.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_id
+    description: Customer id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    description: Province id.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: signup_date
+    description: Signup date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__customer_segments
+  description: Staged customer segment history intervals.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: segment
+    description: Segment.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_id
+    description: Customer id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: valid_to
+    description: Valid to.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: valid_from
+    description: Valid from.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__customer_changes
+  description: Staged versioned customer segment and province change log.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: segment
+    description: Segment.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_id
+    description: Customer id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: recorded_at
+    description: Recorded at.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: change_version
+    description: Change version.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    description: Province id.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: effective_from
+    description: Effective from.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__products
+  description: Staged product catalog view with pricing and unit COGS.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: subcategory
+    description: Subcategory.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: category
+    description: Category.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: product_id
+    description: Product id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: unit_cogs
+    description: Unit cogs.
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: base_price
+    description: Base price.
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__sellers
+  description: Staged seller master view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: seller_name
+    description: Seller name.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: seller_id
+    description: Seller id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__product_sellers
+  description: Staged product-to-seller assignment view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: seller_id
+    description: Seller id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: product_id
+    description: Product id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: is_primary
+    description: Is primary.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__promotions
+  description: Staged promotional campaign master view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: promotion_name
+    description: Promotion name.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: promotion_id
+    description: Promotion id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: discount_pct
+    description: Discount pct.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: end_date
+    description: End date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: start_date
+    description: Start date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__orders
+  description: Deduplicated order header view failing on conflicting PKs.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_status
+    description: Order status.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    description: Province id.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_date
+    description: Order date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_id
+    description: Customer id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_id
+    description: Order id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__order_items
+  description: Deduplicated order line view failing on conflicting PKs.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: discount_pct
+    description: Discount pct.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: unit_price
+    description: Unit price.
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: quantity
+    description: Quantity.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: product_id
+    description: Product id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_id
+    description: Order id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_item_id
+    description: Order item id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__payments
+  description: Deduplicated payment attempt view failing on conflicting PKs.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: payment_method
+    description: Payment method.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: payment_status
+    description: Payment status.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: payment_amount
+    description: Payment amount.
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: payment_date
+    description: Payment date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_id
+    description: Order id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: payment_id
+    description: Payment id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__shipments
+  description: Staged order shipment view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: carrier
+    description: Carrier.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: shipment_status
+    description: Shipment status.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_id
+    description: Order id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: shipment_id
+    description: Shipment id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: delivery_date
+    description: Delivery date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: ship_date
+    description: Ship date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__shipment_items
+  description: Staged shipment line item bridge view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_item_id
+    description: Order item id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: shipment_id
+    description: Shipment id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__returns
+  description: Staged customer return and refund view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: return_status
+    description: Return status.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_item_id
+    description: Order item id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: return_id
+    description: Return id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: refund_amount
+    description: Refund amount.
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: return_date
+    description: Return date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__order_promotions
+  description: Deduplicated order-to-promotion bridge staging view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: promotion_id
+    description: Promotion id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_id
+    description: Order id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__order_changes
+  description: Staged order CDC log ordered by change_seq.
+  columns:
+  - name: change_status
+    description: Change status.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: change_op
+    description: Change op.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_id
+    description: Order id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: recorded_at
+    description: Recorded at.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: updated_at
+    description: Updated at.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: change_seq
+    description: Change seq.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__inventory
+  description: Staged daily global product inventory view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: product_id
+    description: Product id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: reorder_point
+    description: Reorder point.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: quantity_in_stock
+    description: Quantity in stock.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: snapshot_date
+    description: Snapshot date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+- name: stg_commerce__weather_daily
+  description: Staged synthetic daily weather observation view.
+  columns:
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: weather_source
+    description: Weather source.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: temp_max_c
+    description: Temp max c.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: precipitation_mm
+    description: Precipitation mm.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: observation_date
+    description: Observation date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    description: Province id.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30

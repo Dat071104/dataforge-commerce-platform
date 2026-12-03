@@ -1,0 +1,1391 @@
+{
+  "status": "M3_SCOPED_CLOSEOUT_PASS",
+  "timestamp": "2026-12-03T09:17:23.379782+00:00",
+  "exit_code": 0,
+  "command_template": "Read-only inventories of exact batch dataset/bucket and Compute metadata; INFORMATION_SCHEMA job/partition controls; no external-resource mutation.",
+  "remaining_relations": [
+    {
+      "name": "bridge_order_promotion",
+      "kind": "TABLE",
+      "bytes": 89545050,
+      "rows": 477797,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:28:44.235000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "cmp_hub_customer",
+      "kind": "TABLE",
+      "bytes": 31200079,
+      "rows": 400001,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:29:36.573000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "cmp_hub_order",
+      "kind": "TABLE",
+      "bytes": 316000000,
+      "rows": 4000000,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:28:02.502000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "cmp_hub_product",
+      "kind": "TABLE",
+      "bytes": 375079,
+      "rows": 5001,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:29:30.820000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "cmp_link_order_line",
+      "kind": "TABLE",
+      "bytes": 6121397496,
+      "rows": 20202632,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:32:30.982000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "cmp_obt_order_line",
+      "kind": "TABLE",
+      "bytes": 1490314620,
+      "rows": 20202632,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:32:32.556000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "cmp_sat_customer",
+      "kind": "TABLE",
+      "bytes": 71543809,
+      "rows": 480001,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:29:43.280000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "cmp_sat_order",
+      "kind": "TABLE",
+      "bytes": 313440920,
+      "rows": 4000000,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:28:09.885000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "cmp_sat_product",
+      "kind": "TABLE",
+      "bytes": 379981,
+      "rows": 5001,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:29:31.869000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "dim_customer",
+      "kind": "TABLE",
+      "bytes": 56836606,
+      "rows": 480001,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:28:50.060000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "dim_date",
+      "kind": "TABLE",
+      "bytes": 140413,
+      "rows": 1826,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:09.452000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "dim_junk_flags",
+      "kind": "TABLE",
+      "bytes": 1521,
+      "rows": 16,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:28:10.114000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "dim_product",
+      "kind": "TABLE",
+      "bytes": 875433,
+      "rows": 5001,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T06:38:44.745000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "dim_promotion",
+      "kind": "TABLE",
+      "bytes": 4061,
+      "rows": 31,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:44.687000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "dim_province",
+      "kind": "TABLE",
+      "bytes": 822,
+      "rows": 9,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:38.960000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "fct_inventory_daily",
+      "kind": "TABLE",
+      "bytes": 394740000,
+      "rows": 3655000,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T06:40:24.885000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "fct_order_fulfillment",
+      "kind": "TABLE",
+      "bytes": 1137446267,
+      "rows": 4000000,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T06:40:34.393000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "fct_order_line",
+      "kind": "TABLE",
+      "bytes": 9726158758,
+      "rows": 20202632,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T06:40:44.091000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "fct_payment",
+      "kind": "TABLE",
+      "bytes": 1659135955,
+      "rows": 4955618,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T06:40:49.943000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "fct_return",
+      "kind": "TABLE",
+      "bytes": 289788186,
+      "rows": 696005,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T06:41:00.391000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "fct_weather_daily",
+      "kind": "TABLE",
+      "bytes": 760971,
+      "rows": 5848,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T06:41:02.360000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "int_commerce__customer_scd2_history",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:28:18.115000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "int_commerce__order_payments_agg",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:42.725000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "int_commerce__order_returns_agg",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:44.736000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "int_commerce__order_shipments_agg",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:49.109000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "int_commerce__orders_current",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:41.499000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "int_commerce__product_enriched",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:49.009000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "int_weather__daily_synthetic",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:28:20.502000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_bridge_order_promotion_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:04.104000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_dim_customer_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:00:59.473000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_dim_date_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:00:54.594000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_dim_junk_flags_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:02.596000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_dim_product_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:00:57.731000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_dim_promotion_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:01.018000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_dim_province_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:00:56.113000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_fct_inventory_daily_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:11.681000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_fct_order_fulfillment_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:10.213000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_fct_order_line_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:05.607000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_fct_payment_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:07.117000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_fct_return_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:08.708000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_fct_weather_daily_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:13.131000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_mart_order_reconciliation_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:14.558000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_bi_mart_sales_weather_daily_v1",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:01:16.357000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_order_reconciliation",
+      "kind": "TABLE",
+      "bytes": 1349528483,
+      "rows": 4000000,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:32:49.207000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "mart_sales_weather_daily",
+      "kind": "TABLE",
+      "bytes": 1088459,
+      "rows": 5848,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:32:45.405000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw__load_provenance",
+      "kind": "TABLE",
+      "bytes": 5128,
+      "rows": 18,
+      "expires": "2027-01-02T04:20:13.977000+00:00",
+      "created": "2026-12-03T04:20:15.867000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_customer_changes",
+      "kind": "TABLE",
+      "bytes": 23076486,
+      "rows": 480000,
+      "expires": "2027-01-02T04:19:25.850000+00:00",
+      "created": "2026-12-03T04:19:24.505000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_customer_segments",
+      "kind": "TABLE",
+      "bytes": 13943660,
+      "rows": 480000,
+      "expires": "2027-01-02T04:17:30.030000+00:00",
+      "created": "2026-12-03T04:17:25.004000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_customers",
+      "kind": "TABLE",
+      "bytes": 12806996,
+      "rows": 400000,
+      "expires": "2027-01-02T04:17:08.012000+00:00",
+      "created": "2026-12-03T04:17:08.442000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_geography",
+      "kind": "TABLE",
+      "bytes": 179,
+      "rows": 8,
+      "expires": "2027-01-02T04:17:02.076000+00:00",
+      "created": "2026-12-03T04:17:03.597000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_inventory",
+      "kind": "TABLE",
+      "bytes": 120615000,
+      "rows": 3655000,
+      "expires": "2027-01-02T04:18:48.747000+00:00",
+      "created": "2026-12-03T04:18:46.498000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_order_changes",
+      "kind": "TABLE",
+      "bytes": 421777034,
+      "rows": 8028091,
+      "expires": "2027-01-02T04:20:09.997000+00:00",
+      "created": "2026-12-03T04:20:08.939000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_order_items",
+      "kind": "TABLE",
+      "bytes": 1557158372,
+      "rows": 20222836,
+      "expires": "2027-01-02T04:18:02.285000+00:00",
+      "created": "2026-12-03T04:17:59.997000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_order_promotions",
+      "kind": "TABLE",
+      "bytes": 15008718,
+      "rows": 477797,
+      "expires": "2027-01-02T04:19:46.188000+00:00",
+      "created": "2026-12-03T04:19:45.411000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_orders",
+      "kind": "TABLE",
+      "bytes": 193915073,
+      "rows": 4004004,
+      "expires": "2027-01-02T04:17:47.541000+00:00",
+      "created": "2026-12-03T04:17:47.484000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_payments",
+      "kind": "TABLE",
+      "bytes": 354378496,
+      "rows": 4960573,
+      "expires": "2027-01-02T04:18:10.997000+00:00",
+      "created": "2026-12-03T04:18:10.928000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_product_sellers",
+      "kind": "TABLE",
+      "bytes": 220000,
+      "rows": 10000,
+      "expires": "2027-01-02T04:19:07.721000+00:00",
+      "created": "2026-12-03T04:19:08.973000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_products",
+      "kind": "TABLE",
+      "bytes": 350312,
+      "rows": 5000,
+      "expires": "2027-01-02T04:17:33.418000+00:00",
+      "created": "2026-12-03T04:17:35.498000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_promotions",
+      "kind": "TABLE",
+      "bytes": 1962,
+      "rows": 30,
+      "expires": "2027-01-02T04:19:34.006000+00:00",
+      "created": "2026-12-03T04:19:34.940000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_returns",
+      "kind": "TABLE",
+      "bytes": 45240325,
+      "rows": 696005,
+      "expires": "2027-01-02T04:18:34.237000+00:00",
+      "created": "2026-12-03T04:18:36.403000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_sellers",
+      "kind": "TABLE",
+      "bytes": 1850,
+      "rows": 50,
+      "expires": "2027-01-02T04:19:03.839000+00:00",
+      "created": "2026-12-03T04:19:05.801000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_shipment_items",
+      "kind": "TABLE",
+      "bytes": 521322150,
+      "rows": 17377405,
+      "expires": "2027-01-02T04:19:57.999000+00:00",
+      "created": "2026-12-03T04:19:55.959000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_shipments",
+      "kind": "TABLE",
+      "bytes": 239661310,
+      "rows": 3715756,
+      "expires": "2027-01-02T04:18:25.429000+00:00",
+      "created": "2026-12-03T04:18:24.310000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "raw_weather_daily",
+      "kind": "TABLE",
+      "bytes": 322371,
+      "rows": 5848,
+      "expires": "2027-01-02T04:19:00.554000+00:00",
+      "created": "2026-12-03T04:19:01.152000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "snap_m3_customer_daily",
+      "kind": "TABLE",
+      "bytes": 33206996,
+      "rows": 400000,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T06:42:45.225000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__customer_changes",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:08.326000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__customer_segments",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:10.472000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__customers",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:11.810000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__geography",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:12.376000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__inventory",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:13.450000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__order_changes",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:13.904000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__order_items",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:14.860000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__order_promotions",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:15.384000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__orders",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:16.360000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__payments",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:17.019000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__product_sellers",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:18.008000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__products",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:18.438000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__promotions",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:19.366000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__returns",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:20.041000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__sellers",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:20.898000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__shipment_items",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:21.722000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__shipments",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:22.292000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "stg_commerce__weather_daily",
+      "kind": "VIEW",
+      "bytes": 0,
+      "rows": 0,
+      "expires": "2027-01-02T00:00:00+00:00",
+      "created": "2026-12-03T08:27:51.018000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "test_smoke_customer_segments",
+      "kind": "TABLE",
+      "bytes": 52,
+      "rows": 2,
+      "expires": "2027-01-02T04:04:52.773000+00:00",
+      "created": "2026-12-03T04:04:54.401000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "test_smoke_order_changes",
+      "kind": "TABLE",
+      "bytes": 93,
+      "rows": 2,
+      "expires": "2027-01-02T04:05:13.585000+00:00",
+      "created": "2026-12-03T04:05:15.408000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "test_smoke_order_items",
+      "kind": "TABLE",
+      "bytes": 63,
+      "rows": 1,
+      "expires": "2027-01-02T04:04:59.244000+00:00",
+      "created": "2026-12-03T04:05:00.299000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    },
+    {
+      "name": "test_smoke_weather_daily",
+      "kind": "TABLE",
+      "bytes": 79,
+      "rows": 2,
+      "expires": "2027-01-02T04:05:07.694000+00:00",
+      "created": "2026-12-03T04:05:07.191000+00:00",
+      "labels": {
+        "phase": "m3",
+        "data_classification": "synthetic",
+        "managed_by": "codex",
+        "project": "dataforge",
+        "ttl": "2027-01-02"
+      }
+    }
+  ],
+  "landing": {
+    "bucket_alias": "M3_ISOLATED_BUCKET",
+    "live_objects": 371,
+    "live_bytes": 3113492963,
+    "soft_deleted_bytes_observed": 127110,
+    "retention": "Lifecycle Delete30days afterobjectcreation, then7daysoft-delete; no expiry extension",
+    "prefixes": [
+      "large-seed42",
+      "smoke-test"
+    ],
+    "earliest_lifecycle_delete": "2027-01-02T04:04:50.932000+00:00",
+    "latest_lifecycle_delete": "2027-01-02T04:36:19.847000+00:00"
+  },
+  "historical_partitions": [
+    {
+      "table_name": "fct_payment",
+      "nonempty_partitions": 731,
+      "earliest": "20240101",
+      "latest": "20251231"
+    },
+    {
+      "table_name": "fct_order_fulfillment",
+      "nonempty_partitions": 731,
+      "earliest": "20240101",
+      "latest": "20251231"
+    },
+    {
+      "table_name": "fct_order_line",
+      "nonempty_partitions": 731,
+      "earliest": "20240101",
+      "latest": "20251231"
+    },
+    {
+      "table_name": "fct_weather_daily",
+      "nonempty_partitions": 731,
+      "earliest": "20240101",
+      "latest": "20251231"
+    },
+    {
+      "table_name": "fct_inventory_daily",
+      "nonempty_partitions": 731,
+      "earliest": "20240101",
+      "latest": "20251231"
+    },
+    {
+      "table_name": "fct_return",
+      "nonempty_partitions": 726,
+      "earliest": "20240106",
+      "latest": "20251231"
+    }
+  ],
+  "scratch_cleanup": {
+    "legacy_proof_exact_tables": 28,
+    "failed_unit_exact_tables": 2,
+    "remaining_known_batch_scratch": 0,
+    "readback": "All exact deleted tables NotFound after verified creation/job provenance"
+  },
+  "protected_metadata": {
+    "datasets_compared": 16,
+    "buckets_compared": 3,
+    "scope": "Dataset location/labels and bucket labels compared with launch snapshot; no full content/IAM audit claim. No retained-resource writes by M3."
+  },
+  "compute": {
+    "M3_vm_count": 0,
+    "M3_disk_count": 0,
+    "M3_firewall_rules": 0,
+    "M3_ssh_scp_sessions": 0,
+    "M3_project_metadata_writes": 0,
+    "external_resource": {
+      "name": "pose-c4a",
+      "provenance": "EXTERNAL owner-created NOT M3; owner/orchestrator audit attribution",
+      "created_utc": "2026-12-03T08:16:37Z",
+      "client": "Owner account (principal redacted), gcloud from macOS",
+      "project_ssh_keys": "PRESENT EXTERNAL; audit writes08:13Z/08:26Z by owner gcloud compute ssh; no keyvalues published",
+      "action": "Untouched; excluded from M3 teardown and cost. Owner removes keys after SSH use and deletes VM/disk when done."
+    }
+  },
+  "scope_limit": "Project is not empty and project SSH keys are present from external owner work. M3 created no VMs, made no project metadata changes, and did no SSH/SCP."
+}

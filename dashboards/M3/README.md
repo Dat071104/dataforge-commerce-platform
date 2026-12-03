@@ -2,9 +2,9 @@
 
 **Desktop behavior NOT VERIFIED.** This PBIP/PBIR/TMDL pack has structural checks,
 not a completed Desktop refresh or RLS/DAX execution proof. H-5 remains pending
-until the four real H-5 captures and control comparison are recorded.
+Owner waived screenshots because of host RAM limits. W3-05 is PARTIAL; model structure and measure-definition SQL equivalents are verified in the replacement receipt, while Desktop rendering and DAX-engine execution remain NOT VERIFIED.
 
-Open `DataForgeM3/DataForgeM3.pbip` in Power BI Desktop. Configure `GcpProject`
+Optional later owner validation: open `DataForgeM3/DataForgeM3.pbip` on a machine with adequate RAM. During this batch no Desktop application is launched. Configure `GcpProject`
 locally and sign in through the supported BigQuery connector. No credential or
 real project identity is embedded. The default import window is December 25–31,
 2025, chosen to bound local memory on the demonstration computer. Change both
@@ -38,9 +38,9 @@ pattern is a scoped geography dimension filtering relevant facts; an HR extensio
 would substitute an authorized department dimension, and is not built here.
 
 [Gold controls](../../docs/evidence/m3/powerbi_gold_controls.json) cover the exact
-import window with no province filter and with HCM. H-5 must verify both, including
-the unchanged global-inventory control. Capture model view, View-as-role,
-fulfilled-sales-proxy page and the DAX/gold total comparison as real Desktop images.
+import window with no province filter and with HCM. The replacement [SQL/schema receipt](../../docs/evidence/m3/powerbi_h5_replacement.json) verifies both scopes, including
+the unchanged global-inventory control. Optional future Desktop checks are model view, View-as-role,
+fulfilled-sales-proxy page and DAX/gold total comparison. No real images were created for this batch.
 
 Connector and relationship references:
 

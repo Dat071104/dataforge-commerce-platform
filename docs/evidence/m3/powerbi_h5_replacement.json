@@ -1,0 +1,101 @@
+{
+  "status": "SQL_AND_STRUCTURE_PASS",
+  "timestamp": "2026-12-03T09:08:25.808906+00:00",
+  "exit_code": 0,
+  "owner_decision": "Screenshots waived2026-12-03duecriticalhostRAM; noDesktopappsopened and noREALimagescreated. PreviousBLOCKED_RAMcapture history retained.",
+  "command_template": "Read-only INFORMATION_SCHEMA endpoint/RLS audit; bounded equivalent SELECTs for every report/model measure on version1 safe views, all provinces and HCM.",
+  "tables": 15,
+  "relationships": 32,
+  "pages": 3,
+  "rls_column": "dim_province.province_id",
+  "schema_endpoints": "AllrelationshipandRLSfiltercolumnsexist in live safe-view schemas",
+  "import_window": [
+    "2025-12-25",
+    "2025-12-31"
+  ],
+  "measures": [
+    {
+      "name": "Fulfilled Sales Proxy",
+      "sql_control": "fulfilled_sales_proxy"
+    },
+    {
+      "name": "Net Ordered Value",
+      "sql_control": "net_ordered_value"
+    },
+    {
+      "name": "Gross Margin Proxy",
+      "sql_control": "gross_margin_proxy"
+    },
+    {
+      "name": "Delivered Orders",
+      "sql_control": "delivered_orders"
+    },
+    {
+      "name": "Average Order Value",
+      "sql_control": "average_order_value"
+    },
+    {
+      "name": "Campaign Allocated Sales",
+      "sql_control": "campaign_allocated_sales"
+    },
+    {
+      "name": "Collected Payments",
+      "sql_control": "collected_payments"
+    },
+    {
+      "name": "Collections by Order Date",
+      "sql_control": "collections_by_order_date"
+    },
+    {
+      "name": "Completed Refunds",
+      "sql_control": "completed_refunds"
+    },
+    {
+      "name": "Delivered Orders by Delivery Date",
+      "sql_control": "delivered_orders_by_delivery_date"
+    },
+    {
+      "name": "Global Inventory Last Date",
+      "sql_control": "global_inventory_last_date"
+    },
+    {
+      "name": "Rain Days",
+      "sql_control": "rain_days"
+    }
+  ],
+  "results": {
+    "all": {
+      "fulfilled_sales_proxy": "154241280500",
+      "net_ordered_value": "179234131500",
+      "gross_margin_proxy": "58274782500",
+      "delivered_orders": "33500",
+      "average_order_value": "4604217.328358209",
+      "collected_payments": "174344032500",
+      "collections_by_order_date": "154717728500",
+      "completed_refunds": "14029993500",
+      "delivered_orders_by_delivery_date": "33599",
+      "rain_days": "33",
+      "global_inventory_last_date": "1261195",
+      "campaign_allocated_sales": "32641960500"
+    },
+    "HCM": {
+      "fulfilled_sales_proxy": "54844322000",
+      "net_ordered_value": "63750920000",
+      "gross_margin_proxy": "20728124000",
+      "delivered_orders": "11927",
+      "average_order_value": "4598333.361281127",
+      "collected_payments": "62159062500",
+      "collections_by_order_date": "55004018500",
+      "completed_refunds": "4998105000",
+      "delivered_orders_by_delivery_date": "11960",
+      "rain_days": "6",
+      "global_inventory_last_date": "1261195",
+      "campaign_allocated_sales": "11848846500"
+    }
+  },
+  "bytes_billed": 281018368,
+  "desktop_rendering": "NOT VERIFIED (owner waived screenshots for RAM)",
+  "DAX_engine_execution": "NOT VERIFIED; SQL equivalents of frozen DAX definitions evaluated, notDesktop/DAXengine results",
+  "W3-05": "PARTIAL",
+  "optional_owner_item": "OpenDesktoplater on a machine with adequate RAM, refresh and compareDAX/render/RLS interactively."
+}

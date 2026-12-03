@@ -2531,8 +2531,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       calendar_year:
@@ -2847,8 +2847,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       order_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       order_date:
@@ -2960,8 +2960,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       payment_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       payment_date:
@@ -2970,8 +2970,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       order_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       order_date:
@@ -3053,8 +3053,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       return_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       return_date:
@@ -3063,8 +3063,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       order_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       order_date:
@@ -3141,8 +3141,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       ordered_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       ordered_date:
@@ -3151,8 +3151,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       first_paid_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       first_paid_date:
@@ -3161,8 +3161,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       first_shipped_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       first_shipped_date:
@@ -3171,8 +3171,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       last_delivered_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       last_delivered_date:
@@ -3254,8 +3254,8 @@ nodes:
     domain: commerce
     columns:
       snapshot_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       snapshot_date:
@@ -3292,8 +3292,8 @@ nodes:
     domain: weather
     columns:
       observation_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       observation_date:
@@ -3340,8 +3340,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       order_date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       order_date:
@@ -3448,8 +3448,8 @@ nodes:
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       date_key:
-        classification: confidential
-        pii_type: synthetic_business_token
+        classification: internal
+        pii_type: none
         purpose: Bounded synthetic BI consumer projection and metric reconciliation.
         retention_days: 30
       calendar_date:
