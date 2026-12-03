@@ -4,7 +4,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +31,12 @@ def main() -> None:
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--fail-after", choices=["upload", "load", "publish"])
     args = parser.parse_args()
+    code_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    if args.execute and subprocess.run(
+        ["git", "diff", "HEAD", "--quiet", "--", "scripts/m4_updated_at.py",
+         "src/dataforge/incremental/updated_at.py"], check=False,
+    ).returncode:
+        raise ValueError("commit reviewed controller/core before live execution")
     record = json.loads(args.parquet.with_suffix(".json").read_text(encoding="utf-8"))
     parquet_bytes = args.parquet.read_bytes()
     if hashlib.sha256(parquet_bytes).hexdigest() != record["parquet_sha256"]:
@@ -153,7 +161,7 @@ def main() -> None:
             try:
                 job = bq.get_job(job_id)
             except NotFound:
-                job = bq.query(sql, job_id=job_id, job_config=config)
+                job = bq.query(sql, job_id=job_id, job_config=config, job_retry=None)
         else:
             job = bq.query(sql, job_config=config)
         if not isinstance(job, bigquery.QueryJob) or job.query != sql or job.labels != LABELS:
@@ -177,9 +185,21 @@ def main() -> None:
       (s.pk,s.updated_at,s.business_date,s.amount,s.status,s.is_deleted);
     COMMIT TRANSACTION;"""
     query(merge_sql, f"m4_updated_at_publish_{identity}")
-    final = [SourceRow(**dict(row.items())) for row in query(
+    warehouse_rows = query(
         f"SELECT {FIELDS} FROM `{current}` WHERE business_date "
-        "BETWEEN DATE '2024-01-01' AND DATE '2025-12-31'")]
+        "BETWEEN DATE '2024-01-01' AND DATE '2025-12-31'")
+    final = []
+    for warehouse_row in warehouse_rows:
+        values = dict(warehouse_row.items())
+        amount = values["amount"]
+        if amount is not None:
+            # BigQuery's NUMERIC wire representation can have scale nine.
+            # Reject fractional-cent loss before restoring the source scale.
+            normalized = amount.quantize(Decimal("0.01"))
+            if normalized != amount:
+                raise ValueError("warehouse value would lose fractional cents")
+            values["amount"] = normalized
+        final.append(SourceRow(**values))
     if len({row.pk for row in final}) != len(final):
         raise ValueError("duplicate published current keys")
     final_hash = rows_hash(final)
@@ -198,6 +218,8 @@ def main() -> None:
           ON t.batch_id=s.batch_id WHEN NOT MATCHED THEN INSERT ROW""",
               f"m4_updated_at_checkpoint_{identity}")
     receipt = {"status": "VERIFIED", "batch_id": identity, "rows": len(final),
+               "headSha": code_sha, "source_receipt": record,
+               "controller_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                "row_hash": final_hash, "load_job": load_id, "jobs": jobs,
                "cursor": None if last is None else {"updated_at": last.updated_at.isoformat(),
                                                       "pk": last.pk}}
