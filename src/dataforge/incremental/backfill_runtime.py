@@ -34,7 +34,11 @@ def execute_plan(
 
     if plan["dataset"] != "m3_dev" or plan["entity"] != "m4_backfill_payments":
         raise ValueError("unapproved exact destination")
-    if isinstance(lease_seconds, bool) or not 60 <= lease_seconds <= 600:
+    if (
+        isinstance(lease_seconds, bool)
+        or not isinstance(lease_seconds, int)
+        or not 60 <= lease_seconds <= 600
+    ):
         raise ValueError("lease duration must be 60..600 seconds")
     if datetime.now(timezone.utc) >= DEADLINE:
         raise ValueError("approved retention expired")
@@ -118,7 +122,14 @@ def execute_plan(
             result["interrupted_job"] = job_id
             save()
             raise RuntimeError("INJECTED_ACTIVE_JOB_STOP; reconcile original submitted job")
-        output = list(job.result(timeout=900))
+        try:
+            output = list(job.result(timeout=900))
+        except Exception:
+            result["status"] = "QUERY_FAILED"
+            result["failed_job"] = job.job_id
+            result["failed_job_errors"] = job.errors
+            save()
+            raise
         result["jobs"].append(
             {
                 "id": job.job_id,
