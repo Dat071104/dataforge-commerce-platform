@@ -1,0 +1,27 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+ref table dim_date
+ref table dim_province
+ref table dim_product
+ref table dim_customer
+ref table dim_promotion
+ref table dim_junk_flags
+ref table bridge_order_promotion
+ref table fct_order_line
+ref table fct_payment
+ref table fct_return
+ref table fct_order_fulfillment
+ref table fct_inventory_daily
+ref table fct_weather_daily
+ref table mart_order_reconciliation
+ref table mart_sales_weather_daily
+
+ref role HCM_Province_Viewer

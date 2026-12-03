@@ -1,0 +1,52 @@
+table bridge_order_promotion
+	lineageTag: 5c02ba12-d34e-5c0e-9df5-114ad19fd4d5
+
+	column order_promotion_bridge_key
+		dataType: string
+		lineageTag: 8bca1dbb-2a6f-57c2-9ba6-4dc703508230
+		summarizeBy: none
+		sourceColumn: order_promotion_bridge_key
+		isHidden
+
+	column order_id
+		dataType: string
+		lineageTag: 60ff1281-ef1e-56e4-9695-628c805c42c7
+		summarizeBy: none
+		sourceColumn: order_id
+		isHidden
+
+	column promotion_key
+		dataType: string
+		lineageTag: f672d76b-3be5-56fd-b545-e2ed0ceebb28
+		summarizeBy: none
+		sourceColumn: promotion_key
+		isHidden
+
+	column promotion_id
+		dataType: string
+		lineageTag: ed08f45f-26db-56a5-adac-3a3eb58ad5da
+		summarizeBy: none
+		sourceColumn: promotion_id
+		isHidden
+
+	column order_promotion_count
+		dataType: int64
+		lineageTag: ca24bc42-5748-550f-82ac-cdf566a3e71d
+		summarizeBy: none
+		sourceColumn: order_promotion_count
+
+	column allocation_weight
+		dataType: double
+		lineageTag: 38ab2023-019d-56f9-8bb9-f7fbec07efca
+		summarizeBy: none
+		sourceColumn: allocation_weight
+
+	partition bridge_order_promotion = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `order_promotion_bridge_key`, `order_id`, `promotion_key`, `promotion_id`, `order_promotion_count`, `allocation_weight` FROM `" & GcpProject & ".m3_dev.mart_bi_bridge_order_promotion_v1`", null, [EnableFolding=true])
+			in
+			    Result

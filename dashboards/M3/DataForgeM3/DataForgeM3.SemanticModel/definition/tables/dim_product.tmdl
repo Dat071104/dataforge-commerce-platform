@@ -1,0 +1,75 @@
+table dim_product
+	lineageTag: d731e6af-6827-5789-b3a1-62c8843ad8f8
+
+	column product_key
+		dataType: string
+		lineageTag: c03cbb1a-5cfd-5ac2-9d19-bb9d6f676ae6
+		summarizeBy: none
+		sourceColumn: product_key
+		isHidden
+
+	column product_id
+		dataType: string
+		lineageTag: 13370941-df38-5539-a2f5-ba5a6f52e9ea
+		summarizeBy: none
+		sourceColumn: product_id
+		isHidden
+
+	column category
+		dataType: string
+		lineageTag: 3b036a2c-d165-599f-8e46-dba3b1211425
+		summarizeBy: none
+		sourceColumn: category
+
+	column subcategory
+		dataType: string
+		lineageTag: f8855691-9d92-5fdb-afde-9677fefd1a22
+		summarizeBy: none
+		sourceColumn: subcategory
+
+	column base_price
+		dataType: decimal
+		lineageTag: 2829889b-fdd9-57b7-873f-51efdf43e308
+		summarizeBy: none
+		sourceColumn: base_price
+
+	column unit_cogs
+		dataType: decimal
+		lineageTag: ab0ebe52-9853-593a-8598-dcda3b93d0d3
+		summarizeBy: none
+		sourceColumn: unit_cogs
+
+	column primary_seller_id
+		dataType: string
+		lineageTag: 4787ecad-988a-5ecc-a85f-ba7d2e084e56
+		summarizeBy: none
+		sourceColumn: primary_seller_id
+		isHidden
+
+	column primary_seller_name
+		dataType: string
+		lineageTag: 552c4737-30d0-5b9f-9b30-c432e3cb96d9
+		summarizeBy: none
+		sourceColumn: primary_seller_name
+
+	column is_inferred
+		dataType: boolean
+		lineageTag: b2c30e51-98e3-5a8c-bd51-f2786ece0020
+		summarizeBy: none
+		sourceColumn: is_inferred
+
+	column is_unknown
+		dataType: boolean
+		lineageTag: d785e51b-95ac-5ec9-b894-1956c297b12a
+		summarizeBy: none
+		sourceColumn: is_unknown
+
+	partition dim_product = m
+		mode: import
+		source =
+			let
+			    Source = GoogleBigQuery.Database([BillingProject=GcpProject]),
+			    Project = Source{[Name=GcpProject]}[Data],
+			    Result = Value.NativeQuery(Project, "SELECT `product_key`, `product_id`, `category`, `subcategory`, `base_price`, `unit_cogs`, `primary_seller_id`, `primary_seller_name`, `is_inferred`, `is_unknown` FROM `" & GcpProject & ".m3_dev.mart_bi_dim_product_v1`", null, [EnableFolding=true])
+			in
+			    Result

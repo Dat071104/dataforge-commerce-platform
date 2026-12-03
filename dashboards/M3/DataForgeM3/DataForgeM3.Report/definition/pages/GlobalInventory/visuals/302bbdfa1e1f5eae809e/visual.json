@@ -1,0 +1,54 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
+  "name": "302bbdfa1e1f5eae809e",
+  "position": {
+    "x": 60,
+    "y": 100,
+    "z": 0,
+    "width": 520,
+    "height": 160,
+    "tabOrder": 0
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "fct_inventory_daily"
+                    }
+                  },
+                  "Property": "Global Inventory Last Date"
+                }
+              },
+              "queryRef": "fct_inventory_daily.Global Inventory Last Date",
+              "nativeQueryRef": "Global Inventory Last Date",
+              "displayName": "Global Inventory Last Date"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true,
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
