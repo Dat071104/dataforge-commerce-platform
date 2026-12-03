@@ -142,7 +142,12 @@
     ]
   },
   "bytes_billed": 943718400,
-  "remaining_scratch_tables": 28,
+  "remaining_scratch_tables": 0,
   "scratch_expiry": "2027-01-02T00:00:00Z",
-  "limitation": "Bounded retained-source compatibility proof; no claim about full source population or Mini2 large-seed parity. Retained sources read only; scratch cleanup remains at batch close."
+  "limitation": "Bounded retained-source compatibility proof; no full-population claim. Sources were read-only. Scratch objects deleted after accepted comparison.",
+  "scratch_cleanup": {
+    "status": "PASS",
+    "exact_tables_deleted": 28,
+    "provenance": "All exact identities, creation times and batch labels verified before deletion; all28readbackNotFound"
+  }
 }
