@@ -13,19 +13,76 @@
     )
 }}
 
-select
-    cast(format_date('%Y%m%d', i.snapshot_date) as int64) as snapshot_date_key,
-    i.snapshot_date,
-    coalesce(dp.product_key, {{ m3_unknown_key() }}) as product_key,
-    i.product_id,
-    i.quantity_in_stock,
-    i.reorder_point,
-    (i.quantity_in_stock <= i.reorder_point) as is_below_reorder
-from {{ ref('stg_commerce__inventory') }} as i
-left join {{ ref('dim_product') }} as dp
-    on
-        i.product_id = dp.product_id
-        and not dp.is_unknown
+with m3_current_output as (
+    select
+        cast(format_date('%Y%m%d', i.snapshot_date) as int64)
+            as snapshot_date_key,
+        i.snapshot_date,
+        coalesce(dp.product_key, {{ m3_unknown_key() }}) as product_key,
+        i.product_id,
+        i.quantity_in_stock,
+        i.reorder_point,
+        (i.quantity_in_stock <= i.reorder_point) as is_below_reorder
+    from {{ ref('stg_commerce__inventory') }} as i
+    left join {{ ref('dim_product') }} as dp
+        on
+            i.product_id = dp.product_id
+            and not dp.is_unknown
+)
 {% if is_incremental() %}
-    where {{ m3_incremental_date_filter('i.snapshot_date') }}
+    ,
+
+    m3_prior_output as (
+        select *
+        from {{ this }}
+        where snapshot_date between date '2022-01-01' and date '2026-12-31'
+    ),
+
+    m3_old_history as (
+        select to_json_string(t) as row_value
+        from m3_prior_output as t
+        where not ({{ m3_incremental_date_filter('snapshot_date') }})
+    ),
+
+    m3_new_history as (
+        select to_json_string(t) as row_value
+        from m3_current_output as t
+        where not ({{ m3_incremental_date_filter('snapshot_date') }})
+    ),
+
+    m3_removed_history as (
+        select row_value from m3_old_history
+        except distinct
+        select row_value from m3_new_history
+    ),
+
+    m3_added_history as (
+        select row_value from m3_new_history
+        except distinct
+        select row_value from m3_old_history
+    ),
+
+    m3_empty_replacement_dates as (
+        select distinct snapshot_date
+        from m3_prior_output
+        where {{ m3_incremental_date_filter('snapshot_date') }}
+        except distinct
+        select distinct snapshot_date from m3_current_output
+    )
+{% endif %}
+
+select *
+from m3_current_output
+{% if is_incremental() %}
+    where case
+        when
+            exists (select 1 from m3_removed_history)
+            or exists (select 1 from m3_added_history)
+            or exists (select 1 from m3_empty_replacement_dates)
+            then
+                error(
+                    'History changed: full rebuild required'
+                )
+        else {{ m3_incremental_date_filter('snapshot_date') }}
+    end
 {% endif %}

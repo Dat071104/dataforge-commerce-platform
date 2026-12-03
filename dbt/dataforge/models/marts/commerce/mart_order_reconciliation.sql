@@ -79,3 +79,4 @@ left join payments_by_order as p
     on f.order_id = p.order_id
 left join returns_by_order as r
     on f.order_id = r.order_id
+where f.ordered_date between date '2022-01-01' and date '2026-12-31'

@@ -3,6 +3,11 @@
         materialized='incremental',
         incremental_strategy='merge',
         unique_key='order_id',
+        require_partition_filter=true,
+        incremental_predicates=[
+            "DBT_INTERNAL_DEST.ordered_date between date '2022-01-01'"
+            ~ " and date '2026-12-31'"
+        ],
         partition_by={
             'field': 'ordered_date',
             'data_type': 'date',
@@ -41,13 +46,6 @@ with orders_scope as (
         on o.order_id = pay.order_id
     left join {{ ref('int_commerce__order_shipments_agg') }} as ship
         on o.order_id = ship.order_id
-    {% if is_incremental() %}
-        where
-            {{ m3_incremental_date_filter('o.order_date') }}
-            or {{ m3_incremental_date_filter('pay.last_payment_date') }}
-            or {{ m3_incremental_date_filter('ship.first_shipped_date') }}
-            or {{ m3_incremental_date_filter('ship.last_delivered_date') }}
-    {% endif %}
 )
 
 select
@@ -91,3 +89,19 @@ left join {{ ref('dim_customer') }} as dc
         and not dc.is_unknown
         and b.ordered_date >= dc.valid_from
         and (dc.valid_to is null or b.ordered_date < dc.valid_to)
+
+{% if is_incremental() %}
+    where case
+        when exists (
+            select 1
+            from {{ this }} as prior_order
+            left join {{ ref('int_commerce__orders_current') }} as current_order
+                on prior_order.order_id = current_order.order_id
+            where
+                prior_order.ordered_date
+                between date '2022-01-01' and date '2026-12-31'
+                and current_order.order_id is null
+        ) then error('Removed order requires explicit full fulfillment rebuild')
+        else true
+    end
+{% endif %}

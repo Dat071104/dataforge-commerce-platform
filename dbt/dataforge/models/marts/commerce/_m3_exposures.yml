@@ -24,6 +24,5 @@ exposures:
       - ref('mart_order_reconciliation', v=1)
     owner:
       name: DataForge Analytics Engineering
-      email: analytics-engineering@example.invalid
     config:
       enabled: "{{ target.name == 'm3_dev' or (var('m3_docs_enabled', false) | as_bool) }}"
