@@ -11,7 +11,8 @@ select
     snapshot_date,
     quantity_in_stock,
     reorder_point,
-    product_id
+    product_id,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'snapshot_date, product_id',

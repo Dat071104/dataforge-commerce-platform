@@ -1,9 +1,6 @@
 {{
     config(
-        materialized='incremental',
-        incremental_strategy='merge',
-        unique_key='customer_key',
-        on_schema_change='fail',
+        materialized='table',
         cluster_by=['customer_id', 'is_current']
     )
 }}
@@ -40,7 +37,7 @@ inferred_customers as (
         {{ m3_inferred_key('r.customer_id') }} as customer_key,
         r.customer_id,
         'Unknown' as segment,
-        -1 as province_id,
+        '__unknown__' as province_id,
         cast(null as date) as signup_date,
         date '1900-01-01' as valid_from,
         cast(null as date) as valid_to,
@@ -59,7 +56,7 @@ unknown_customer as (
         {{ m3_unknown_key() }} as customer_key,
         '__unknown__' as customer_id,
         'Unknown' as segment,
-        -1 as province_id,
+        '__unknown__' as province_id,
         cast(null as date) as signup_date,
         date '1900-01-01' as valid_from,
         cast(null as date) as valid_to,

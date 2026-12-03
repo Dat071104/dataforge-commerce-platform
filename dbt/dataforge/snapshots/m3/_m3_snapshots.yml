@@ -1,0 +1,12 @@
+version: 2
+
+snapshots:
+  - name: snap_m3_customer_daily
+    description: Ongoing current-customer changes; business-effective bulk history is modeled separately.
+    relation: ref('stg_commerce__customers')
+    config:
+      schema: m3_dev
+      unique_key: customer_id
+      strategy: check
+      check_cols: [segment, province_id]
+      hard_deletes: invalidate

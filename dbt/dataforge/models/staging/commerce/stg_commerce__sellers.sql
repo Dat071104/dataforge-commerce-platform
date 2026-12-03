@@ -7,7 +7,8 @@ with src as (
 
 select
     seller_id,
-    seller_name
+    seller_name,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'seller_id',

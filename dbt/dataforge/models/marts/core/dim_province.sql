@@ -14,7 +14,7 @@ with known_provinces as (
 unknown_province as (
     select
         {{ m3_unknown_key() }} as province_key,
-        -1 as province_id,
+        '__unknown__' as province_id,
         'Unknown' as province_name,
         'Unknown' as region_name,
         false as is_inferred,

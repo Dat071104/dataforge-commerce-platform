@@ -15,7 +15,8 @@ select
     shipment_id,
     order_id,
     shipment_status,
-    carrier
+    carrier,
+    false as is_deleted
 from src
 {{ m3_dedupe_qualify(
     'shipment_id',
