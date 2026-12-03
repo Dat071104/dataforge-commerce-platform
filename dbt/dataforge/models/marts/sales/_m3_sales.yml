@@ -1,39 +1,110 @@
 version: 2
-
 models:
-  - name: mart_sales_weather_daily
-    description: Contracted v1 province-day sales proxy and synthetic weather mart.
-    latest_version: 1
+- name: mart_sales_weather_daily
+  description: Contracted v1 province-day sales proxy and synthetic weather mart.
+  latest_version: 1
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: precipitation_mm
+    data_type: numeric
     config:
-      contract:
-        enforced: true
-    columns:
-      - name: precipitation_mm
-        data_type: numeric
-      - name: temp_max_c
-        data_type: numeric
-      - name: is_rain_day
-        data_type: bool
-      - name: date_key
-        data_type: int64
-      - name: calendar_date
-        data_type: date
-      - name: province_key
-        data_type: string
-      - name: province_id
-        data_type: string
-      - name: delivered_order_count
-        data_type: int64
-      - name: fulfilled_sales_proxy
-        data_type: numeric
-      - name: fulfilled_cogs_proxy
-        data_type: numeric
-      - name: gross_margin_proxy
-        data_type: numeric
-      - name: weather_source
-        data_type: string
-    versions:
-      - v: 1
-        defined_in: mart_sales_weather_daily
-        config:
-          alias: mart_sales_weather_daily
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: temp_max_c
+    data_type: numeric
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: is_rain_day
+    data_type: bool
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: date_key
+    data_type: int64
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: calendar_date
+    data_type: date
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_key
+    data_type: string
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    data_type: string
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: delivered_order_count
+    data_type: int64
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: fulfilled_sales_proxy
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: fulfilled_cogs_proxy
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: gross_margin_proxy
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: weather_source
+    data_type: string
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  versions:
+  - v: 1
+    defined_in: mart_sales_weather_daily
+    config:
+      alias: mart_sales_weather_daily

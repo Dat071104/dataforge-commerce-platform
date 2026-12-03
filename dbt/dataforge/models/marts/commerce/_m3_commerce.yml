@@ -1,53 +1,166 @@
 version: 2
-
 models:
-  - name: mart_order_reconciliation
-    description: Contracted v1 per-order financial reconciliation mart.
-    latest_version: 1
+- name: mart_order_reconciliation
+  description: Contracted v1 per-order financial reconciliation mart.
+  latest_version: 1
+  config:
+    contract:
+      enforced: true
+  columns:
+  - name: order_id
+    data_type: string
     config:
-      contract:
-        enforced: true
-    columns:
-      - name: order_id
-        data_type: string
-      - name: order_date_key
-        data_type: int64
-      - name: order_date
-        data_type: date
-      - name: customer_key
-        data_type: string
-      - name: province_key
-        data_type: string
-      - name: province_id
-        data_type: string
-      - name: order_status
-        data_type: string
-      - name: is_deleted
-        data_type: bool
-      - name: net_ordered_value
-        data_type: numeric
-      - name: fulfilled_sales_proxy
-        data_type: numeric
-      - name: fulfilled_cogs_proxy
-        data_type: numeric
-      - name: gross_margin_proxy
-        data_type: numeric
-      - name: attempted_payment_amount
-        data_type: numeric
-      - name: collected_amount
-        data_type: numeric
-      - name: payment_attempt_count
-        data_type: int64
-      - name: refund_amount
-        data_type: numeric
-      - name: completed_refund_amount
-        data_type: numeric
-      - name: return_count
-        data_type: int64
-      - name: collection_variance
-        data_type: numeric
-    versions:
-      - v: 1
-        defined_in: mart_order_reconciliation
-        config:
-          alias: mart_order_reconciliation
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_date_key
+    data_type: int64
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_date
+    data_type: date
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_key
+    data_type: string
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_key
+    data_type: string
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    data_type: string
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: order_status
+    data_type: string
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: is_deleted
+    data_type: bool
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: net_ordered_value
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: fulfilled_sales_proxy
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: fulfilled_cogs_proxy
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: gross_margin_proxy
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: attempted_payment_amount
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: collected_amount
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: payment_attempt_count
+    data_type: int64
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: refund_amount
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: completed_refund_amount
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: return_count
+    data_type: int64
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: collection_variance
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  versions:
+  - v: 1
+    defined_in: mart_order_reconciliation
+    config:
+      alias: mart_order_reconciliation

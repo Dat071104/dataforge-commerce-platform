@@ -13,7 +13,14 @@
   "runtime_enforcement": "PENDING for confidential business-identifier policy enforcement; no suitable existing tag reference for these fields was identified. No tag, taxonomy, data-policy or IAM changes made.",
   "raw_access_denial": "NOT VERIFIED; no independently authorized principal test available. Projection views alone do not prove denial.",
   "hr": "Salary and national-ID logical tag hooks declared unused; no HR entities/data.",
-  "desktop": "PENDING H-5 due low RAM; Power BI was not opened by the initial plugin session.",
+  "desktop": "NOT VERIFIED; owner waived screenshots due RAM, replaced by live schema endpoint and SQL measure equivalence controls.",
   "powerbi_model_tree_sha256": "002c6a9ddf6ea3fc1427f2dc73ca71ff25193ffb5665301e593c22267df2ff82",
-  "scope": "Metadata/projection controls only; no legal or authorization-completion claim."
+  "scope": "Metadata/projection controls only; no legal or authorization-completion claim.",
+  "classification": {
+    "nodes": 83,
+    "columns": 646,
+    "complete": 646,
+    "dbt_meta_checked": true
+  },
+  "H5_replacement": "./powerbi_h5_replacement.json"
 }

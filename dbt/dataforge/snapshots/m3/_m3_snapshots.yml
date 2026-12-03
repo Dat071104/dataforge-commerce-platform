@@ -1,12 +1,86 @@
 version: 2
-
 snapshots:
-  - name: snap_m3_customer_daily
-    description: Ongoing current-customer changes; business-effective bulk history is modeled separately.
-    relation: ref('stg_commerce__customers')
+- name: snap_m3_customer_daily
+  description: Ongoing current-customer changes; business-effective bulk history is modeled separately.
+  relation: ref('stg_commerce__customers')
+  config:
+    schema: m3_dev
+    unique_key: customer_id
+    strategy: check
+    check_cols:
+    - segment
+    - province_id
+    hard_deletes: invalidate
+  columns:
+  - name: dbt_valid_to
+    description: Dbt valid to.
     config:
-      schema: m3_dev
-      unique_key: customer_id
-      strategy: check
-      check_cols: [segment, province_id]
-      hard_deletes: invalidate
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: dbt_valid_from
+    description: Dbt valid from.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: dbt_updated_at
+    description: Dbt updated at.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: dbt_scd_id
+    description: Dbt scd id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: is_deleted
+    description: Is deleted.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: segment
+    description: Segment.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: customer_id
+    description: Customer id.
+    config:
+      meta:
+        classification: confidential
+        pii_type: synthetic_business_identifier
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: province_id
+    description: Province id.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: signup_date
+    description: Signup date.
+    config:
+      meta:
+        classification: internal
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30

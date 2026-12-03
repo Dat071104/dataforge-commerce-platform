@@ -32,8 +32,8 @@ sources:
       description: Version1 synthetic consumer date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: calendar_year
@@ -584,8 +584,8 @@ sources:
       description: Version1 synthetic consumer order date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: order_date
@@ -785,8 +785,8 @@ sources:
       description: Version1 synthetic consumer payment date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: payment_date
@@ -803,8 +803,8 @@ sources:
       description: Version1 synthetic consumer order date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: order_date
@@ -950,8 +950,8 @@ sources:
       description: Version1 synthetic consumer return date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: return_date
@@ -968,8 +968,8 @@ sources:
       description: Version1 synthetic consumer order date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: order_date
@@ -1106,8 +1106,8 @@ sources:
       description: Version1 synthetic consumer ordered date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: ordered_date
@@ -1124,8 +1124,8 @@ sources:
       description: Version1 synthetic consumer first paid date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: first_paid_date
@@ -1142,8 +1142,8 @@ sources:
       description: Version1 synthetic consumer first shipped date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: first_shipped_date
@@ -1160,8 +1160,8 @@ sources:
       description: Version1 synthetic consumer last delivered date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: last_delivered_date
@@ -1307,8 +1307,8 @@ sources:
       description: Version1 synthetic consumer snapshot date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: snapshot_date
@@ -1373,8 +1373,8 @@ sources:
       description: Version1 synthetic consumer observation date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: observation_date
@@ -1457,8 +1457,8 @@ sources:
       description: Version1 synthetic consumer order date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: order_date
@@ -1649,8 +1649,8 @@ sources:
       description: Version1 synthetic consumer date key.
       config:
         meta:
-          classification: confidential
-          pii_type: synthetic_business_token
+          classification: internal
+          pii_type: none
           purpose: Bounded synthetic BI consumer projection and metric reconciliation.
           retention_days: 30
     - name: calendar_date
