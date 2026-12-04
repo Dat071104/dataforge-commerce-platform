@@ -5,11 +5,16 @@ from contextlib import closing
 from pathlib import Path
 
 from run_scheduler_harness import (
+    DEFAULT_SCENARIOS,
     _backfill_failure_diagnostics,
     _backfill_poll_should_stop,
+    _parse_args,
     _redact_task_log_line,
+    _scheduler_harness_env,
     _task_instances_for_runs,
     _task_log_excerpt,
+    pending_operation_pokes,
+    sensor_poke_interval_seconds,
 )
 
 
@@ -158,6 +163,64 @@ class BackfillDiagnosticTests(unittest.TestCase):
             self.assertIn(
                 "<redacted-email>", diagnostics["task_log_excerpts"][0]["excerpt"]
             )
+
+    def test_reschedule_timing_keeps_headroom_over_scheduler_heartbeat(self) -> None:
+        for scenario in DEFAULT_SCENARIOS:
+            interval = sensor_poke_interval_seconds(scenario)
+            self.assertGreaterEqual(interval, 10, msg=scenario)
+
+        # Deadline alert fires after 2 s; 10 s pending poke exceeds it while
+        # avoiding both 1 s and 5 s reschedule race windows.
+        deadline_wait = pending_operation_pokes("deadline") * sensor_poke_interval_seconds(
+            "deadline"
+        )
+        self.assertGreater(deadline_wait, 2)
+        self.assertLess(deadline_wait, 60)
+        self.assertEqual(pending_operation_pokes("backfill"), 1)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            backfill_env = _scheduler_harness_env(
+                scenario="backfill",
+                home=root,
+                database=root / "airflow.db",
+                ledger_path=root / "ledger.jsonl",
+                state_dir=root / "state",
+                base_env={},
+            )
+            self.assertEqual(
+                backfill_env["AIRFLOW__DAG_PROCESSOR__MIN_FILE_PROCESS_INTERVAL"], "30"
+            )
+            self.assertEqual(backfill_env["AIRFLOW__SCHEDULER__SCHEDULER_HEARTBEAT_SEC"], "2")
+            self.assertEqual(backfill_env["AIRFLOW__SCHEDULER__USE_JOB_SCHEDULE"], "False")
+            self.assertEqual(backfill_env["AIRFLOW__CORE__PARALLELISM"], "1")
+
+            deadline_env = _scheduler_harness_env(
+                scenario="deadline",
+                home=root,
+                database=root / "airflow.db",
+                ledger_path=root / "ledger.jsonl",
+                state_dir=root / "state",
+                base_env={},
+            )
+            self.assertEqual(deadline_env["AIRFLOW__CORE__PARALLELISM"], "2")
+            self.assertEqual(deadline_env["AIRFLOW__SCHEDULER__USE_JOB_SCHEDULE"], "True")
+
+    def test_cli_args_preserve_default_scenarios_and_bound_repeat(self) -> None:
+        default_args = _parse_args([])
+        self.assertEqual(tuple(default_args.scenarios), DEFAULT_SCENARIOS)
+        self.assertEqual(default_args.repeat, 1)
+
+        repeated = _parse_args(["--scenarios", "backfill", "retry_once", "--repeat", "3"])
+        self.assertEqual(repeated.scenarios, ["backfill", "retry_once"])
+        self.assertEqual(repeated.repeat, 3)
+
+        with self.assertRaises(SystemExit):
+            _parse_args(["--repeat", "0"])
+        with self.assertRaises(SystemExit):
+            _parse_args(["--repeat", "11"])
+        with self.assertRaises(SystemExit):
+            _parse_args(["--scenarios", "unknown_scenario"])
 
 
 if __name__ == "__main__":

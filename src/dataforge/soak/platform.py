@@ -1,0 +1,265 @@
+"""Pure domain orchestration contracts and no-cloud dry-run for M5 daily soak."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from dataforge.generator_v2.hr import raise_not_implemented
+
+DOMAINS: tuple[str, ...] = ("commerce", "weather")
+HR_EXTENSION_HOOK = "hr"
+SOAK_TIMEZONE = "Asia/Ho_Chi_Minh"
+SOAK_SLO_HOUR_ICT = 10
+SOAK_SLO_MINUTE_ICT = 0
+
+ALLOWED_SOAK_DATASETS = frozenset(
+    {"m_soak_raw", "m_soak_core", "m_soak_marts", "m_soak_dq"}
+)
+PROTECTED_DATASETS = frozenset(
+    {
+        "dataforge_dq",
+        "dbt_scd2_proof_history",
+        "dbt_scd2_proof_input",
+        "dbt_weather_mini3",
+        "dbt_weather_mini3_full",
+        "dbt_week7",
+        "dbt_week7_full",
+        "gold",
+        "gold_weather_mini3",
+        "gold_week7",
+        "m3_dev",
+        "ops",
+        "pii_safe",
+        "restricted_pii",
+        "silver",
+        "staging",
+        "weather_mini3",
+    }
+)
+
+ORDERED_STAGES: tuple[str, ...] = (
+    "generator_daily",
+    "pg16_load",
+    "incremental_extract_bronze",
+    "weather_cloud_run",
+    "dbt_candidate_build",
+    "dq_gates_shadow",
+    "wap_publish",
+    "write_run_metadata",
+    "notify_soak_status",
+)
+
+
+@dataclass(frozen=True)
+class DailyRunSpec:
+    """Frozen business/schedule coordinates for one M5 daily soak DagRun."""
+
+    run_id: str
+    dag_run_id: str
+    logical_date: date
+    business_date: date
+    as_of: datetime
+    lookback_days: int
+    dq_mode: str = "warn"
+    dry_run: bool = True
+    domains: tuple[str, ...] = DOMAINS
+    slo_deadline_ict: datetime | None = None
+    slo_deadline_utc: datetime | None = None
+
+
+def compute_slo_deadline(logical_date: date | datetime) -> tuple[datetime, datetime]:
+    """Return absolute (10:00 ICT, UTC) publication SLO deadline on the run's logical date."""
+    ict_tz = ZoneInfo(SOAK_TIMEZONE)
+    if isinstance(logical_date, datetime):
+        localized = (
+            logical_date.astimezone(ict_tz)
+            if logical_date.tzinfo is not None
+            else logical_date.replace(tzinfo=ict_tz)
+        )
+        run_day = localized.date()
+    else:
+        run_day = logical_date
+    deadline_ict = datetime(
+        run_day.year,
+        run_day.month,
+        run_day.day,
+        SOAK_SLO_HOUR_ICT,
+        SOAK_SLO_MINUTE_ICT,
+        0,
+        tzinfo=ict_tz,
+    )
+    return deadline_ict, deadline_ict.astimezone(timezone.utc)
+
+
+@dataclass(frozen=True)
+class RunMetadataRecord:
+    """Durable metadata row contract for m_soak_dq.run_metadata."""
+
+    run_id: str
+    dag_run_id: str
+    logical_date: str
+    business_date: str
+    started_at: str
+    ended_at: str
+    layer_counts: dict[str, int]
+    expected_controls: dict[str, int]
+    actual_controls: dict[str, int]
+    gate_verdicts: dict[str, str]
+    job_ids: list[str]
+    billed_bytes: int
+    slot_ms: int
+    publication_version: str
+    status: str
+    error: str | None
+    head_sha: str
+    image_digest: str
+    contract_version: str
+    estimated_cost_usd: float
+
+
+def validate_soak_dataset(dataset: str) -> str:
+    """Fail closed if a soak path attempts to write outside m_soak_*."""
+    cleaned = dataset.strip()
+    if cleaned in PROTECTED_DATASETS:
+        raise ValueError(f"refusing write to protected dataset: {cleaned}")
+    if cleaned not in ALLOWED_SOAK_DATASETS:
+        raise ValueError(f"dataset {cleaned!r} is outside allowed M5 soak destinations")
+    return cleaned
+
+
+def resolve_domain_stage_tasks(domains: tuple[str, ...] = DOMAINS) -> dict[str, tuple[str, ...]]:
+    """Build domain-scoped ingestion/extract task IDs from DOMAINS; HR stays unimplemented."""
+    if not domains:
+        raise ValueError("at least one soak domain must be configured")
+    mapping: dict[str, tuple[str, ...]] = {}
+    for domain in domains:
+        if domain == HR_EXTENSION_HOOK:
+            raise_not_implemented()
+        if domain == "commerce":
+            mapping[domain] = (
+                "commerce_generator_daily",
+                "commerce_pg16_load",
+                "commerce_incremental_extract_bronze",
+            )
+        elif domain == "weather":
+            mapping[domain] = ("weather_cloud_run",)
+        else:
+            raise ValueError(f"unsupported soak domain: {domain}")
+    return mapping
+
+
+def build_run_spec(
+    *,
+    logical_date: date,
+    dag_run_id: str,
+    business_date: date | None = None,
+    lookback_days: int = 1,
+    dq_mode: str = "warn",
+    dry_run: bool = True,
+    domains: tuple[str, ...] = DOMAINS,
+) -> DailyRunSpec:
+    """Validate and freeze daily soak execution inputs without reading cloud state."""
+    if dq_mode not in {"warn", "block"}:
+        raise ValueError("dq_mode must be 'warn' or 'block'")
+    if isinstance(lookback_days, bool) or lookback_days < 0 or lookback_days > 30:
+        raise ValueError("lookback_days must be between 0 and 30")
+    resolved_business = (
+        business_date if business_date is not None else logical_date - timedelta(days=1)
+    )
+    if resolved_business > logical_date:
+        raise ValueError("business_date cannot exceed logical_date")
+    resolve_domain_stage_tasks(domains)
+    run_id = hashlib.sha256(f"m5:{dag_run_id}:{logical_date.isoformat()}".encode()).hexdigest()[:24]
+    as_of = datetime(
+        logical_date.year, logical_date.month, logical_date.day, 2, 0, 0, tzinfo=timezone.utc
+    )
+    deadline_ict, deadline_utc = compute_slo_deadline(logical_date)
+    return DailyRunSpec(
+        run_id=run_id,
+        dag_run_id=dag_run_id,
+        logical_date=logical_date,
+        business_date=resolved_business,
+        as_of=as_of,
+        lookback_days=lookback_days,
+        dq_mode=dq_mode,
+        dry_run=dry_run,
+        domains=domains,
+        slo_deadline_ict=deadline_ict,
+        slo_deadline_utc=deadline_utc,
+    )
+
+
+def run_local_dry_run(
+    logical_date: date,
+    *,
+    dag_run_id: str = "manual__local_dry_run",
+    domains: tuple[str, ...] = DOMAINS,
+    dq_mode: str = "warn",
+) -> dict[str, Any]:
+    """Execute a complete no-cloud local dry run of the M5 soak task sequence."""
+    spec = build_run_spec(
+        logical_date=logical_date,
+        dag_run_id=dag_run_id,
+        dq_mode=dq_mode,
+        dry_run=True,
+        domains=domains,
+    )
+    domain_tasks = resolve_domain_stage_tasks(spec.domains)
+    for target in ("m_soak_raw", "m_soak_core", "m_soak_marts", "m_soak_dq"):
+        validate_soak_dataset(target)
+
+    executed_stages: list[str] = list(ORDERED_STAGES)
+    started = spec.as_of.isoformat().replace("+00:00", "Z")
+    ended = (spec.as_of + timedelta(seconds=42)).isoformat().replace("+00:00", "Z")
+    metadata = RunMetadataRecord(
+        run_id=spec.run_id,
+        dag_run_id=spec.dag_run_id,
+        logical_date=spec.logical_date.isoformat(),
+        business_date=spec.business_date.isoformat(),
+        started_at=started,
+        ended_at=ended,
+        layer_counts={"raw": 0, "core": 0, "marts": 0, "dq": 0},
+        expected_controls={"commerce_orders": 0, "weather_rows": 0},
+        actual_controls={"commerce_orders": 0, "weather_rows": 0},
+        gate_verdicts={"G0": "DRY_RUN", "G1": "DRY_RUN", "G2": "DRY_RUN"},
+        job_ids=[],
+        billed_bytes=0,
+        slot_ms=0,
+        publication_version=f"dryrun-skeleton-{spec.run_id[:12]}",
+        status="DRY_RUN_SKELETON",
+        error=None,
+        head_sha="local-dry-run",
+        image_digest="local-dry-run",
+        contract_version="1.0.0",
+        estimated_cost_usd=0.0,
+    )
+    heartbeat = {
+        "event_type": "SOAK_HEARTBEAT",
+        "phase": "m5",
+        "run_id": spec.run_id,
+        "logical_date": spec.logical_date.isoformat(),
+        "slo_deadline_ict": spec.slo_deadline_ict.isoformat() if spec.slo_deadline_ict else None,
+        "slo_deadline_utc": spec.slo_deadline_utc.isoformat().replace("+00:00", "Z")
+        if spec.slo_deadline_utc
+        else None,
+        "status": metadata.status,
+        "skeleton": True,
+        "severity": "INFO",
+    }
+    return {
+        "dry_run": True,
+        "cloud_writes": 0,
+        "domains": list(spec.domains),
+        "domain_tasks": {k: list(v) for k, v in domain_tasks.items()},
+        "ordered_stages": executed_stages,
+        "run_metadata": asdict(metadata),
+        "heartbeat_event": heartbeat,
+        "receipt_digest": hashlib.sha256(
+            json.dumps(asdict(metadata), sort_keys=True).encode("utf-8")
+        ).hexdigest(),
+    }

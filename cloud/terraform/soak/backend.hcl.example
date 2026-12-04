@@ -1,0 +1,5 @@
+# Private backend config example for cloud/terraform/soak.
+# Copy to a private backend.hcl (gitignored) and supply the dedicated soak state bucket.
+
+bucket = "your-gcp-project-id-dataforge-m5-state-m5token1"
+prefix = "m5/soak"

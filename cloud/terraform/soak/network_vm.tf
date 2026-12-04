@@ -1,0 +1,209 @@
+resource "google_compute_network" "soak" {
+  count                   = var.enable_vm ? 1 : 0
+  project                 = var.project_id
+  name                    = "dataforge-m5-${var.run_token}"
+  auto_create_subnetworks = false
+  routing_mode            = "REGIONAL"
+
+  depends_on = [google_project_service.soak]
+}
+
+resource "google_compute_subnetwork" "soak" {
+  count                    = var.enable_vm ? 1 : 0
+  project                  = var.project_id
+  name                     = "dataforge-m5-${var.run_token}"
+  region                   = var.region
+  network                  = google_compute_network.soak[0].id
+  ip_cidr_range            = var.subnet_cidr
+  private_ip_google_access = true
+}
+
+resource "google_compute_router" "soak" {
+  count   = var.enable_vm ? 1 : 0
+  project = var.project_id
+  name    = "dataforge-m5-${var.run_token}"
+  region  = var.region
+  network = google_compute_network.soak[0].id
+
+  bgp {
+    asn = 64515
+  }
+}
+
+resource "google_compute_router_nat" "soak" {
+  count                              = var.enable_vm ? 1 : 0
+  project                            = var.project_id
+  name                               = "dataforge-m5-${var.run_token}"
+  router                             = google_compute_router.soak[0].name
+  region                             = var.region
+  nat_ip_allocate_option             = "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat = "LIST_OF_SUBNETWORKS"
+
+  subnetwork {
+    name                    = google_compute_subnetwork.soak[0].id
+    source_ip_ranges_to_nat = ["ALL_IP_RANGES"]
+  }
+
+  log_config {
+    enable = true
+    filter = "ERRORS_ONLY"
+  }
+}
+
+resource "google_compute_firewall" "allow_iap" {
+  count       = var.enable_vm ? 1 : 0
+  project     = var.project_id
+  name        = "m5-${var.run_token}-allow-iap"
+  network     = google_compute_network.soak[0].name
+  description = "Only IAP TCP forwarding can reach soak Airflow SSH and UI ports."
+  direction   = "INGRESS"
+  priority    = 800
+  source_ranges = [
+    "35.235.240.0/20",
+  ]
+  target_tags = ["dataforge-m5-${var.run_token}"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["22", "8080"]
+  }
+}
+
+resource "google_compute_firewall" "deny_public_admin" {
+  count         = var.enable_vm ? 1 : 0
+  project       = var.project_id
+  name          = "m5-${var.run_token}-deny-public-admin"
+  network       = google_compute_network.soak[0].name
+  description   = "Explicitly deny public SSH, UI, and RDP access below IAP allow priority."
+  direction     = "INGRESS"
+  priority      = 2000
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["dataforge-m5-${var.run_token}"]
+
+  deny {
+    protocol = "tcp"
+    ports    = ["22", "8080", "3389"]
+  }
+}
+
+resource "google_compute_disk" "soak_data" {
+  count   = var.enable_vm ? 1 : 0
+  project = var.project_id
+  name    = "dataforge-m5-data-${var.run_token}"
+  zone    = var.zone
+  type    = "pd-balanced"
+  size    = 40
+  labels  = local.common_labels
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [google_project_service.soak]
+}
+
+resource "google_compute_resource_policy" "soak_window" {
+  count       = var.enable_schedule ? 1 : 0
+  project     = var.project_id
+  name        = "m5-${var.run_token}-window"
+  region      = var.region
+  description = "Finite 14-day daily start/stop schedule for the M5 soak VM."
+
+  instance_schedule_policy {
+    vm_start_schedule {
+      schedule = var.schedule_vm_start_cron
+    }
+    vm_stop_schedule {
+      schedule = var.schedule_vm_stop_cron
+    }
+    time_zone       = var.schedule_time_zone
+    start_time      = var.t0_timestamp
+    expiration_time = local.e_timestamp
+  }
+
+  depends_on = [google_project_service.soak]
+}
+
+# Note on desired_status and Stage (c) first boot:
+# Do not rely on desired_status = "TERMINATED" to block initial create-time boot or fight Compute Engine
+# schedule state transitions. When Stage (c) creates this VM (enable_schedule=false, airflow_dag_enabled=false,
+# DAG is_paused_upon_creation=True), the instance boots once with real verified AR images, initializes the 40 GiB
+# data disk and PG16/Airflow runtime for bounded smoke, and stops explicitly or via the 4h (14400s) STOP backstop.
+resource "google_compute_instance" "soak_airflow" {
+  count                     = var.enable_vm ? 1 : 0
+  project                   = var.project_id
+  name                      = "dataforge-m5-airflow-${var.run_token}"
+  zone                      = var.zone
+  machine_type              = "e2-standard-2"
+  allow_stopping_for_update = true
+  deletion_protection       = false
+  tags                      = ["dataforge-m5-${var.run_token}"]
+  labels                    = local.common_labels
+
+  boot_disk {
+    auto_delete = true
+    initialize_params {
+      image  = var.boot_image
+      size   = 20
+      type   = "pd-balanced"
+      labels = local.common_labels
+    }
+  }
+
+  attached_disk {
+    source      = google_compute_disk.soak_data[0].self_link
+    device_name = "dataforge-soak-data"
+  }
+
+  network_interface {
+    subnetwork = google_compute_subnetwork.soak[0].id
+    # Deliberately no access_config: IAP-only, no external IP.
+  }
+
+  service_account {
+    email  = google_service_account.airflow[0].email
+    scopes = ["cloud-platform"]
+  }
+
+  metadata = {
+    enable-oslogin                  = "TRUE"
+    block-project-ssh-keys          = "TRUE"
+    dataforge-airflow-image         = var.airflow_image
+    dataforge-weather-cloud-enabled = tostring(var.airflow_dag_enabled)
+    dataforge-soak-token            = var.run_token
+    dataforge-soak-start-date       = local.soak_start_date
+    soak-e-timestamp                = local.e_timestamp
+    soak-r-timestamp                = local.r_timestamp
+  }
+
+  metadata_startup_script = local.airflow_startup_script
+  resource_policies       = var.enable_schedule ? [google_compute_resource_policy.soak_window[0].self_link] : []
+
+  scheduling {
+    automatic_restart           = true
+    on_host_maintenance         = "MIGRATE"
+    instance_termination_action = "STOP"
+
+    # Four-hour per-start runtime backstop so a missed stop event stops instead of deleting persistent PG/Airflow state.
+    max_run_duration {
+      seconds = 14400
+    }
+  }
+
+  shielded_instance_config {
+    enable_secure_boot          = true
+    enable_vtpm                 = true
+    enable_integrity_monitoring = true
+  }
+
+  depends_on = [
+    google_compute_router_nat.soak,
+    google_compute_firewall.allow_iap,
+    google_compute_firewall.deny_public_admin,
+    google_project_iam_member.airflow_job_user,
+    google_project_iam_member.airflow_log_writer,
+    google_project_iam_member.airflow_metric_writer,
+    google_artifact_registry_repository_iam_member.airflow_ar_reader,
+    google_secret_manager_secret_version.soak,
+  ]
+}

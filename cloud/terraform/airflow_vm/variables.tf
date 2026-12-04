@@ -99,10 +99,10 @@ variable "airflow_image" {
 
   validation {
     condition = var.airflow_image == null || can(regex(
-      "^${var.region}-docker\\.pkg\\.dev/${var.project_id}/dataforge-week7/airflow@sha256:[0-9a-f]{64}$",
+      "^${var.region}-docker\\.pkg\\.dev/${var.project_id}/[a-z0-9-]+/[a-z0-9-]+@sha256:[0-9a-f]{64}$",
       var.airflow_image
     ))
-    error_message = "airflow_image must be a digest-pinned image in the approved project's Week-7 repository."
+    error_message = "airflow_image must be a digest-pinned image in the approved project's Artifact Registry."
   }
 }
 
@@ -137,13 +137,13 @@ variable "destroy_by" {
 }
 
 variable "machine_type" {
-  description = "C4-authorized VM shape. e2-medium is the approved maximum."
+  description = "VM shape. Week-7 default is e2-medium; soak_mode allows e2-standard-2."
   type        = string
   default     = "e2-medium"
 
   validation {
-    condition     = contains(["e2-micro", "e2-small", "e2-medium"], var.machine_type)
-    error_message = "Choose e2-medium or a smaller shared-core VM."
+    condition     = contains(["e2-micro", "e2-small", "e2-medium", "e2-standard-2"], var.machine_type)
+    error_message = "Choose e2-micro, e2-small, e2-medium, or (in soak_mode) e2-standard-2."
   }
 }
 
@@ -165,10 +165,11 @@ variable "boot_image" {
 }
 
 variable "airflow_secret_payloads" {
-  description = "One-time generated secret payloads keyed by the three approved secret IDs. Values use provider write-only secret_data_wo and are never output."
+  description = "Ephemeral one-time generated secret payloads keyed by the approved secret IDs. Values use provider write-only secret_data_wo and never enter state or saved plan files."
   type        = map(string)
   default     = {}
   sensitive   = true
+  ephemeral   = true
 }
 
 variable "airflow_secret_data_version" {
@@ -180,4 +181,170 @@ variable "airflow_secret_data_version" {
     condition     = var.airflow_secret_data_version >= 1
     error_message = "airflow_secret_data_version must be a positive integer."
   }
+}
+
+variable "soak_mode" {
+  description = "Opt-in M5 soak options (allows e2-standard-2, persistent data disk, schedule, and 4h STOP backstop). Keeps Week-7 defaults when false."
+  type        = bool
+  default     = false
+}
+
+variable "soak_token" {
+  description = "Eight-character lowercase alphanumeric soak token when soak_mode = true."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.soak_token == null || can(regex("^[a-z0-9]{8}$", var.soak_token))
+    error_message = "soak_token must be exactly 8 lowercase alphanumeric characters."
+  }
+}
+
+variable "resource_prefix" {
+  description = "Name prefix for network, firewall, disk, and VM resources. Preserves Week-7 default."
+  type        = string
+  default     = "dataforge-week7-airflow"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{2,40}[a-z0-9]$", var.resource_prefix))
+    error_message = "resource_prefix must be a lowercase GCP resource prefix."
+  }
+}
+
+variable "artifact_repository" {
+  description = "Artifact Registry repository ID holding the digest-pinned Airflow image."
+  type        = string
+  default     = "dataforge-week7"
+}
+
+variable "secret_prefix" {
+  description = "Secret Manager secret ID prefix. Week-7 default is 'airflow'."
+  type        = string
+  default     = "airflow"
+}
+
+variable "phase_label" {
+  description = "Phase label applied to VM and Secret Manager resources."
+  type        = string
+  default     = "week7"
+}
+
+variable "extra_labels" {
+  description = "Optional additional labels (for example G7 soak labels) merged onto VM/disk/secret resources."
+  type        = map(string)
+  default     = {}
+}
+
+variable "boot_disk_type" {
+  description = "Boot disk type. Week-7 default is pd-standard; M5 soak uses pd-balanced."
+  type        = string
+  default     = "pd-standard"
+
+  validation {
+    condition     = contains(["pd-standard", "pd-balanced", "pd-ssd"], var.boot_disk_type)
+    error_message = "boot_disk_type must be pd-standard, pd-balanced, or pd-ssd."
+  }
+}
+
+variable "data_disk_size_gb" {
+  description = "Optional persistent data disk size in GiB (0 disables attachment, preserving Week-7 default)."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.data_disk_size_gb == 0 || (var.data_disk_size_gb >= 10 && var.data_disk_size_gb <= 100 && floor(var.data_disk_size_gb) == var.data_disk_size_gb)
+    error_message = "data_disk_size_gb must be 0 or an integer in 10..100 GiB."
+  }
+}
+
+variable "data_disk_type" {
+  description = "Persistent data disk type when data_disk_size_gb > 0."
+  type        = string
+  default     = "pd-balanced"
+}
+
+variable "termination_action" {
+  description = "Instance termination action at max_run_duration. Week-7 uses DELETE; M5 soak uses STOP."
+  type        = string
+  default     = "DELETE"
+
+  validation {
+    condition     = contains(["DELETE", "STOP"], var.termination_action)
+    error_message = "termination_action must be DELETE or STOP."
+  }
+}
+
+variable "max_run_duration_seconds" {
+  description = "Per-start/lifetime runtime backstop in seconds. Week-7 default is 432000 (120h); M5 soak uses 14400 (4h)."
+  type        = number
+  default     = 432000
+
+  validation {
+    condition     = var.max_run_duration_seconds >= 3600 && var.max_run_duration_seconds <= 432000
+    error_message = "max_run_duration_seconds must be between 3600 and 432000."
+  }
+}
+
+variable "deny_public_admin_firewall" {
+  description = "When true, creates an explicit 0.0.0.0/0 deny rule for TCP 22/8080/3389 below IAP allow (priority 2000)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_schedule" {
+  description = "Attach a finite Compute Engine instance start/stop schedule policy. Defaults false for Week 7."
+  type        = bool
+  default     = false
+}
+
+variable "schedule_policy_name" {
+  description = "Name of the Compute Engine instance schedule policy when enable_schedule is true."
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "schedule_vm_start_cron" {
+  description = "Cron schedule for VM start in schedule_time_zone."
+  type        = string
+  default     = "15 8 * * *"
+}
+
+variable "schedule_vm_stop_cron" {
+  description = "Cron schedule for VM stop in schedule_time_zone."
+  type        = string
+  default     = "15 11 * * *"
+}
+
+variable "schedule_time_zone" {
+  description = "IANA time zone for the Compute Engine instance schedule."
+  type        = string
+  default     = "Asia/Ho_Chi_Minh"
+}
+
+variable "schedule_start_time" {
+  description = "RFC3339 UTC timestamp for schedule initiation (T0)."
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "schedule_expiration_time" {
+  description = "RFC3339 UTC timestamp for schedule expiration (E)."
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "grant_compute_service_agent_schedule_role" {
+  description = "Grant compute.instances.start/stop on this VM to the Compute Engine Service Agent."
+  type        = bool
+  default     = false
+}
+
+variable "schedule_role_id" {
+  description = "Custom role ID for instance-scoped Compute Engine schedule start/stop permissions."
+  type        = string
+  default     = "m5ScheduleStartStop"
 }
