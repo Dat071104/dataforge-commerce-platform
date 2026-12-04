@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -297,18 +297,21 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
             task_id: str,
             state: str,
             *,
-            exception: BaseException | None = None,
-            duration: float | None = None,
-            execution_timeout: timedelta | None = None,
             xcom_store: dict[tuple[str, str], object] | None = None,
         ) -> None:
             self.task_id = task_id
             self.state = state
-            self.exception = exception
-            self.duration = duration
-            self.execution_timeout = execution_timeout
+            self.dag_id = "dataforge_daily_platform"
             self.try_number = 1
             self._xcom = xcom_store if xcom_store is not None else {}
+
+        def get_task_states(
+            self, *, dag_id: str, run_ids: list[str], task_ids: list[str]
+        ) -> dict[str, dict[str, str]]:
+            assert dag_id == "dataforge_daily_platform"
+            assert run_ids == [dag_run_obj.run_id]
+            assert set(task_ids) == set(tasks) - {"write_run_metadata", "notify_soak_status"}
+            return {run_ids[0]: {ti.task_id: ti.state for ti in ti_states}}
 
         def xcom_push(self, *, key: str, value: object) -> None:
             self._xcom[(self.task_id, key)] = value
@@ -334,7 +337,6 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
         run_type="scheduled",
         logical_date=logical_dt,
         state="running",
-        get_task_instances=lambda: list(ti_states),
     )
     finalizer_ti = _FakeTI("write_run_metadata", "running", xcom_store=xcom_store)
     monkeypatch.setattr(
@@ -357,12 +359,11 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
         _FakeTI(
             "wap_publish",
             "failed",
-            exception=RuntimeError("wap atomic swap aborted"),
             xcom_store=xcom_store,
         ),
     ]
     dag_mod.local_soak_failure_log(
-        {"dag_run": dag_run_obj, "task_instance": ti_states[-1], "exception": ti_states[-1].exception}
+        {"dag_run": dag_run_obj, "task_instance": ti_states[-1], "exception": RuntimeError("wap atomic swap aborted")}
     )
     failed_meta = tasks["write_run_metadata"].fn(spec, None)
     assert required_props.issubset(failed_meta.keys())
@@ -382,13 +383,10 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
     timed_out_ti = _FakeTI(
         "dbt_candidate_build",
         "failed",
-        exception=_AirflowTaskTimeout("execution timeout 25m"),
-        duration=1500.5,
-        execution_timeout=timedelta(minutes=25),
         xcom_store=xcom_store,
     )
     dag_mod.local_soak_failure_log(
-        {"dag_run": dag_run_obj, "task_instance": timed_out_ti, "exception": timed_out_ti.exception}
+        {"dag_run": dag_run_obj, "task_instance": timed_out_ti, "exception": _AirflowTaskTimeout("execution timeout 25m")}
     )
     ti_states[:] = [
         _FakeTI("resolve_soak_run", "success", xcom_store=xcom_store),
@@ -406,19 +404,22 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
     with pytest.raises(SoakBoundaryError, match="TIMEOUT"):
         tasks["notify_soak_status"].fn(timeout_meta)
 
-    # Case 3: TI timeout detected via duration >= execution_timeout even with zero callback XCom
+    # Case 3: SDK states have no duration/exception fields. Read the real
+    # TimeoutError callback signal rather than guessing from elapsed runtime.
     xcom_store.clear()
     ti_states[:] = [
         _FakeTI("resolve_soak_run", "success", xcom_store=xcom_store),
         _FakeTI(
             "commerce_pg16_load",
             "failed",
-            duration=1201.0,
-            execution_timeout=timedelta(minutes=20),
             xcom_store=xcom_store,
         ),
         _FakeTI("wap_publish", "upstream_failed", xcom_store=xcom_store),
     ]
+    dag_mod.local_soak_failure_log({
+        "dag_run": dag_run_obj, "task_instance": ti_states[1],
+        "exception": TimeoutError("load task timeout"),
+    })
     dur_timeout_meta = tasks["write_run_metadata"].fn(spec, None)
     assert dur_timeout_meta["status"] == "TIMEOUT"
     assert "commerce_pg16_load" in str(dur_timeout_meta["error"])
@@ -429,7 +430,6 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
         _FakeTI(
             "resolve_soak_run",
             "failed",
-            exception=ValueError("non-canonical logical date"),
             xcom_store=xcom_store,
         ),
         _FakeTI("dbt_candidate_build", "upstream_failed", xcom_store=xcom_store),

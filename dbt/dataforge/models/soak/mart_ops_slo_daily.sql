@@ -6,6 +6,19 @@
     )
 }}
 
+{% set control_object_pattern %}
+CONCAT(
+    r'^[ \t\r\n]*\{[ \t\r\n]*(?:',
+    r'"commerce_orders"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,18})',
+    r'[ \t\r\n]*,[ \t\r\n]*',
+    r'"weather_rows"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,18})',
+    r'|"weather_rows"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,18})',
+    r'[ \t\r\n]*,[ \t\r\n]*',
+    r'"commerce_orders"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,18})',
+    r')[ \t\r\n]*\}[ \t\r\n]*$'
+)
+{% endset %}
+
 WITH spine AS (
     SELECT
         soak_date,
@@ -93,80 +106,40 @@ evaluated_raw AS (
         sp.run_id AS scheduled_run_id,
         sp.published_at,
         sp.slo_deadline_utc AS stored_slo_deadline_utc,
+        -- See docs/ops/slo.md: validate shape before JSON extraction.
         COALESCE(
-            sp.run_id IS NOT NULL
-            AND sp.completeness_ok = TRUE
-            AND NOT (
-                (
-                    sp.expected_controls_json IS NOT NULL
-                    AND TRIM(sp.expected_controls_json) != ''
-                )
-                AND (
-                    sp.actual_controls_json IS NULL
-                    OR TRIM(sp.actual_controls_json) = ''
-                    OR (
-                        JSON_VALUE(
-                            sp.expected_controls_json, '$.commerce_orders'
-                        ) IS NOT NULL
-                        AND (
+            CASE
+                WHEN
+                    sp.completeness_ok = TRUE
+                    AND REGEXP_CONTAINS(
+                        sp.expected_controls_json, {{ control_object_pattern }}
+                    )
+                    AND REGEXP_CONTAINS(
+                        sp.actual_controls_json, {{ control_object_pattern }}
+                    )
+                    THEN
+                        {% for key in ['commerce_orders', 'weather_rows'] %}
+                            {% if not loop.first %}AND{% endif %}
                             SAFE_CAST(
                                 JSON_VALUE(
-                                    sp.actual_controls_json,
-                                    '$.commerce_orders'
-                                ) AS INT64
-                            ) IS NULL
-                            OR SAFE_CAST(
+                                    sp.expected_controls_json, '$.{{ key }}'
+                                )
+                                AS INT64
+                            ) > 0
+                            AND SAFE_CAST(
                                 JSON_VALUE(
-                                    sp.actual_controls_json,
-                                    '$.commerce_orders'
-                                ) AS INT64
-                            ) < SAFE_CAST(
+                                    sp.actual_controls_json, '$.{{ key }}'
+                                )
+                                AS INT64
+                            ) >= SAFE_CAST(
                                 JSON_VALUE(
-                                    sp.expected_controls_json,
-                                    '$.commerce_orders'
-                                ) AS INT64
+                                    sp.expected_controls_json, '$.{{ key }}'
+                                )
+                                AS INT64
                             )
-                        )
-                    )
-                    OR (
-                        JSON_VALUE(
-                            sp.expected_controls_json, '$.weather_rows'
-                        ) IS NOT NULL
-                        AND (
-                            SAFE_CAST(
-                                JSON_VALUE(
-                                    sp.actual_controls_json, '$.weather_rows'
-                                ) AS INT64
-                            ) IS NULL
-                            OR SAFE_CAST(
-                                JSON_VALUE(
-                                    sp.actual_controls_json, '$.weather_rows'
-                                ) AS INT64
-                            ) < SAFE_CAST(
-                                JSON_VALUE(
-                                    sp.expected_controls_json, '$.weather_rows'
-                                ) AS INT64
-                            )
-                        )
-                    )
-                )
-            )
-            AND NOT (
-                sp.actual_controls_json IS NOT NULL
-                AND TRIM(sp.actual_controls_json) != ''
-                AND (
-                    SAFE_CAST(
-                        JSON_VALUE(
-                            sp.actual_controls_json, '$.commerce_orders'
-                        ) AS INT64
-                    ) <= 0
-                    OR SAFE_CAST(
-                        JSON_VALUE(
-                            sp.actual_controls_json, '$.weather_rows'
-                        ) AS INT64
-                    ) <= 0
-                )
-            ),
+                        {% endfor %}
+                ELSE FALSE
+            END,
             FALSE
         ) AS completeness_ok,
         COALESCE(sp.status, 'MISSING') AS scheduled_run_status,

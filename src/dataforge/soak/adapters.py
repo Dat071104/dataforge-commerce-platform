@@ -13,9 +13,11 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from dataforge.soak.platform import (
+    DOMAINS,
     PROTECTED_DATASETS,
     SOAK_TIMEZONE,
     compute_slo_deadline,
+    resolve_domain_stage_tasks,
     validate_soak_dataset,
 )
 from dataforge.soak.slo_report import evaluate_run_completeness
@@ -689,57 +691,37 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def _ti_timeout_signal(ti: Any, state: str, callback_event: Any) -> tuple[bool, str]:
-    exc_obj = getattr(ti, "exception", None)
-    exc_class = str(
-        getattr(ti, "exception_class", None)
-        or (type(exc_obj).__name__ if exc_obj is not None else "")
-    )
-    event_timed_out = False
-    event_err = ""
-    if isinstance(callback_event, dict):
-        event_timed_out = bool(callback_event.get("timed_out", False))
-        event_err = str(callback_event.get("error_class") or "")
-    combined_exc = exc_class or event_err
-
-    duration_raw = getattr(ti, "duration", None)
-    exec_timeout = getattr(ti, "execution_timeout", None)
-    timeout_secs: float | None = None
-    if isinstance(exec_timeout, timedelta):
-        timeout_secs = exec_timeout.total_seconds()
-    elif isinstance(exec_timeout, (int, float)):
-        timeout_secs = float(exec_timeout)
-    duration_exceeded = (
-        isinstance(duration_raw, (int, float))
-        and timeout_secs is not None
-        and float(duration_raw) >= timeout_secs
-        and state == "failed"
-    )
-    is_timeout = (
-        state in {"timeout", "timed_out"}
-        or "timeout" in combined_exc.lower()
-        or event_timed_out
-        or duration_exceeded
-    )
-    return is_timeout, combined_exc
-
-
 def derive_upstream_terminal_outcome(
     context: dict[str, Any] | None,
     *,
     spec_payload_missing: bool = False,
 ) -> tuple[str | None, str | None, dict[str, str]]:
-    """Inspect real upstream Airflow TaskInstance states & events to classify FAILED vs TIMEOUT."""
+    """Read current-run states/events through Airflow 3.4 Task SDK APIs."""
     ctx = context or {}
     dag_run = ctx.get("dag_run")
     current_ti = ctx.get("task_instance")
-    finalizer_ids = frozenset({"write_run_metadata", "notify_soak_status"})
-
-    raw_tis: Any = None
-    if dag_run is not None and callable(getattr(dag_run, "get_task_instances", None)):
-        raw_tis = dag_run.get_task_instances()
-    if not raw_tis:
-        raw_tis = ctx.get("task_instances") or []
+    # These are the DAG's owned upstream ids, not an ORM DagRun query.
+    task_ids = {"resolve_soak_run", "dbt_candidate_build", "dq_gates_shadow", "wap_publish"}
+    task_ids.update(
+        task_id
+        for stages in resolve_domain_stage_tasks(DOMAINS).values()
+        for task_id in stages
+    )
+    run_id = str(ctx.get("run_id") or getattr(dag_run, "run_id", "") or "")
+    dag_id = str(getattr(current_ti, "dag_id", None) or getattr(dag_run, "dag_id", "") or "")
+    states: dict[str, Any] = {}
+    state_error: str | None = None
+    get_states = getattr(current_ti, "get_task_states", None)
+    if callable(get_states) and run_id and dag_id:
+        try:
+            response = get_states(dag_id=dag_id, run_ids=[run_id], task_ids=sorted(task_ids))
+            run_states = response.get(run_id, {})
+            if not isinstance(run_states, dict):
+                raise TypeError("invalid task-state response")
+            states = run_states
+        except Exception as exc:
+            # Keep a complete failed metadata row; do not leak server messages.
+            state_error = type(exc).__name__
 
     failed_tasks: list[str] = []
     upstream_failed_tasks: list[str] = []
@@ -747,25 +729,26 @@ def derive_upstream_terminal_outcome(
     exc_notes: list[str] = []
     verdicts: dict[str, str] = {}
 
-    for ti in raw_tis:
-        task_id = str(getattr(ti, "task_id", "") or "unknown")
-        if task_id in finalizer_ids:
+    for task_id in sorted(task_ids):
+        state = str(states.get(task_id) or "").lower()
+        # A successful rerun supersedes an old callback event from a cleared attempt.
+        if state == "success":
             continue
-        state = str(getattr(ti, "state", "") or "").lower()
         callback_event: Any = None
         if current_ti is not None and callable(getattr(current_ti, "xcom_pull", None)):
             try:
-                callback_event = current_ti.xcom_pull(
-                    task_ids=task_id, key="soak_terminal_event"
-                )
-            except Exception:
-                callback_event = None
-        is_timeout, err_cls = _ti_timeout_signal(ti, state, callback_event)
-        if is_timeout:
+                callback_event = current_ti.xcom_pull(task_ids=task_id, key="soak_terminal_event")
+            except Exception as exc:
+                state_error = type(exc).__name__
+        event = callback_event if isinstance(callback_event, dict) else {}
+        if event.get("task_id") not in {None, task_id}:
+            event = {}
+        err_cls = str(event.get("error_class") or "")
+        if event.get("timed_out") is True or "timeout" in err_cls.lower():
             timeout_tasks.append(task_id)
             verdicts[task_id] = "TIMEOUT"
-            exc_notes.append(f"{task_id}:{err_cls or state}")
-        elif state == "failed":
+            exc_notes.append(f"{task_id}:{err_cls or 'timeout callback'}")
+        elif state == "failed" or event:
             failed_tasks.append(task_id)
             verdicts[task_id] = "FAILED"
             if err_cls:
@@ -773,6 +756,11 @@ def derive_upstream_terminal_outcome(
         elif state == "upstream_failed":
             upstream_failed_tasks.append(task_id)
             verdicts[task_id] = "UPSTREAM_FAILED"
+
+    if state_error:
+        failed_tasks.append("UPSTREAM_STATE_READ")
+        verdicts["UPSTREAM_STATE_READ"] = "FAILED"
+        exc_notes.append(f"UPSTREAM_STATE_READ:{state_error}")
 
     dag_state = str(getattr(dag_run, "state", "") or "").lower()
     if timeout_tasks or dag_state in {"timeout", "timed_out"}:
