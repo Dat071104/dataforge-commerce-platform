@@ -1,0 +1,1952 @@
+{
+  "status": "FIVE_FORMAT_BOUNDED_LAB_VERIFIED",
+  "measurement_headSha": "f898cd366ffe3451a153cd61a27bf970cedd26aa",
+  "capabilities_headSha": "3f88af8ee79ac6b1d126f888556acbdf4d504f13",
+  "protocol": {
+    "logical_rows": 1000000,
+    "warmups": 1,
+    "repetitions": 5,
+    "order": "rotating",
+    "master": "local[4]",
+    "driver_memory": "8g",
+    "input_cache": "memory/disk fixed source for equal writes",
+    "read_cache": "no Spark cache; OS cache not flushed, rotated order",
+    "codec": "snappy where supported",
+    "write_partitions": 16
+  },
+  "runtime": {
+    "spark": "3.5.9",
+    "scala": "2.12.18",
+    "java": "17.0.21.1"
+  },
+  "input": {
+    "manifest_identity": "3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1",
+    "selection": "drop exact duplicate payment_id; reject conflicting versions; first 1000000 lexical payment_id",
+    "schema": {
+      "type": "struct",
+      "fields": [
+        {
+          "name": "payment_id",
+          "type": "string",
+          "nullable": true,
+          "metadata": {}
+        },
+        {
+          "name": "order_id",
+          "type": "string",
+          "nullable": true,
+          "metadata": {}
+        },
+        {
+          "name": "payment_date",
+          "type": "date",
+          "nullable": true,
+          "metadata": {}
+        },
+        {
+          "name": "amount",
+          "type": "decimal(18,2)",
+          "nullable": true,
+          "metadata": {}
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "nullable": true,
+          "metadata": {}
+        },
+        {
+          "name": "method",
+          "type": "string",
+          "nullable": true,
+          "metadata": {}
+        }
+      ]
+    },
+    "control": {
+      "rows": 1000000,
+      "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+    }
+  },
+  "summary": {
+    "parquet": {
+      "write_seconds": {
+        "median": 0.6659395779997794,
+        "p95_inclusive": 0.760425681599736,
+        "min": 0.6508614320000561,
+        "max": 0.7744545249997827
+      },
+      "full_read_hash_seconds": {
+        "median": 2.7900778809998883,
+        "p95_inclusive": 2.87598739499972,
+        "min": 2.610145077999732,
+        "max": 2.8843313819998
+      },
+      "filtered_row_count_seconds": {
+        "median": 0.0664032849999785,
+        "p95_inclusive": 0.07968641820007179,
+        "min": 0.063265673999922,
+        "max": 0.08125043000018195
+      },
+      "total_bytes": {
+        "median": 19343724,
+        "p95_inclusive": 19343724.0,
+        "min": 19343724,
+        "max": 19343724
+      }
+    },
+    "avro": {
+      "write_seconds": {
+        "median": 0.8199067120003747,
+        "p95_inclusive": 0.9155105685997114,
+        "min": 0.7760791299997436,
+        "max": 0.9280666759996166
+      },
+      "full_read_hash_seconds": {
+        "median": 2.9846371359999466,
+        "p95_inclusive": 3.184337746200254,
+        "min": 2.8298379409998233,
+        "max": 3.2120940160002647
+      },
+      "filtered_row_count_seconds": {
+        "median": 0.2984099150007751,
+        "p95_inclusive": 0.3492364358005943,
+        "min": 0.25481169700015016,
+        "max": 0.34939500500058784
+      },
+      "total_bytes": {
+        "median": 21869207,
+        "p95_inclusive": 21869207.0,
+        "min": 21869207,
+        "max": 21869207
+      }
+    },
+    "orc": {
+      "write_seconds": {
+        "median": 0.7712857140004417,
+        "p95_inclusive": 0.9568891893999535,
+        "min": 0.7409337199997026,
+        "max": 0.9879302839999582
+      },
+      "full_read_hash_seconds": {
+        "median": 2.8133477499995934,
+        "p95_inclusive": 2.911265606400593,
+        "min": 2.5590358189992912,
+        "max": 2.916602359000535
+      },
+      "filtered_row_count_seconds": {
+        "median": 0.09163495499979035,
+        "p95_inclusive": 0.12007762560006086,
+        "min": 0.0720840819994919,
+        "max": 0.1264875540000503
+      },
+      "total_bytes": {
+        "median": 19450156,
+        "p95_inclusive": 19450156.0,
+        "min": 19450156,
+        "max": 19450156
+      }
+    },
+    "delta": {
+      "write_seconds": {
+        "median": 1.2374730530000306,
+        "p95_inclusive": 1.60440008079986,
+        "min": 1.1604005979997964,
+        "max": 1.6392307019996224
+      },
+      "full_read_hash_seconds": {
+        "median": 4.198435246999907,
+        "p95_inclusive": 4.5515281881997,
+        "min": 3.987183976999404,
+        "max": 4.560119877999568
+      },
+      "filtered_row_count_seconds": {
+        "median": 0.4525250920005419,
+        "p95_inclusive": 0.6034304281998629,
+        "min": 0.408255110999562,
+        "max": 0.6348192759996891
+      },
+      "total_bytes": {
+        "median": 19367204,
+        "p95_inclusive": 19367204.0,
+        "min": 19367204,
+        "max": 19367204
+      }
+    },
+    "iceberg": {
+      "write_seconds": {
+        "median": 0.8627082580005663,
+        "p95_inclusive": 1.057063251999716,
+        "min": 0.7651815199997145,
+        "max": 1.1037331689994971
+      },
+      "full_read_hash_seconds": {
+        "median": 2.7475552249998145,
+        "p95_inclusive": 2.7977688404003858,
+        "min": 2.6947791419997884,
+        "max": 2.809616735000418
+      },
+      "filtered_row_count_seconds": {
+        "median": 0.09063526499994623,
+        "p95_inclusive": 0.11551383200003329,
+        "min": 0.06975423599942587,
+        "max": 0.1188404670001546
+      },
+      "total_bytes": {
+        "median": 19358387,
+        "p95_inclusive": 19358391.2,
+        "min": 19358379,
+        "max": 19358392
+      }
+    }
+  },
+  "runs": [
+    {
+      "format": "parquet",
+      "repetition": 0,
+      "warmup": true,
+      "write_seconds": 2.672236057000191,
+      "full_read_hash_seconds": 3.3753758689999813,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.24624346699965827,
+      "total_bytes": 19343724,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "avro",
+      "repetition": 0,
+      "warmup": true,
+      "write_seconds": 2.375221141000111,
+      "full_read_hash_seconds": 5.556949048000206,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.7268523889997596,
+      "total_bytes": 21869207,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "orc",
+      "repetition": 0,
+      "warmup": true,
+      "write_seconds": 2.04705077699964,
+      "full_read_hash_seconds": 3.364892215000509,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.27417543299998215,
+      "total_bytes": 19450156,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "delta",
+      "repetition": 0,
+      "warmup": true,
+      "write_seconds": 4.915796934999889,
+      "full_read_hash_seconds": 6.821577873000024,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 1.042020333000437,
+      "total_bytes": 19367204,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "iceberg",
+      "repetition": 0,
+      "warmup": true,
+      "write_seconds": 3.045954177000567,
+      "full_read_hash_seconds": 4.031527064999864,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.2082237200002055,
+      "total_bytes": 19358388,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "avro",
+      "repetition": 1,
+      "warmup": false,
+      "write_seconds": 0.9280666759996166,
+      "full_read_hash_seconds": 3.2120940160002647,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.3486021590006203,
+      "total_bytes": 21869207,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "orc",
+      "repetition": 1,
+      "warmup": false,
+      "write_seconds": 0.9879302839999582,
+      "full_read_hash_seconds": 2.8133477499995934,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.1264875540000503,
+      "total_bytes": 19450156,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "delta",
+      "repetition": 1,
+      "warmup": false,
+      "write_seconds": 1.6392307019996224,
+      "full_read_hash_seconds": 4.560119877999568,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.6348192759996891,
+      "total_bytes": 19367204,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "iceberg",
+      "repetition": 1,
+      "warmup": false,
+      "write_seconds": 1.1037331689994971,
+      "full_read_hash_seconds": 2.6947791419997884,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.08758039500025916,
+      "total_bytes": 19358380,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "parquet",
+      "repetition": 1,
+      "warmup": false,
+      "write_seconds": 0.6567352870006289,
+      "full_read_hash_seconds": 2.8843313819998,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.07343037099963112,
+      "total_bytes": 19343724,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "orc",
+      "repetition": 2,
+      "warmup": false,
+      "write_seconds": 0.7409337199997026,
+      "full_read_hash_seconds": 2.8899185960008253,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.09163495499979035,
+      "total_bytes": 19450156,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "delta",
+      "repetition": 2,
+      "warmup": false,
+      "write_seconds": 1.4650775960008104,
+      "full_read_hash_seconds": 4.517161429000225,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.4525250920005419,
+      "total_bytes": 19367204,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "iceberg",
+      "repetition": 2,
+      "warmup": false,
+      "write_seconds": 0.7651815199997145,
+      "full_read_hash_seconds": 2.7261566909992325,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.09063526499994623,
+      "total_bytes": 19358379,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "parquet",
+      "repetition": 2,
+      "warmup": false,
+      "write_seconds": 0.704310307999549,
+      "full_read_hash_seconds": 2.842611446999399,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.08125043000018195,
+      "total_bytes": 19343724,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "avro",
+      "repetition": 2,
+      "warmup": false,
+      "write_seconds": 0.8199067120003747,
+      "full_read_hash_seconds": 2.8298379409998233,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.34939500500058784,
+      "total_bytes": 21869207,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "delta",
+      "repetition": 3,
+      "warmup": false,
+      "write_seconds": 1.1887667099999817,
+      "full_read_hash_seconds": 4.004117563999898,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.41832589600016945,
+      "total_bytes": 19367204,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "iceberg",
+      "repetition": 3,
+      "warmup": false,
+      "write_seconds": 0.8703835840005922,
+      "full_read_hash_seconds": 2.809616735000418,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.10220729199954803,
+      "total_bytes": 19358392,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "parquet",
+      "repetition": 3,
+      "warmup": false,
+      "write_seconds": 0.6659395779997794,
+      "full_read_hash_seconds": 2.7900778809998883,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.06615223600056197,
+      "total_bytes": 19343724,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "avro",
+      "repetition": 3,
+      "warmup": false,
+      "write_seconds": 0.785097912999845,
+      "full_read_hash_seconds": 3.0733126670002093,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.25481169700015016,
+      "total_bytes": 21869207,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "orc",
+      "repetition": 3,
+      "warmup": false,
+      "write_seconds": 0.8327248109999346,
+      "full_read_hash_seconds": 2.916602359000535,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.0944379120001031,
+      "total_bytes": 19450156,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "iceberg",
+      "repetition": 4,
+      "warmup": false,
+      "write_seconds": 0.8627082580005663,
+      "full_read_hash_seconds": 2.7475552249998145,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.06975423599942587,
+      "total_bytes": 19358388,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "parquet",
+      "repetition": 4,
+      "warmup": false,
+      "write_seconds": 0.6508614320000561,
+      "full_read_hash_seconds": 2.610145077999732,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.0664032849999785,
+      "total_bytes": 19343724,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "avro",
+      "repetition": 4,
+      "warmup": false,
+      "write_seconds": 0.7760791299997436,
+      "full_read_hash_seconds": 2.9846371359999466,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.2984099150007751,
+      "total_bytes": 21869207,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "orc",
+      "repetition": 4,
+      "warmup": false,
+      "write_seconds": 0.7524910420006563,
+      "full_read_hash_seconds": 2.5590358189992912,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.07479269400027988,
+      "total_bytes": 19450156,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "delta",
+      "repetition": 4,
+      "warmup": false,
+      "write_seconds": 1.1604005979997964,
+      "full_read_hash_seconds": 3.987183976999404,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.408255110999562,
+      "total_bytes": 19367204,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "parquet",
+      "repetition": 5,
+      "warmup": false,
+      "write_seconds": 0.7744545249997827,
+      "full_read_hash_seconds": 2.699467329000072,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.063265673999922,
+      "total_bytes": 19343724,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "avro",
+      "repetition": 5,
+      "warmup": false,
+      "write_seconds": 0.8652861390000908,
+      "full_read_hash_seconds": 2.9263053040003797,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.25745424700016883,
+      "total_bytes": 21869207,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "orc",
+      "repetition": 5,
+      "warmup": false,
+      "write_seconds": 0.7712857140004417,
+      "full_read_hash_seconds": 2.7573897570000554,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.0720840819994919,
+      "total_bytes": 19450156,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "delta",
+      "repetition": 5,
+      "warmup": false,
+      "write_seconds": 1.2374730530000306,
+      "full_read_hash_seconds": 4.198435246999907,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.4778750370005582,
+      "total_bytes": 19367204,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    },
+    {
+      "format": "iceberg",
+      "repetition": 5,
+      "warmup": false,
+      "write_seconds": 0.8442255170002682,
+      "full_read_hash_seconds": 2.7503772620002565,
+      "filtered_row_count": 2422,
+      "filtered_row_count_seconds": 0.1188404670001546,
+      "total_bytes": 19358387,
+      "control": {
+        "rows": 1000000,
+        "hash": "a4de87eba5508986408978e572412a5b8e92a5f810976859e9484e7e4637f2cb"
+      }
+    }
+  ],
+  "capabilities": {
+    "base_control": {
+      "rows": 256,
+      "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+    },
+    "formats": {
+      "parquet": {
+        "edge_control": {
+          "rows": 256,
+          "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+        },
+        "evolution": {
+          "old_reader_projection": "same original values",
+          "new_dataset_added_column": 256,
+          "natural_new_reader_old_files_columns": [
+            "id",
+            "amount",
+            "business_date",
+            "note"
+          ],
+          "missing_added_column_in_old_files": "absent; requires explicit reader schema/default"
+        },
+        "native_time_travel": "N/A: raw file format without external table layer",
+        "compaction": {
+          "before_data_files": 16,
+          "after_data_files": 1,
+          "control": {
+            "rows": 256,
+            "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+          },
+          "retention": "original directory retained separately"
+        },
+        "capability_exercise_seconds": 4.367766346999815,
+        "measured_storage_root_bytes": 22545,
+        "measured_storage_scope": "original raw-format directory only",
+        "omitted_storage_components": [
+          "evolved sibling directory",
+          "compacted sibling directory"
+        ],
+        "omitted_component_bytes": "unavailable in retained root-byte measurement; not reconstructed"
+      },
+      "avro": {
+        "edge_control": {
+          "rows": 256,
+          "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+        },
+        "evolution": {
+          "old_reader_projection": "same original values",
+          "new_dataset_added_column": 256,
+          "natural_new_reader_old_files_columns": [
+            "id",
+            "amount",
+            "business_date",
+            "note"
+          ],
+          "missing_added_column_in_old_files": "absent; requires explicit reader schema/default"
+        },
+        "native_time_travel": "N/A: raw file format without external table layer",
+        "compaction": {
+          "before_data_files": 16,
+          "after_data_files": 1,
+          "control": {
+            "rows": 256,
+            "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+          },
+          "retention": "original directory retained separately"
+        },
+        "capability_exercise_seconds": 2.272763783999835,
+        "measured_storage_root_bytes": 9808,
+        "measured_storage_scope": "original raw-format directory only",
+        "omitted_storage_components": [
+          "evolved sibling directory",
+          "compacted sibling directory"
+        ],
+        "omitted_component_bytes": "unavailable in retained root-byte measurement; not reconstructed"
+      },
+      "orc": {
+        "edge_control": {
+          "rows": 256,
+          "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+        },
+        "evolution": {
+          "old_reader_projection": "same original values",
+          "new_dataset_added_column": 256,
+          "natural_new_reader_old_files_columns": [
+            "id",
+            "amount",
+            "business_date",
+            "note"
+          ],
+          "missing_added_column_in_old_files": "absent; requires explicit reader schema/default"
+        },
+        "native_time_travel": "N/A: raw file format without external table layer",
+        "compaction": {
+          "before_data_files": 16,
+          "after_data_files": 1,
+          "control": {
+            "rows": 256,
+            "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+          },
+          "retention": "original directory retained separately"
+        },
+        "capability_exercise_seconds": 2.5220857080003043,
+        "measured_storage_root_bytes": 11937,
+        "measured_storage_scope": "original raw-format directory only",
+        "omitted_storage_components": [
+          "evolved sibling directory",
+          "compacted sibling directory"
+        ],
+        "omitted_component_bytes": "unavailable in retained root-byte measurement; not reconstructed"
+      },
+      "delta": {
+        "edge_control": {
+          "rows": 256,
+          "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+        },
+        "evolution": {
+          "old_rows_added_null": 256,
+          "new_row_added_value": "new"
+        },
+        "native_time_travel": {
+          "before_id": 0,
+          "after_id": 1,
+          "before_control": {
+            "rows": 256,
+            "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+          },
+          "after_control": {
+            "rows": 257,
+            "hash": "421e8d5b23c292421edbe868e739d0e4c046fdde41c440c0947f32584d6b2e83"
+          }
+        },
+        "compaction": {
+          "before_base_files": 16,
+          "after_active_files": 1,
+          "control": {
+            "rows": 257,
+            "hash": "421e8d5b23c292421edbe868e739d0e4c046fdde41c440c0947f32584d6b2e83"
+          },
+          "history_retained": true,
+          "vacuum": false
+        },
+        "capability_exercise_seconds": 18.511823028000435,
+        "measured_storage_root_bytes": 52771,
+        "measured_storage_scope": "native table root, including metadata and retained history",
+        "omitted_storage_components": "separate sibling capability fixtures outside table root"
+      },
+      "iceberg": {
+        "edge_control": {
+          "rows": 256,
+          "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+        },
+        "evolution": {
+          "old_rows_added_null": 256,
+          "new_row_added_value": "new"
+        },
+        "native_time_travel": {
+          "before_id": 3991162728666588409,
+          "after_id": 2338322780261508483,
+          "before_control": {
+            "rows": 256,
+            "hash": "4209d9c67a1f5d6519fd0253e6be991d90da32760e59e11bf976aef675398dda"
+          },
+          "after_control": {
+            "rows": 257,
+            "hash": "421e8d5b23c292421edbe868e739d0e4c046fdde41c440c0947f32584d6b2e83"
+          }
+        },
+        "compaction": {
+          "before_base_files": 16,
+          "after_active_files": 1,
+          "control": {
+            "rows": 257,
+            "hash": "421e8d5b23c292421edbe868e739d0e4c046fdde41c440c0947f32584d6b2e83"
+          },
+          "history_retained": true,
+          "vacuum": false
+        },
+        "capability_exercise_seconds": 4.577870690000054,
+        "measured_storage_root_bytes": 88175,
+        "measured_storage_scope": "native table root, including metadata and retained history",
+        "omitted_storage_components": "separate sibling capability fixtures outside table root"
+      }
+    },
+    "vacuum": "not performed"
+  },
+  "scan_controls": {
+    "parquet": {
+      "filtered_rows": 2422,
+      "plan_excerpt": [
+        "+- FileScan parquet [payment_id#0,payment_date#2,amount#3] Batched: true, DataFilters: [isnotnull(payment_date#2), (payment_date#2 = 2024-01-01)], Format: Parquet, Location: <isolated lab output>; PartitionFilters: [], PushedFilters: [IsNotNull(payment_date), EqualTo(payment_date,2024-01-01)], ReadSchema: struct<payment_id:string,payment_date:date,amount:decimal(18,2)>"
+      ],
+      "actual_metrics": {
+        "node": "WholeStageCodegen (1)",
+        "metrics": {
+          "pipelineTime": 2732
+        },
+        "children": [
+          {
+            "node": "Project",
+            "metrics": {},
+            "children": [
+              {
+                "node": "Filter",
+                "metrics": {
+                  "numOutputRows": 2422
+                },
+                "children": [
+                  {
+                    "node": "ColumnarToRow",
+                    "metrics": {
+                      "numOutputRows": 997500,
+                      "numInputBatches": 255
+                    },
+                    "children": [
+                      {
+                        "node": "InputAdapter",
+                        "metrics": {},
+                        "children": [
+                          {
+                            "node": "Scan parquet ",
+                            "metrics": {
+                              "numFiles": 16,
+                              "scanTime": 2082,
+                              "metadataTime": 5,
+                              "filesSize": 19193608,
+                              "numOutputRows": 997500
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "live_data_bytes_repetition1": 19193608,
+      "live_data_file_count_repetition1": 16,
+      "file_sizes": [
+        1199262,
+        1199139,
+        1199221,
+        1199840,
+        1199847,
+        1200265,
+        1198592,
+        1199494,
+        1199195,
+        1200424,
+        1199387,
+        1198846,
+        1200079,
+        1199913,
+        1200594,
+        1199510
+      ],
+      "columnar_metadata": [
+        {
+          "bytes": 1199262,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495556,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199139,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496201,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199221,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496262,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199840,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495792,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199847,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496093,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200265,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496080,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1198592,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495561,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199494,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496268,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199195,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496018,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200424,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496784,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199387,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495217,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1198846,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495471,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200079,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496514,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199913,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496350,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200594,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496705,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199510,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496504,
+              "codec": "SNAPPY"
+            }
+          ]
+        }
+      ]
+    },
+    "avro": {
+      "filtered_rows": 2422,
+      "plan_excerpt": [
+        "+- FileScan avro [payment_id#15,payment_date#17,amount#18] Batched: false, DataFilters: [isnotnull(payment_date#17), (payment_date#17 = 2024-01-01)], Format: Avro, Location: <isolated lab output>; PartitionFilters: [], PushedFilters: [IsNotNull(payment_date), EqualTo(payment_date,2024-01-01)], ReadSchema: struct<payment_id:string,payment_date:date,amount:decimal(18,2)>"
+      ],
+      "actual_metrics": {
+        "node": "WholeStageCodegen (1)",
+        "metrics": {
+          "pipelineTime": 5569
+        },
+        "children": [
+          {
+            "node": "Project",
+            "metrics": {},
+            "children": [
+              {
+                "node": "Filter",
+                "metrics": {
+                  "numOutputRows": 2422
+                },
+                "children": [
+                  {
+                    "node": "InputAdapter",
+                    "metrics": {},
+                    "children": [
+                      {
+                        "node": "Scan avro ",
+                        "metrics": {
+                          "numOutputRows": 2422,
+                          "numFiles": 16,
+                          "metadataTime": 0,
+                          "filesSize": 21699511
+                        },
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "live_data_bytes_repetition1": 21699511,
+      "live_data_file_count_repetition1": 16,
+      "file_sizes": [
+        1356082,
+        1356842,
+        1355869,
+        1356406,
+        1356033,
+        1355985,
+        1355423,
+        1356579,
+        1356621,
+        1356284,
+        1356446,
+        1356705,
+        1356259,
+        1355655,
+        1356514,
+        1355808
+      ],
+      "columnar_metadata": [
+        {
+          "bytes": 1356082,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356842,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1355869,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356406,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356033,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1355985,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1355423,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356579,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356621,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356284,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356446,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356705,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356259,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1355655,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1356514,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        },
+        {
+          "bytes": 1355808,
+          "row_groups": "N/A: Avro sync blocks, not columnar row groups"
+        }
+      ]
+    },
+    "orc": {
+      "filtered_rows": 2422,
+      "plan_excerpt": [
+        "+- FileScan orc [payment_id#33,payment_date#35,amount#36] Batched: true, DataFilters: [isnotnull(payment_date#35), (payment_date#35 = 2024-01-01)], Format: ORC, Location: <isolated lab output>; PartitionFilters: [], PushedFilters: [IsNotNull(payment_date), EqualTo(payment_date,2024-01-01)], ReadSchema: struct<payment_id:string,payment_date:date,amount:decimal(18,2)>"
+      ],
+      "actual_metrics": {
+        "node": "WholeStageCodegen (1)",
+        "metrics": {
+          "pipelineTime": 2814
+        },
+        "children": [
+          {
+            "node": "Project",
+            "metrics": {},
+            "children": [
+              {
+                "node": "Filter",
+                "metrics": {
+                  "numOutputRows": 2422
+                },
+                "children": [
+                  {
+                    "node": "ColumnarToRow",
+                    "metrics": {
+                      "numOutputRows": 997500,
+                      "numInputBatches": 255
+                    },
+                    "children": [
+                      {
+                        "node": "InputAdapter",
+                        "metrics": {},
+                        "children": [
+                          {
+                            "node": "Scan orc ",
+                            "metrics": {
+                              "numFiles": 16,
+                              "scanTime": 2319,
+                              "metadataTime": 0,
+                              "filesSize": 19299212,
+                              "numOutputRows": 997500
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "live_data_bytes_repetition1": 19299212,
+      "live_data_file_count_repetition1": 16,
+      "file_sizes": [
+        1206316,
+        1205955,
+        1206224,
+        1205494,
+        1207135,
+        1207038,
+        1207089,
+        1206409,
+        1205734,
+        1206001,
+        1205928,
+        1206063,
+        1205820,
+        1206571,
+        1205644,
+        1205791
+      ],
+      "columnar_metadata": [
+        {
+          "bytes": 1206316,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1205955,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1206224,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1205494,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1207135,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1207038,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1207089,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1206409,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1205734,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1206001,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1205928,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1206063,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1205820,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1206571,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1205644,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        },
+        {
+          "bytes": 1205791,
+          "stripes": 1,
+          "rows": 62500,
+          "codec": "SNAPPY"
+        }
+      ]
+    },
+    "delta": {
+      "filtered_rows": 2422,
+      "plan_excerpt": [
+        "+- FileScan parquet [payment_id#48,payment_date#50,amount#51] Batched: true, DataFilters: [isnotnull(payment_date#50), (payment_date#50 = 2024-01-01)], Format: Parquet, Location: <isolated lab output>; PartitionFilters: [], PushedFilters: [IsNotNull(payment_date), EqualTo(payment_date,2024-01-01)], ReadSchema: struct<payment_id:string,payment_date:date,amount:decimal(18,2)>"
+      ],
+      "actual_metrics": {
+        "node": "WholeStageCodegen (1)",
+        "metrics": {
+          "pipelineTime": 1501
+        },
+        "children": [
+          {
+            "node": "Project",
+            "metrics": {},
+            "children": [
+              {
+                "node": "Filter",
+                "metrics": {
+                  "numOutputRows": 2422
+                },
+                "children": [
+                  {
+                    "node": "ColumnarToRow",
+                    "metrics": {
+                      "numOutputRows": 997500,
+                      "numInputBatches": 255
+                    },
+                    "children": [
+                      {
+                        "node": "InputAdapter",
+                        "metrics": {},
+                        "children": [
+                          {
+                            "node": "Scan parquet ",
+                            "metrics": {
+                              "numFiles": 16,
+                              "scanTime": 412,
+                              "metadataTime": 4,
+                              "filesSize": 19193608,
+                              "numOutputRows": 997500
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "live_data_bytes_repetition1": 19193608,
+      "live_data_file_count_repetition1": 16,
+      "file_sizes": [
+        1199913,
+        1199510,
+        1199494,
+        1199840,
+        1199195,
+        1200424,
+        1199221,
+        1199139,
+        1198846,
+        1199262,
+        1200079,
+        1199387,
+        1200594,
+        1200265,
+        1198592,
+        1199847
+      ],
+      "columnar_metadata": [
+        {
+          "bytes": 1199913,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496350,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199510,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496504,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199494,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496268,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199840,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495792,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199195,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496018,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200424,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496784,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199221,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496262,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199139,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496201,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1198846,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495471,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199262,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495556,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200079,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496514,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199387,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495217,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200594,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496705,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200265,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496080,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1198592,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495561,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199847,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496093,
+              "codec": "SNAPPY"
+            }
+          ]
+        }
+      ]
+    },
+    "iceberg": {
+      "filtered_rows": 2422,
+      "plan_excerpt": [
+        "+- BatchScan local.lab.rep1_iceberg[payment_id#463, payment_date#465, amount#466] local.lab.rep1_iceberg (branch=null) [filters=payment_date IS NOT NULL, payment_date = 19723, groupedBy=] RuntimeFilters: []"
+      ],
+      "actual_metrics": {
+        "node": "WholeStageCodegen (1)",
+        "metrics": {
+          "pipelineTime": 4797
+        },
+        "children": [
+          {
+            "node": "Project",
+            "metrics": {},
+            "children": [
+              {
+                "node": "Filter",
+                "metrics": {
+                  "numOutputRows": 2422
+                },
+                "children": [
+                  {
+                    "node": "ColumnarToRow",
+                    "metrics": {
+                      "numOutputRows": 1000000,
+                      "numInputBatches": 208
+                    },
+                    "children": [
+                      {
+                        "node": "InputAdapter",
+                        "metrics": {},
+                        "children": [
+                          {
+                            "node": "BatchScan local.lab.rep1_iceberg",
+                            "metrics": {
+                              "numDeletes": 0,
+                              "skippedDeleteFiles": 0,
+                              "skippedDataFiles": 0,
+                              "totalDataManifest": 1,
+                              "totalPlanningDuration": 172,
+                              "totalDataFileSize": 19193576,
+                              "indexedDeleteFiles": 0,
+                              "scannedDeleteManifests": 0,
+                              "positionalDeleteFiles": 0,
+                              "resultDeleteFiles": 0,
+                              "numSplits": 16,
+                              "numOutputRows": 1000000,
+                              "totalDeleteFileSize": 0,
+                              "scannedDataManifests": 1,
+                              "skippedDeleteManifests": 0,
+                              "totalDeleteManifests": 0,
+                              "equalityDeleteFiles": 0,
+                              "resultDataFiles": 16,
+                              "skippedDataManifests": 0
+                            },
+                            "children": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "live_data_bytes_repetition1": 19193576,
+      "live_data_file_count_repetition1": 16,
+      "file_sizes": [
+        1199845,
+        1199137,
+        1200422,
+        1200263,
+        1199492,
+        1199260,
+        1198590,
+        1199838,
+        1200592,
+        1199193,
+        1199219,
+        1200077,
+        1199508,
+        1198844,
+        1199911,
+        1199385
+      ],
+      "columnar_metadata": [
+        {
+          "bytes": 1199845,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496093,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199137,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496201,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200422,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496784,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200263,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496080,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199492,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496268,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199260,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495556,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1198590,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495561,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199838,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495792,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200592,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496705,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199193,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496018,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199219,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496262,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1200077,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496514,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199508,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496504,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1198844,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495471,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199911,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2496350,
+              "codec": "SNAPPY"
+            }
+          ]
+        },
+        {
+          "bytes": 1199385,
+          "row_groups": [
+            {
+              "rows": 62500,
+              "uncompressed_bytes": 2495217,
+              "codec": "SNAPPY"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "image_id": "sha256:10fc6303e49424a74be1e496c94c9693afb36f260e745c3b7c0129374a3ce1ae",
+  "stored_bytes_note": "Timing totals include table metadata. Iceberg live data bytes/counts use files metadata table, not recursive suffix matching. Native snapshot capability uses a separate 256-row null/decimal/date edge fixture.",
+  "limitations": [
+    "OS cache not flushed",
+    "local Hadoop Iceberg catalog, not a managed cloud catalog",
+    "five samples do not establish universal format performance",
+    "raw file formats have no native snapshot/time travel without a table layer"
+  ],
+  "iceberg_column_id_rename": {
+    "before_field_id": 4,
+    "renamed_field_id": 4,
+    "same_data_files": true,
+    "control": {
+      "rows": 257,
+      "hash": "421e8d5b23c292421edbe868e739d0e4c046fdde41c440c0947f32584d6b2e83"
+    },
+    "old_name_reader_rejected": true,
+    "adapted_reader_preserves_values": true,
+    "original_name_restored": true
+  },
+  "native_snapshot_contents": {
+    "delta": {
+      "historical_id": 0,
+      "historical_rows": [
+        {
+          "id": 0,
+          "amount": null,
+          "business_date": "2024-01-01",
+          "note": null
+        },
+        {
+          "id": 1,
+          "amount": "12345.67",
+          "business_date": "2024-01-01",
+          "note": "edge"
+        }
+      ],
+      "current_rows": [
+        {
+          "id": 0,
+          "amount": null,
+          "business_date": "2024-01-01",
+          "note": null,
+          "added": null
+        },
+        {
+          "id": 1,
+          "amount": "12345.67",
+          "business_date": "2024-01-01",
+          "note": "edge",
+          "added": null
+        },
+        {
+          "id": 256,
+          "amount": "0.00",
+          "business_date": "2024-01-02",
+          "note": null,
+          "added": "new"
+        }
+      ],
+      "fixture": "tiny synthetic edge fixture, not original payment records"
+    },
+    "iceberg": {
+      "historical_id": 3991162728666588409,
+      "historical_rows": [
+        {
+          "id": 0,
+          "amount": null,
+          "business_date": "2024-01-01",
+          "note": null
+        },
+        {
+          "id": 1,
+          "amount": "12345.67",
+          "business_date": "2024-01-01",
+          "note": "edge"
+        }
+      ],
+      "current_rows": [
+        {
+          "id": 0,
+          "amount": null,
+          "business_date": "2024-01-01",
+          "note": null,
+          "added": null
+        },
+        {
+          "id": 1,
+          "amount": "12345.67",
+          "business_date": "2024-01-01",
+          "note": "edge",
+          "added": null
+        },
+        {
+          "id": 256,
+          "amount": "0.00",
+          "business_date": "2024-01-02",
+          "note": null,
+          "added": "new"
+        }
+      ],
+      "fixture": "tiny synthetic edge fixture, not original payment records"
+    }
+  },
+  "week6_pinned_image_regression": {
+    "tests_passed": 30,
+    "duration_seconds": 36.97,
+    "status": "PASS"
+  },
+  "metric_label_correction": {
+    "measured_action": "filtered.count(); projected columns were not consumed by the timed action",
+    "latency_label": "filtered row-count latency, not projected-column read latency",
+    "separate_projection_evidence": "actual scan_metadata probe collected projected rows; separate from timed count",
+    "correction_scope": "labels only, original measured numeric values and execution heads unchanged; no Spark rerun"
+  }
+}
