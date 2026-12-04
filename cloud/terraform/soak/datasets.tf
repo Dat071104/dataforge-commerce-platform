@@ -18,6 +18,10 @@ resource "google_bigquery_dataset" "soak" {
   labels                      = local.common_labels
   description                 = each.value
 
+  lifecycle {
+    prevent_destroy = true
+  }
+
   depends_on = [google_project_service.soak]
 }
 
