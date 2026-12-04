@@ -7,6 +7,7 @@ import logging
 from datetime import date, timedelta
 from typing import Any
 
+import pendulum
 from airflow.sdk import (
     DeadlineAlert,
     DeadlineReference,
@@ -16,6 +17,7 @@ from airflow.sdk import (
     get_current_context,
     task,
 )
+from airflow.timetables.trigger import CronTriggerTimetable
 
 from dataforge.soak.platform import (
     DOMAINS,
@@ -27,6 +29,13 @@ from dataforge.soak.platform import (
 DAG_ID = "dataforge_daily_platform"
 TIMEZONE = "Asia/Ho_Chi_Minh"
 _LOGGER = logging.getLogger("airflow.task")
+
+
+def _require_skeleton_dry_run(payload: dict[str, Any]) -> None:
+    if not payload.get("dry_run", False):
+        raise NotImplementedError(
+            "M5.2 live soak task adapters are not yet wired into this M5.1 DAG skeleton"
+        )
 
 
 def local_soak_failure_log(context: dict[str, Any]) -> None:
@@ -61,8 +70,9 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
 
 @dag(
     dag_id=DAG_ID,
-    description="M5 daily soak orchestrator across commerce and weather domains.",
-    schedule="0 9 * * *",
+    description="M5 daily soak orchestrator skeleton across commerce and weather domains.",
+    schedule=CronTriggerTimetable("0 9 * * *", timezone=TIMEZONE),
+    start_date=pendulum.datetime(2026, 12, 5, 9, 0, tz=TIMEZONE),
     catchup=False,
     max_active_runs=1,
     max_active_tasks=2,
@@ -97,11 +107,16 @@ def dataforge_daily_platform() -> None:
         dag_run = context["dag_run"]
         params = context.get("params", {})
         logical_dt = context["logical_date"].date()
+        dry_run = bool(params.get("dry_run", True))
+        if not dry_run:
+            raise NotImplementedError(
+                "M5.2 live soak task adapters are not yet wired into this M5.1 DAG skeleton"
+            )
         spec = build_run_spec(
             logical_date=logical_dt if isinstance(logical_dt, date) else date.today(),
             dag_run_id=str(dag_run.run_id),
             dq_mode=str(params.get("dq_mode", "warn")),
-            dry_run=bool(params.get("dry_run", True)),
+            dry_run=dry_run,
             domains=DOMAINS,
         )
         return {
@@ -122,7 +137,13 @@ def dataforge_daily_platform() -> None:
 
             @task(task_id=task_id, execution_timeout=timedelta(minutes=20))
             def domain_stage(spec_payload: dict[str, Any], _stage: str = task_id) -> dict[str, Any]:
-                return {"stage": _stage, "run_id": spec_payload["run_id"], "status": "READY"}
+                _require_skeleton_dry_run(spec_payload)
+                return {
+                    "stage": _stage,
+                    "run_id": spec_payload["run_id"],
+                    "dry_run": True,
+                    "status": "DRY_RUN_SKELETON",
+                }
 
             previous = domain_stage(previous)
         domain_outputs.append(previous)
@@ -131,20 +152,37 @@ def dataforge_daily_platform() -> None:
     def dbt_candidate_build(
         spec_payload: dict[str, Any], upstream: list[dict[str, Any]]
     ) -> dict[str, Any]:
-        return {"run_id": spec_payload["run_id"], "upstream": len(upstream), "target": "m_soak"}
+        _require_skeleton_dry_run(spec_payload)
+        return {
+            "run_id": spec_payload["run_id"],
+            "upstream": len(upstream),
+            "target": "m_soak",
+            "dry_run": True,
+            "status": "DRY_RUN_SKELETON",
+        }
 
     @task(task_id="dq_gates_shadow", execution_timeout=timedelta(minutes=10))
     def dq_gates_shadow(build_result: dict[str, Any]) -> dict[str, Any]:
-        return {**build_result, "g0": "PASS", "g1": "PASS", "g2": "PASS", "mode": "warn"}
+        _require_skeleton_dry_run(build_result)
+        return {
+            **build_result,
+            "g0": "DRY_RUN",
+            "g1": "DRY_RUN",
+            "g2": "DRY_RUN",
+            "mode": "warn",
+            "status": "DRY_RUN_SKELETON",
+        }
 
     @task(task_id="wap_publish", retries=0, execution_timeout=timedelta(minutes=10))
     def wap_publish(gate_result: dict[str, Any]) -> dict[str, Any]:
-        return {**gate_result, "published": True}
+        _require_skeleton_dry_run(gate_result)
+        return {**gate_result, "published": False, "status": "DRY_RUN_SKELETON"}
 
     @task(task_id="write_run_metadata", execution_timeout=timedelta(minutes=5))
     def write_run_metadata(
         spec_payload: dict[str, Any], publish_result: dict[str, Any]
     ) -> dict[str, Any]:
+        _require_skeleton_dry_run(spec_payload)
         logical = date.fromisoformat(spec_payload["logical_date"])
         return run_local_dry_run(
             logical,
@@ -154,11 +192,16 @@ def dataforge_daily_platform() -> None:
 
     @task(task_id="notify_soak_status", retries=0, execution_timeout=timedelta(minutes=5))
     def notify_soak_status(metadata: dict[str, Any]) -> dict[str, Any]:
+        if metadata.get("status") != "DRY_RUN_SKELETON":
+            raise NotImplementedError(
+                "M5.2 live notification adapter is not wired into the M5.1 DAG skeleton"
+            )
         event = {
             "event_type": "SOAK_HEARTBEAT",
             "phase": "m5",
             "run_id": metadata["run_id"],
             "status": metadata["status"],
+            "skeleton": True,
         }
         _LOGGER.info("DATAFORGE_SOAK_HEARTBEAT %s", json.dumps(event, sort_keys=True))
         return event

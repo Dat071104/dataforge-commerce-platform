@@ -1,7 +1,7 @@
 resource "google_secret_manager_secret" "airflow" {
   for_each  = var.enable_secrets ? local.airflow_secret_ids : toset([])
   project   = var.project_id
-  secret_id = "${var.secret_prefix}-${replace(each.key, "_", "-")}"
+  secret_id = "${var.secret_prefix}-${(each.key == "fernet_key" && var.soak_mode) ? "fernet" : replace(each.key, "_", "-")}"
 
   replication {
     auto {}

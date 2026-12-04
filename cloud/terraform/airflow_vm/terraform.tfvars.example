@@ -16,12 +16,14 @@ subnet_cidr                   = "10.77.0.0/28"
 destroy_by                    = "2026-12-20T00:00:00Z"
 weather_cloud_enabled         = false
 
-# Optional M5 soak overrides (prefer cloud/terraform/soak for isolated M5 state):
+# Optional M5 soak overrides (prefer cloud/terraform/soak as the primary isolated M5 root):
 # soak_mode                                 = true
+# soak_token                                = "token123"
 # resource_prefix                           = "dataforge-m5-airflow-token123"
 # artifact_repository                       = "dataforge-m5-token123"
 # secret_prefix                             = "m5-token123"
 # phase_label                               = "m5"
+# extra_labels                              = { team = "dataforge", project = "dataforge", managed_by = "terraform", purpose = "soak", synthetic = "true", ttl = "2026-12-26" }
 # machine_type                              = "e2-standard-2"
 # boot_disk_size_gb                         = 20
 # boot_disk_type                            = "pd-balanced"
@@ -36,6 +38,6 @@ weather_cloud_enabled         = false
 # schedule_vm_stop_cron                     = "15 11 * * *"
 # schedule_time_zone                        = "Asia/Ho_Chi_Minh"
 # schedule_start_time                       = "2026-12-05T00:00:00Z"
-# schedule_expiration_time                  = "2026-12-19T23:59:59Z"
+# schedule_expiration_time                  = "2026-12-19T00:00:00Z"
 # grant_compute_service_agent_schedule_role = true
 # schedule_role_id                          = "m5ScheduleStartStopToken123"

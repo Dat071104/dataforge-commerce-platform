@@ -27,7 +27,7 @@ Prices follow the primary Google Cloud `us-central1` rates cited in [cost_design
 | Durable OLTP source + Airflow state | Preserved across daily stops on 40 GiB `pd-balanced` disk (`instance_termination_action = STOP`) | Preserved on local/data disk | Requires extra VM or Cloud SQL for PG16 source |
 | Missed-schedule / stuck-run protection | 4-hour `max_run_duration` (`STOP`) + external Cloud Monitoring dead-man alert aligned to window | External monitoring only | Managed workers, higher idle burn |
 | Network & identity posture | Private VPC, no external IP, IAP-only SSH/UI, OS Login + `block-project-ssh-keys`, attached least-privilege SA | Same | Shared managed control plane |
-| Off-hours alert hygiene | Window-aware dead-man policy avoids false alerts while VM is intentionally stopped | N/A | N/A |
+| Off-hours alert hygiene | M5.1 uses a 26 h absence threshold + explicit disable at E; **planned (M5.3):** window-gated dead-man alignment while VM is stopped | N/A | N/A |
 | Setup & teardown speed | Single isolated Terraform root (`cloud/terraform/soak`) + `soak_backend`; fast exact-name teardown at D14 | Same | Slow environment create/delete (15–30+ min) |
 
 ## Decision

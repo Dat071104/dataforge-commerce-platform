@@ -33,7 +33,7 @@ resource "google_compute_router" "soak" {
 resource "google_compute_router_nat" "soak" {
   count                              = var.enable_vm ? 1 : 0
   project                            = var.project_id
-  name                               = "dataforge-m5-${var.run_token}-egress"
+  name                               = "dataforge-m5-${var.run_token}"
   router                             = google_compute_router.soak[0].name
   region                             = var.region
   nat_ip_allocate_option             = "AUTO_ONLY"
@@ -57,7 +57,7 @@ resource "google_compute_firewall" "allow_iap" {
   network     = google_compute_network.soak[0].name
   description = "Only IAP TCP forwarding can reach soak Airflow SSH and UI ports."
   direction   = "INGRESS"
-  priority    = 1000
+  priority    = 800
   source_ranges = [
     "35.235.240.0/20",
   ]
@@ -74,9 +74,9 @@ resource "google_compute_firewall" "deny_public_admin" {
   project       = var.project_id
   name          = "m5-${var.run_token}-deny-public-admin"
   network       = google_compute_network.soak[0].name
-  description   = "Explicitly deny public SSH, UI, and RDP access on soak VM."
+  description   = "Explicitly deny public SSH, UI, and RDP access below IAP allow priority."
   direction     = "INGRESS"
-  priority      = 900
+  priority      = 2000
   source_ranges = ["0.0.0.0/0"]
   target_tags   = ["dataforge-m5-${var.run_token}"]
 
@@ -114,7 +114,7 @@ resource "google_compute_resource_policy" "soak_window" {
     }
     time_zone       = var.schedule_time_zone
     start_time      = var.t0_timestamp
-    expiration_time = var.e_timestamp
+    expiration_time = local.e_timestamp
   }
 
   depends_on = [google_project_service.soak]
@@ -134,9 +134,10 @@ resource "google_compute_instance" "soak_airflow" {
   boot_disk {
     auto_delete = true
     initialize_params {
-      image = var.boot_image
-      size  = 20
-      type  = "pd-balanced"
+      image  = var.boot_image
+      size   = 20
+      type   = "pd-balanced"
+      labels = local.common_labels
     }
   }
 
@@ -161,8 +162,8 @@ resource "google_compute_instance" "soak_airflow" {
     dataforge-airflow-image         = var.airflow_image
     dataforge-weather-cloud-enabled = tostring(var.airflow_dag_enabled)
     dataforge-soak-token            = var.run_token
-    soak-e-timestamp                = var.e_timestamp
-    soak-r-timestamp                = var.r_timestamp
+    soak-e-timestamp                = local.e_timestamp
+    soak-r-timestamp                = local.r_timestamp
   }
 
   metadata_startup_script = local.airflow_startup_script

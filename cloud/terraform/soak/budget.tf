@@ -1,6 +1,6 @@
 locals {
-  budget_start_parts = split("-", var.budget_period_start_date)
-  budget_end_parts   = split("-", var.budget_period_end_date)
+  budget_start_parts = split("-", local.budget_period_start_date)
+  budget_end_parts   = split("-", local.budget_period_end_date)
 }
 
 resource "google_billing_budget" "soak_forecast" {

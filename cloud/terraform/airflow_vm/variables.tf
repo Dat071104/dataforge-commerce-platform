@@ -99,7 +99,7 @@ variable "airflow_image" {
 
   validation {
     condition = var.airflow_image == null || can(regex(
-      "^${var.region}-docker\\.pkg\\.dev/${var.project_id}/[a-z0-9-]+/airflow@sha256:[0-9a-f]{64}$",
+      "^${var.region}-docker\\.pkg\\.dev/${var.project_id}/[a-z0-9-]+/[a-z0-9-]+@sha256:[0-9a-f]{64}$",
       var.airflow_image
     ))
     error_message = "airflow_image must be a digest-pinned image in the approved project's Artifact Registry."
@@ -165,10 +165,11 @@ variable "boot_image" {
 }
 
 variable "airflow_secret_payloads" {
-  description = "One-time generated secret payloads keyed by the three approved secret IDs. Values use provider write-only secret_data_wo and are never output."
+  description = "Ephemeral one-time generated secret payloads keyed by the approved secret IDs. Values use provider write-only secret_data_wo and never enter state or saved plan files."
   type        = map(string)
   default     = {}
   sensitive   = true
+  ephemeral   = true
 }
 
 variable "airflow_secret_data_version" {
@@ -186,6 +187,18 @@ variable "soak_mode" {
   description = "Opt-in M5 soak options (allows e2-standard-2, persistent data disk, schedule, and 4h STOP backstop). Keeps Week-7 defaults when false."
   type        = bool
   default     = false
+}
+
+variable "soak_token" {
+  description = "Eight-character lowercase alphanumeric soak token when soak_mode = true."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.soak_token == null || can(regex("^[a-z0-9]{8}$", var.soak_token))
+    error_message = "soak_token must be exactly 8 lowercase alphanumeric characters."
+  }
 }
 
 variable "resource_prefix" {
@@ -274,7 +287,7 @@ variable "max_run_duration_seconds" {
 }
 
 variable "deny_public_admin_firewall" {
-  description = "When true, creates an explicit 0.0.0.0/0 deny rule for TCP 22/8080/3389 above IAP allow."
+  description = "When true, creates an explicit 0.0.0.0/0 deny rule for TCP 22/8080/3389 below IAP allow (priority 2000)."
   type        = bool
   default     = false
 }

@@ -7,8 +7,8 @@ region       = "us-central1"
 zone         = "us-central1-a"
 run_token    = "m5token1"
 t0_timestamp = "2026-12-05T00:00:00Z"
-e_timestamp  = "2026-12-19T23:59:59Z"
-r_timestamp  = "2026-12-26T23:59:59Z"
+e_timestamp  = "2026-12-19T00:00:00Z"
+r_timestamp  = "2026-12-26T00:00:00Z"
 ttl_label    = "2026-12-26"
 
 enable_apis                 = false
@@ -37,5 +37,3 @@ c9_email_notification_channel_name = "projects/your-gcp-project-id/notificationC
 billing_account_id                 = null
 budget_amount_units                = "25"
 budget_currency_code               = "USD"
-budget_period_start_date           = "2026-12-05"
-budget_period_end_date             = "2026-12-26"

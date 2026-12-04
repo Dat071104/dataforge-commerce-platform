@@ -57,17 +57,18 @@ DEFAULT_SCENARIOS = (
 def sensor_poke_interval_seconds(scenario: str) -> int:
     """Return a reschedule poke interval with headroom for LocalExecutor event delivery.
 
-    A 1s interval (and 5s under heavy backfill contention) lets the scheduler
+    Intervals of 1s (run 47221389794) and 5s (run 47181906796) let the scheduler
     transition `up_for_reschedule` -> `scheduled` before LocalExecutor's
-    completion event drains, triggering a spurious `task-state-changed-externally`
-    failure.
+    completion event drains. Keep every scenario (including `deadline`) at 10s.
     """
-    return 5 if scenario == "deadline" else 10
+    del scenario
+    return 10
 
 
 def pending_operation_pokes(scenario: str) -> int:
     """Return pending Cloud Run LRO poll count before completion for the harness fake."""
-    return 3 if scenario == "deadline" else 1
+    del scenario
+    return 1
 
 
 def _scheduler_harness_env(

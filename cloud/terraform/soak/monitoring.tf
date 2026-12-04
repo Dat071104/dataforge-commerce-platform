@@ -109,19 +109,20 @@ resource "google_monitoring_alert_policy" "deadman" {
 
   documentation {
     content   = <<-EOT
-      No M5 soak completion heartbeat observed within the expected daily 08:15-11:15 ICT window.
+      No M5 soak completion heartbeat observed within 26 hours (24h + 2h daily jitter margin).
       Verify VM schedule start/stop, Airflow scheduler health, and soak run_metadata.
+      Disable or snooze this policy at schedule expiration E (M5.3 adds window-gated alignment).
       Runbook: https://github.com/Dat071104/dataforge-commerce-platform/blob/main/docs/week9/runbooks/DQ_HEARTBEAT.md
     EOT
     mime_type = "text/markdown"
   }
 
   conditions {
-    display_name = "Missing M5 soak heartbeat for 24h"
+    display_name = "Missing M5 soak heartbeat for 26h"
 
     condition_absent {
       filter   = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["heartbeat"].name}\""
-      duration = "86400s"
+      duration = "93600s"
 
       aggregations {
         alignment_period     = "60s"

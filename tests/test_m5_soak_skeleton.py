@@ -5,8 +5,9 @@ from __future__ import annotations
 import importlib
 import sys
 import types
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -61,6 +62,10 @@ def _install_airflow_sdk_stub(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
 
     airflow_mod = types.ModuleType("airflow")
     sdk_mod = types.ModuleType("airflow.sdk")
+    timetables_mod = types.ModuleType("airflow.timetables")
+    trigger_mod = types.ModuleType("airflow.timetables.trigger")
+    pendulum_mod = types.ModuleType("pendulum")
+
     sdk_mod.DeadlineAlert = lambda **kw: ("DeadlineAlert", kw)  # type: ignore[attr-defined]
     sdk_mod.DeadlineReference = types.SimpleNamespace(DAGRUN_QUEUED_AT="DAGRUN_QUEUED_AT")  # type: ignore[attr-defined]
     sdk_mod.Param = lambda default, **kw: ("Param", default, kw)  # type: ignore[attr-defined]
@@ -68,10 +73,25 @@ def _install_airflow_sdk_stub(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
     sdk_mod.dag = fake_dag  # type: ignore[attr-defined]
     sdk_mod.get_current_context = lambda: {}  # type: ignore[attr-defined]
     sdk_mod.task = fake_task  # type: ignore[attr-defined]
+
+    trigger_mod.CronTriggerTimetable = lambda cron, *, timezone: (  # type: ignore[attr-defined]
+        "CronTriggerTimetable",
+        cron,
+        timezone,
+    )
+    pendulum_mod.datetime = lambda y, m, d, hh=0, mm=0, *, tz="UTC": datetime(  # type: ignore[attr-defined]
+        y, m, d, hh, mm, tzinfo=ZoneInfo(tz)
+    )
+
     airflow_mod.sdk = sdk_mod  # type: ignore[attr-defined]
+    airflow_mod.timetables = timetables_mod  # type: ignore[attr-defined]
+    timetables_mod.trigger = trigger_mod  # type: ignore[attr-defined]
 
     monkeypatch.setitem(sys.modules, "airflow", airflow_mod)
     monkeypatch.setitem(sys.modules, "airflow.sdk", sdk_mod)
+    monkeypatch.setitem(sys.modules, "airflow.timetables", timetables_mod)
+    monkeypatch.setitem(sys.modules, "airflow.timetables.trigger", trigger_mod)
+    monkeypatch.setitem(sys.modules, "pendulum", pendulum_mod)
     return captured
 
 
@@ -96,15 +116,21 @@ def test_soak_domain_tasks_and_dataset_guardrails() -> None:
         assert validate_soak_dataset(allowed) == allowed
 
 
-def test_local_dry_run_is_offline_and_ordered() -> None:
+def test_local_dry_run_is_offline_and_labeled_skeleton() -> None:
     receipt = run_local_dry_run(date(2026, 12, 5))
     assert receipt["dry_run"] is True
     assert receipt["cloud_writes"] == 0
     assert receipt["domains"] == ["commerce", "weather"]
     assert tuple(receipt["ordered_stages"]) == ORDERED_STAGES
-    assert receipt["run_metadata"]["status"] == "DRY_RUN_SUCCESS"
+    assert receipt["run_metadata"]["status"] == "DRY_RUN_SKELETON"
+    assert receipt["run_metadata"]["gate_verdicts"] == {
+        "G0": "DRY_RUN",
+        "G1": "DRY_RUN",
+        "G2": "DRY_RUN",
+    }
     assert receipt["run_metadata"]["billed_bytes"] == 0
     assert receipt["heartbeat_event"]["event_type"] == "SOAK_HEARTBEAT"
+    assert receipt["heartbeat_event"]["skeleton"] is True
 
     with pytest.raises(ValueError, match="business_date"):
         build_run_spec(
@@ -114,13 +140,17 @@ def test_local_dry_run_is_offline_and_ordered() -> None:
         )
 
 
-def test_daily_platform_dag_skeleton_integrity(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_daily_platform_dag_skeleton_integrity_and_live_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
     importlib.import_module("dags.dataforge_daily_platform")
 
     dag_kwargs = captured["dag_kwargs"]
     assert dag_kwargs["dag_id"] == "dataforge_daily_platform"
+    assert dag_kwargs["schedule"] == ("CronTriggerTimetable", "0 9 * * *", "Asia/Ho_Chi_Minh")
+    assert dag_kwargs["start_date"].tzinfo == ZoneInfo("Asia/Ho_Chi_Minh")
     assert dag_kwargs["catchup"] is False
     assert dag_kwargs["max_active_runs"] == 1
     assert dag_kwargs["is_paused_upon_creation"] is True
@@ -156,3 +186,10 @@ def test_daily_platform_dag_skeleton_integrity(monkeypatch: pytest.MonkeyPatch) 
     assert tasks["wap_publish"].upstreams == ["dq_gates_shadow"]
     assert tasks["write_run_metadata"].upstreams == ["resolve_soak_run", "wap_publish"]
     assert tasks["notify_soak_status"].upstreams == ["write_run_metadata"]
+
+    with pytest.raises(NotImplementedError, match="M5.1 DAG skeleton"):
+        tasks["dbt_candidate_build"].fn({"run_id": "r1", "dry_run": False}, [])
+    with pytest.raises(NotImplementedError, match="M5.1 DAG skeleton"):
+        tasks["wap_publish"].fn({"run_id": "r1", "dry_run": False})
+    with pytest.raises(NotImplementedError, match="M5.1 DAG skeleton"):
+        tasks["notify_soak_status"].fn({"run_id": "r1", "status": "SUCCESS"})

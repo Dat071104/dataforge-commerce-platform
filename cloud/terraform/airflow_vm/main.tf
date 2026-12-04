@@ -7,7 +7,7 @@ locals {
     ],
     var.soak_mode ? ["source_db_password"] : [],
   ))
-  airflow_startup_script      = var.airflow_startup_script != null ? var.airflow_startup_script : file("${path.module}/../../../deploy/airflow_vm/startup.sh")
+  airflow_startup_script      = var.airflow_startup_script != null ? var.airflow_startup_script : (var.soak_mode ? file("${path.module}/../../../deploy/airflow_vm/m5_soak/startup_soak.sh") : file("${path.module}/../../../deploy/airflow_vm/startup.sh"))
   airflow_runtime_iam_enabled = var.enable_runtime_iam || var.enable_vm
   vm_labels = merge(
     {
@@ -147,9 +147,9 @@ resource "google_compute_firewall" "airflow_deny_public_admin" {
   project       = var.project_id
   name          = "${var.resource_prefix}-deny-public-admin"
   network       = google_compute_network.airflow[0].name
-  description   = "Explicitly deny public SSH, UI, and RDP access."
+  description   = "Explicitly deny public SSH, UI, and RDP access below IAP allow priority."
   direction     = "INGRESS"
-  priority      = 900
+  priority      = 2000
   source_ranges = ["0.0.0.0/0"]
   target_tags   = [var.resource_prefix]
 
@@ -228,13 +228,16 @@ resource "google_compute_instance" "airflow" {
     scopes = ["cloud-platform"]
   }
 
-  metadata = {
-    enable-oslogin                  = "TRUE"
-    block-project-ssh-keys          = "TRUE"
-    dataforge-airflow-image         = var.airflow_image
-    dataforge-weather-cloud-enabled = tostring(var.weather_cloud_enabled)
-    destroy_by                      = var.destroy_by
-  }
+  metadata = merge(
+    {
+      enable-oslogin                  = "TRUE"
+      block-project-ssh-keys          = "TRUE"
+      dataforge-airflow-image         = var.airflow_image
+      dataforge-weather-cloud-enabled = tostring(var.weather_cloud_enabled)
+      destroy_by                      = var.destroy_by
+    },
+    var.soak_token != null ? { dataforge-soak-token = var.soak_token } : {},
+  )
 
   metadata_startup_script = local.airflow_startup_script
   resource_policies       = var.enable_schedule ? [google_compute_resource_policy.airflow_schedule[0].self_link] : []
@@ -262,10 +265,33 @@ resource "google_compute_instance" "airflow" {
     }
     precondition {
       condition = var.soak_mode || (
+        var.termination_action == "DELETE" &&
+        can(regex("^${var.region}-docker\\.pkg\\.dev/${var.project_id}/dataforge-week7/airflow@sha256:[0-9a-f]{64}$", var.airflow_image))
+      )
+      error_message = "Week-7 mode requires termination_action = DELETE and an image in dataforge-week7/airflow."
+    }
+    precondition {
+      condition = var.soak_mode || (
         timecmp(var.destroy_by, timestamp()) > 0 &&
         timecmp(var.destroy_by, timeadd(timestamp(), "120h")) <= 0
       )
       error_message = "destroy_by must be in the future and no more than the approved 120-hour VM lifetime."
+    }
+    precondition {
+      condition = !var.soak_mode || (
+        var.termination_action == "STOP" &&
+        var.max_run_duration_seconds <= 14400 &&
+        var.enable_schedule &&
+        var.data_disk_size_gb > 0 &&
+        var.deny_public_admin_firewall &&
+        var.soak_token != null &&
+        can(regex("^${var.region}-docker\\.pkg\\.dev/${var.project_id}/${var.artifact_repository}/[a-z0-9-]+@sha256:[0-9a-f]{64}$", var.airflow_image)) &&
+        lookup(local.vm_labels, "team", "") == "dataforge" &&
+        lookup(local.vm_labels, "project", "") == "dataforge" &&
+        lookup(local.vm_labels, "phase", "") == "m5" &&
+        contains(keys(local.vm_labels), "ttl")
+      )
+      error_message = "soak_mode requires STOP + <=14400s backstop, enable_schedule=true, data_disk_size_gb>0, deny_public_admin_firewall=true, soak_token, M5 repo image, and G7 labels (team, project, phase=m5, ttl)."
     }
     precondition {
       condition     = !var.enable_schedule || (var.schedule_start_time != null && var.schedule_expiration_time != null)
