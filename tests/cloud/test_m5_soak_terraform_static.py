@@ -18,6 +18,7 @@ import yaml
 from psycopg import sql
 
 from deploy.airflow_vm.m5_soak import bootstrap_soak, init_pg_dbs, secret_command_soak
+from scripts import m5_check_plan_safety
 
 ROOT = Path(__file__).resolve().parents[2]
 SOAK_TF = ROOT / "cloud" / "terraform" / "soak"
@@ -93,6 +94,10 @@ def test_f3_example_schedule_has_exact_14_starts_and_derived_r_and_budget() -> N
     e = tfvars["e_timestamp"]
     r = tfvars["r_timestamp"]
     assert _count_ict_starts(t0, e) == 14
+    tf_vars_text = (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
+    assert 'default     = false' in tf_vars_text
+    assert 'variable "enable_schedule"' in tf_vars_text
+    assert 'variable "enable_alert_policies"' in tf_vars_text
 
     t0_dt = datetime.fromisoformat(t0.replace("Z", "+00:00"))
     e_dt = datetime.fromisoformat(e.replace("Z", "+00:00"))
@@ -136,6 +141,15 @@ def test_f4_f8_f10_f11_f12_soak_terraform_hardening() -> None:
     mon_tf = (SOAK_TF / "monitoring.tf").read_text(encoding="utf-8")
     assert 'duration = "93600s"' in mon_tf
     assert 'duration = "86400s"' not in mon_tf
+    assert mon_tf.count("enabled      = var.enable_alert_policies") == 3
+    assert "enabled      = true" not in mon_tf
+
+    datasets_tf = (SOAK_TF / "datasets.tf").read_text(encoding="utf-8")
+    soak_ds_block = _extract_resource_block(datasets_tf, "google_bigquery_dataset", "soak")
+    assert "prevent_destroy = true" in soak_ds_block
+    data_disk_block = _extract_resource_block(net_tf, "google_compute_disk", "soak_data")
+    assert "prevent_destroy = true" in data_disk_block
+    assert "desired_status" not in vm_block
 
     soak_vars = (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
     assert "ephemeral   = true" in soak_vars
@@ -517,3 +531,155 @@ def test_d2_terraform_and_bootstrap_propagate_soak_start_date() -> None:
     assert env["DATAFORGE_SOAK_START_DATE"] == "2026-12-01"
     with pytest.raises(bootstrap_soak.SoakBootstrapError):
         bootstrap_soak.validate_soak_start_date("2026-02-30")
+
+
+def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_dataset_destroy() -> None:
+    vars_text = (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
+    assert "length(toset(split(" in vars_text
+
+    real_digest = "a1b2c3d4" * 8
+    real_airflow = f"us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:{real_digest}"
+    real_weather = f"us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/weather@sha256:{real_digest}"
+    assert m5_check_plan_safety.is_placeholder_digest(real_airflow) is False
+    for bad in (
+        None,
+        "",
+        "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:" + ("0" * 64),
+        "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/weather@sha256:" + ("1" * 64),
+        "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow:latest",
+    ):
+        assert m5_check_plan_safety.is_placeholder_digest(bad) is True
+
+    # Valid stage (b) plan: foundation resources only
+    stage_b_ok = {
+        "resource_changes": [
+            {
+                "address": 'google_bigquery_dataset.soak["m_soak_raw"]',
+                "type": "google_bigquery_dataset",
+                "change": {"actions": ["create"], "after": {"dataset_id": "m_soak_raw"}},
+            },
+            {
+                "address": "google_storage_bucket.soak_data[0]",
+                "type": "google_storage_bucket",
+                "change": {"actions": ["create"], "after": {"name": "demo-project-dataforge-m5-m5token1"}},
+            },
+        ]
+    }
+    assert m5_check_plan_safety.check_plan_safety(stage_b_ok, stage="b") == []
+
+    # Valid stage (c) runtime with real digests and disabled alerts, no schedule
+    stage_c_ok = {
+        "resource_changes": [
+            {
+                "address": "google_compute_disk.soak_data[0]",
+                "type": "google_compute_disk",
+                "change": {"actions": ["create"], "after": {"size": 40}},
+            },
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "metadata": {"dataforge-airflow-image": real_airflow},
+                        "resource_policies": [],
+                    },
+                },
+            },
+            {
+                "address": "google_cloud_run_v2_job.weather[0]",
+                "type": "google_cloud_run_v2_job",
+                "change": {
+                    "actions": ["create"],
+                    "after": {"template": [{"template": [{"containers": [{"image": real_weather}]}]}]},
+                },
+            },
+            {
+                "address": "google_monitoring_alert_policy.deadman[0]",
+                "type": "google_monitoring_alert_policy",
+                "change": {"actions": ["create"], "after": {"enabled": False}},
+            },
+        ]
+    }
+    assert m5_check_plan_safety.check_plan_safety(stage_c_ok, stage="c") == []
+
+    # Reject delete and replace on data disk and m_soak dataset + placeholder digests + active alerts in stage c
+    bad_plans = [
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_compute_disk.soak_data[0]",
+                        "type": "google_compute_disk",
+                        "change": {"actions": ["delete"], "after": {}},
+                    }
+                ]
+            },
+            None,
+            "soak_data",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_compute_disk.soak_data[0]",
+                        "type": "google_compute_disk",
+                        "change": {"actions": ["delete", "create"], "after": {}},
+                    }
+                ]
+            },
+            None,
+            "soak_data",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": 'google_bigquery_dataset.soak["m_soak_marts"]',
+                        "type": "google_bigquery_dataset",
+                        "change": {"actions": ["create", "delete"], "after": {}},
+                    }
+                ]
+            },
+            None,
+            "m_soak_marts",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_compute_instance.soak_airflow[0]",
+                        "type": "google_compute_instance",
+                        "change": {
+                            "actions": ["create"],
+                            "after": {
+                                "metadata": {
+                                    "dataforge-airflow-image": "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:"
+                                    + ("0" * 64)
+                                },
+                                "resource_policies": [],
+                            },
+                        },
+                    }
+                ]
+            },
+            "c",
+            "placeholder",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_monitoring_alert_policy.deadman[0]",
+                        "type": "google_monitoring_alert_policy",
+                        "change": {"actions": ["create"], "after": {"enabled": True}},
+                    }
+                ]
+            },
+            "c",
+            "enabled=false",
+        ),
+    ]
+    for plan_doc, st, expected_err in bad_plans:
+        errs = m5_check_plan_safety.check_plan_safety(plan_doc, stage=st)
+        assert errs and any(expected_err in msg for msg in errs), errs
