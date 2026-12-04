@@ -33,6 +33,8 @@ Prices follow the primary Google Cloud `us-central1` rates cited in [cost_design
 ## Decision
 
 DataForge M5 uses the **scheduled-uptime `e2-standard-2` VM** with:
-- A finite 14-day `google_compute_resource_policy` (`m5-<token>-window`) granted narrowly via instance-scoped `m5ScheduleStartStop<token>` to the Compute Engine Service Agent.
+- A finite 14-day `google_compute_resource_policy` (`m5-<token>-window`, default `enable_schedule = false` until Stage (d) activation) granted narrowly via instance-scoped `m5ScheduleStartStop<token>` to the Compute Engine Service Agent.
 - A 4-hour per-start `max_run_duration` with `instance_termination_action = "STOP"` (replacing Week 7's 120-hour `DELETE` action so PG16 and Airflow metadata survive daily stops).
+- Explicit staged provisioning (`cloud/terraform/soak`): Stage (a) state backend (`PREVENT`), Stage (b) inactive foundation only (datasets, bucket, AR repo, SAs, least-privilege IAM, Secret Manager shells/versions), Stage (c) inactive runtime (`enable_vm`/`enable_weather_job` with verified non-placeholder `@sha256` digests, `enable_schedule = false`, `airflow_dag_enabled = false`, `enable_alert_policies = false`; VM `desired_status` stays unset so initial apply boots once cleanly for bounded smoke and avoids schedule drift, then stops explicitly or at the 4-hour `STOP` backstop), and Stage (d) activation (finalize T0/E/R, enable alerts, attach schedule, unpause DAG).
+- `lifecycle { prevent_destroy = true }` on `m_soak_*` datasets and the 40 GiB persistent data disk plus machine-checked plan JSON guards (`scripts/m5_check_plan_safety.py`), removed only at authorized closeout after snapshot/evidence verification.
 - Explicit teardown of VM, disks, NAT, schedule, secrets, and alerts at D14 (`E + closeout`), keeping only accepted TTL datasets pending M8 review.

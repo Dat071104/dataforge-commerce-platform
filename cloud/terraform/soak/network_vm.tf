@@ -95,6 +95,10 @@ resource "google_compute_disk" "soak_data" {
   size    = 40
   labels  = local.common_labels
 
+  lifecycle {
+    prevent_destroy = true
+  }
+
   depends_on = [google_project_service.soak]
 }
 
@@ -120,6 +124,11 @@ resource "google_compute_resource_policy" "soak_window" {
   depends_on = [google_project_service.soak]
 }
 
+# Note on desired_status and Stage (c) first boot:
+# Do not rely on desired_status = "TERMINATED" to block initial create-time boot or fight Compute Engine
+# schedule state transitions. When Stage (c) creates this VM (enable_schedule=false, airflow_dag_enabled=false,
+# DAG is_paused_upon_creation=True), the instance boots once with real verified AR images, initializes the 40 GiB
+# data disk and PG16/Airflow runtime for bounded smoke, and stops explicitly or via the 4h (14400s) STOP backstop.
 resource "google_compute_instance" "soak_airflow" {
   count                     = var.enable_vm ? 1 : 0
   project                   = var.project_id
