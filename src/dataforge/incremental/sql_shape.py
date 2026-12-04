@@ -174,59 +174,49 @@ def validate_backfill_noop_script(
     lock_table: str,
     target_table: str,
 ) -> tuple[ParsedStatement, ...]:
-    """Validate M4 backfill NO_OP checkpoint transaction AST, ordering, and target isolation."""
+    """Validate M4 backfill NO_OP checkpoint transaction via strict 5-statement allowlist."""
     statements = validate_bigquery_script(sql_text)
-    if len(statements) < 5:
-        raise SqlShapeError("NO_OP completion script has too few statements")
-    if not isinstance(statements[0].ast, exp.Transaction):
+    if len(statements) != 5:
+        raise SqlShapeError(
+            f"NO_OP completion script must contain exactly 5 statements, got {len(statements)}"
+        )
+    s_begin, s_fence, s_insert, s_update, s_commit = statements
+    if not isinstance(s_begin.ast, exp.Transaction):
         raise SqlShapeError("NO_OP completion must start with BEGIN TRANSACTION")
-    if not isinstance(statements[-1].ast, exp.Commit):
+    if s_fence.kind != "ASSERT" or lock_table not in _referenced_tables(s_fence.ast):
+        raise SqlShapeError("NO_OP completion statement 2 must be lock-fence ASSERT")
+    if not isinstance(s_insert.ast, exp.Insert):
+        raise SqlShapeError("NO_OP completion statement 3 must be checkpoint INSERT")
+    dest, cols = _insert_target(s_insert.ast)
+    if dest == target_table:
+        raise SqlShapeError("NO_OP completion must not insert into target table")
+    if dest != checkpoint_table:
+        raise SqlShapeError(f"unexpected NO_OP INSERT destination: {dest}")
+    if cols:
+        raise SqlShapeError("NO_OP checkpoint INSERT must match the 5-column table layout")
+    query = s_insert.ast.expression
+    if not isinstance(query, exp.Select):
+        raise SqlShapeError("NO_OP checkpoint INSERT source must be a SELECT")
+    if len(query.expressions) != 5:
+        raise SqlShapeError(
+            f"NO_OP checkpoint INSERT must project 5 columns, got {len(query.expressions)}"
+        )
+    last_proj = query.expressions[-1]
+    if not isinstance(last_proj, exp.Literal) or not last_proj.is_string or last_proj.this != "NO_OP":
+        raise SqlShapeError("NO_OP checkpoint INSERT must emit literal 'NO_OP' job_id")
+    if query.args.get("from_") is None:
+        raise SqlShapeError("NO_OP checkpoint SELECT requires an outer FROM clause")
+    where = query.args.get("where")
+    if where is None or not any(
+        isinstance(n, exp.Not) and isinstance(n.this, exp.Exists) for n in where.walk()
+    ):
+        raise SqlShapeError("NO_OP checkpoint SELECT must guard idempotency with WHERE NOT EXISTS")
+    if not isinstance(s_update.ast, exp.Update):
+        raise SqlShapeError("NO_OP completion statement 4 must be lock UPDATE")
+    if not isinstance(s_update.ast.this, exp.Table) or _table_fqn(s_update.ast.this) != lock_table:
+        raise SqlShapeError("NO_OP completion UPDATE may target only the lock table")
+    if not isinstance(s_commit.ast, exp.Commit):
         raise SqlShapeError("NO_OP completion must end with COMMIT TRANSACTION")
-
-    fence_idx: int | None = None
-    insert_idx: int | None = None
-    update_idx: int | None = None
-    for idx, stmt in enumerate(statements):
-        if isinstance(stmt.ast, exp.Delete):
-            raise SqlShapeError("NO_OP completion must not execute DELETE")
-        if stmt.kind == "ASSERT" and lock_table in _referenced_tables(stmt.ast):
-            if fence_idx is None:
-                fence_idx = idx
-        elif isinstance(stmt.ast, exp.Insert):
-            dest, cols = _insert_target(stmt.ast)
-            if dest == target_table:
-                raise SqlShapeError("NO_OP completion must not insert into target table")
-            if dest != checkpoint_table:
-                raise SqlShapeError(f"unexpected NO_OP INSERT destination: {dest}")
-            if cols:
-                raise SqlShapeError("NO_OP checkpoint INSERT must match the 5-column table layout")
-            query = stmt.ast.expression
-            if not isinstance(query, exp.Select):
-                raise SqlShapeError("NO_OP checkpoint INSERT source must be a SELECT")
-            if len(query.expressions) != 5:
-                raise SqlShapeError(
-                    f"NO_OP checkpoint INSERT must project 5 columns, got {len(query.expressions)}"
-                )
-            last_proj = query.expressions[-1]
-            if not isinstance(last_proj, exp.Literal) or not last_proj.is_string or last_proj.this != "NO_OP":
-                raise SqlShapeError("NO_OP checkpoint INSERT must emit literal 'NO_OP' job_id")
-            if query.args.get("from_") is None:
-                raise SqlShapeError("NO_OP checkpoint SELECT requires an outer FROM clause")
-            where = query.args.get("where")
-            if where is None or not any(
-                isinstance(n, exp.Not) and isinstance(n.this, exp.Exists) for n in where.walk()
-            ):
-                raise SqlShapeError("NO_OP checkpoint SELECT must guard idempotency with WHERE NOT EXISTS")
-            insert_idx = idx
-        elif isinstance(stmt.ast, exp.Update):
-            if not isinstance(stmt.ast.this, exp.Table) or _table_fqn(stmt.ast.this) != lock_table:
-                raise SqlShapeError("NO_OP completion UPDATE may target only the lock table")
-            update_idx = idx
-
-    if fence_idx is None or insert_idx is None or update_idx is None:
-        raise SqlShapeError("NO_OP completion missing fence ASSERT, checkpoint INSERT, or lock UPDATE")
-    if not (0 < fence_idx < insert_idx < update_idx < len(statements) - 1):
-        raise SqlShapeError("NO_OP completion statement order violates fenced transaction contract")
     return statements
 
 
@@ -239,45 +229,32 @@ def validate_backfill_publish_script(
     lock_table: str,
     expected_columns: tuple[str, ...],
 ) -> tuple[ParsedStatement, ...]:
-    """Validate M4 backfill partition publication transaction AST, ordering, and invariants."""
+    """Validate M4 backfill partition publication via strict per-position statement allowlist."""
     statements = validate_bigquery_script(sql_text)
-    if len(statements) < 12:
-        raise SqlShapeError("publication script missing required transaction assertions")
+    if len(statements) != 13:
+        raise SqlShapeError(
+            f"publication script must contain exactly 13 allowlisted statements, got {len(statements)}"
+        )
     if not isinstance(statements[0].ast, exp.Transaction):
         raise SqlShapeError("publication script must start with BEGIN TRANSACTION")
     if not isinstance(statements[-1].ast, exp.Commit):
         raise SqlShapeError("publication script must end with COMMIT TRANSACTION")
 
-    delete_indices = [
-        idx
-        for idx, stmt in enumerate(statements)
-        if isinstance(stmt.ast, exp.Delete)
-        and isinstance(stmt.ast.this, exp.Table)
-        and _table_fqn(stmt.ast.this) == target_table
-    ]
-    if len(delete_indices) != 1:
-        raise SqlShapeError("publication script must contain exactly one target DELETE")
-    delete_idx = delete_indices[0]
-    if statements[delete_idx].ast.args.get("where") is None:
-        raise SqlShapeError("target DELETE must include a partition WHERE predicate")
-
-    pre_assert_msgs = [
-        stmt.assert_message
-        for stmt in statements[1:delete_idx]
-        if stmt.kind == "ASSERT"
-    ]
     required_pre = (
         "lost writer",
         "source count changed",
         "duplicate candidate",
         "frozen typed partition mismatch",
     )
-    if len(pre_assert_msgs) < len(required_pre) or tuple(pre_assert_msgs[:4]) != required_pre:
-        raise SqlShapeError(
-            f"pre-DELETE assertions out of order or missing: got {pre_assert_msgs}"
-        )
+    for offset, expected_msg in enumerate(required_pre, start=1):
+        stmt = statements[offset]
+        if stmt.kind != "ASSERT" or stmt.assert_message != expected_msg:
+            raise SqlShapeError(
+                f"pre-DELETE assertions out of order or unallowlisted at position {offset}: "
+                f"expected ASSERT '{expected_msg}', got {stmt.kind} ({stmt.assert_message})"
+            )
 
-    frozen_stmt = statements[1 + 3]
+    frozen_stmt = statements[4]
     if "@frozen_rows_json" not in frozen_stmt.sql:
         raise SqlShapeError("frozen typed assertion must bind @frozen_rows_json parameter")
     frozen_selects = [s for s in frozen_stmt.ast.find_all(exp.Select)]
@@ -287,16 +264,22 @@ def validate_backfill_publish_script(
     ):
         raise SqlShapeError("frozen typed assertion must project all expected columns")
 
-    target_inserts = [
-        idx
-        for idx, stmt in enumerate(statements)
-        if isinstance(stmt.ast, exp.Insert) and _insert_target(stmt.ast)[0] == target_table
-    ]
-    if len(target_inserts) != 1 or target_inserts[0] != delete_idx + 1:
-        raise SqlShapeError("target INSERT must immediately follow target DELETE")
-    target_insert_stmt = statements[target_inserts[0]]
-    assert isinstance(target_insert_stmt.ast, exp.Insert)
-    _, target_cols = _insert_target(target_insert_stmt.ast)
+    delete_stmt = statements[5]
+    if (
+        not isinstance(delete_stmt.ast, exp.Delete)
+        or not isinstance(delete_stmt.ast.this, exp.Table)
+        or _table_fqn(delete_stmt.ast.this) != target_table
+    ):
+        raise SqlShapeError("statement 6 must be DELETE FROM approved target table")
+    if delete_stmt.ast.args.get("where") is None:
+        raise SqlShapeError("target DELETE must include a partition WHERE predicate")
+
+    target_insert_stmt = statements[6]
+    if not isinstance(target_insert_stmt.ast, exp.Insert):
+        raise SqlShapeError("statement 7 must be INSERT INTO approved target table")
+    insert_dest, target_cols = _insert_target(target_insert_stmt.ast)
+    if insert_dest != target_table:
+        raise SqlShapeError(f"target INSERT destination mismatch: {insert_dest}")
     if target_cols != expected_columns:
         raise SqlShapeError(f"target INSERT columns {target_cols} != expected {expected_columns}")
     insert_query = target_insert_stmt.ast.expression
@@ -305,42 +288,35 @@ def validate_backfill_publish_script(
     if insert_query.args.get("where") is None:
         raise SqlShapeError("target INSERT SELECT must filter by business_date")
 
-    cp_inserts = [
-        idx
-        for idx, stmt in enumerate(statements)
-        if isinstance(stmt.ast, exp.Insert) and _insert_target(stmt.ast)[0] == checkpoint_table
-    ]
-    if len(cp_inserts) != 1:
-        raise SqlShapeError("publication script must insert exactly one checkpoint row")
-    cp_idx = cp_inserts[0]
-    post_assert_msgs = [
-        stmt.assert_message
-        for stmt in statements[target_inserts[0] + 1 : cp_idx]
-        if stmt.kind == "ASSERT"
-    ]
-    if post_assert_msgs != [
+    required_post = (
         "global target duplicate key",
         "published mismatch",
         "published loss",
-    ]:
-        raise SqlShapeError(f"post-INSERT assertions mismatch: {post_assert_msgs}")
-    cp_insert_stmt = statements[cp_idx]
-    assert isinstance(cp_insert_stmt.ast, exp.Insert)
+    )
+    for offset, expected_msg in enumerate(required_post, start=7):
+        stmt = statements[offset]
+        if stmt.kind != "ASSERT" or stmt.assert_message != expected_msg:
+            raise SqlShapeError(
+                f"post-INSERT assertions mismatch at position {offset}: "
+                f"expected ASSERT '{expected_msg}', got {stmt.kind} ({stmt.assert_message})"
+            )
+
+    cp_insert_stmt = statements[10]
+    if not isinstance(cp_insert_stmt.ast, exp.Insert) or _insert_target(cp_insert_stmt.ast)[0] != checkpoint_table:
+        raise SqlShapeError("statement 11 must insert exactly one checkpoint row")
     cp_values = cp_insert_stmt.ast.expression
     if not isinstance(cp_values, exp.Values) or len(cp_values.expressions) != 1:
         raise SqlShapeError("checkpoint INSERT must provide one VALUES tuple")
     if len(cp_values.expressions[0].expressions) != 5:
         raise SqlShapeError("checkpoint INSERT VALUES must have 5 fields")
 
-    lock_updates = [
-        idx
-        for idx, stmt in enumerate(statements)
-        if isinstance(stmt.ast, exp.Update)
-        and isinstance(stmt.ast.this, exp.Table)
-        and _table_fqn(stmt.ast.this) == lock_table
-    ]
-    if len(lock_updates) != 1 or not (cp_idx < lock_updates[0] < len(statements) - 1):
-        raise SqlShapeError("lock UPDATE must follow checkpoint INSERT before COMMIT")
+    lock_update_stmt = statements[11]
+    if (
+        not isinstance(lock_update_stmt.ast, exp.Update)
+        or not isinstance(lock_update_stmt.ast.this, exp.Table)
+        or _table_fqn(lock_update_stmt.ast.this) != lock_table
+    ):
+        raise SqlShapeError("statement 12 must update only the lock table before COMMIT")
     return statements
 
 

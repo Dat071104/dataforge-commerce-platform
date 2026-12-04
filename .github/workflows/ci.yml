@@ -66,7 +66,7 @@ jobs:
       - name: Run baseline and strict mypy checks
         run: |
           python -m mypy src/dataforge
-          python -m mypy --strict src/dataforge/incremental src/dataforge/dq src/dataforge/jsonlog.py src/dataforge/cdc_reference.py src/dataforge/http_source.py src/dataforge/generator_v2
+          python -m mypy --strict src/dataforge/incremental src/dataforge/dq src/dataforge/jsonlog.py src/dataforge/cdc_reference.py src/dataforge/http_source.py src/dataforge/generator_v2 src/dataforge/soak
 
   coverage:
     runs-on: ubuntu-latest

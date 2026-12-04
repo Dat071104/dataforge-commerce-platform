@@ -46,32 +46,50 @@ variable "t0_timestamp" {
 }
 
 variable "e_timestamp" {
-  description = "Frozen UTC RFC3339 timestamp for soak schedule end (E = T0 + 14 days)."
+  description = "Optional UTC RFC3339 timestamp for soak schedule end (must equal T0 + 336h when set)."
   type        = string
+  default     = null
+  nullable    = true
 
   validation {
-    condition     = can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", var.e_timestamp))
+    condition     = var.e_timestamp == null || can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", var.e_timestamp))
     error_message = "e_timestamp must be UTC RFC3339 ending in Z."
+  }
+  validation {
+    condition     = var.e_timestamp == null || var.e_timestamp == timeadd(var.t0_timestamp, "336h")
+    error_message = "e_timestamp must equal t0_timestamp + 336h (14 exact daily soak windows)."
   }
 }
 
 variable "r_timestamp" {
-  description = "Frozen UTC RFC3339 timestamp for final soak cleanup cap (R = T0 + 21 days)."
+  description = "Optional UTC RFC3339 timestamp for final soak cleanup cap (must equal T0 + 504h when set)."
   type        = string
+  default     = null
+  nullable    = true
 
   validation {
-    condition     = can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", var.r_timestamp))
+    condition     = var.r_timestamp == null || can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", var.r_timestamp))
     error_message = "r_timestamp must be UTC RFC3339 ending in Z."
+  }
+  validation {
+    condition     = var.r_timestamp == null || var.r_timestamp == timeadd(var.t0_timestamp, "504h")
+    error_message = "r_timestamp must equal t0_timestamp + 504h (21 days from T0)."
   }
 }
 
 variable "ttl_label" {
-  description = "G7 TTL date label (YYYY-MM-DD, matching R)."
+  description = "Optional G7 TTL date label (derived from R = T0 + 504h when omitted)."
   type        = string
+  default     = null
+  nullable    = true
 
   validation {
-    condition     = can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", var.ttl_label))
+    condition     = var.ttl_label == null || can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", var.ttl_label))
     error_message = "ttl_label must use YYYY-MM-DD format."
+  }
+  validation {
+    condition     = var.ttl_label == null || var.ttl_label == substr(timeadd(var.t0_timestamp, "504h"), 0, 10)
+    error_message = "ttl_label must match the date of T0 + 504h (R)."
   }
 }
 
@@ -101,6 +119,12 @@ variable "enable_iam" {
 
 variable "temporary_ar_writer_enabled" {
   description = "Grant temporary repo-scoped AR writer to Airflow SA during VM image build; disable before soak activation."
+  type        = bool
+  default     = false
+}
+
+variable "enable_weather_overrides_for_drill" {
+  description = "Grant run.jobs.runWithOverrides on the soak weather job only when the declared infra drill requires fixed overrides."
   type        = bool
   default     = false
 }
@@ -233,10 +257,11 @@ variable "airflow_dag_enabled" {
 }
 
 variable "airflow_secret_payloads" {
-  description = "Write-only secret payloads for fernet, metadata_db_password, admin_password, source_db_password. Never stored in state."
+  description = "Ephemeral write-only secret payloads for fernet, metadata_db_password, admin_password, source_db_password. Never stored in state or saved plan files."
   type        = map(string)
   default     = {}
   sensitive   = true
+  ephemeral   = true
 }
 
 variable "secret_data_version" {
@@ -310,16 +335,4 @@ variable "budget_currency_code" {
   description = "ISO currency code for the alerts-only budget (e.g. USD or VND equivalent)."
   type        = string
   default     = "USD"
-}
-
-variable "budget_period_start_date" {
-  description = "Custom budget start date matching T0 (YYYY-MM-DD)."
-  type        = string
-  default     = "2026-12-05"
-}
-
-variable "budget_period_end_date" {
-  description = "Custom budget end date matching R (YYYY-MM-DD)."
-  type        = string
-  default     = "2026-12-26"
 }

@@ -48,18 +48,32 @@ resource "google_bigquery_dataset_iam_member" "ci_pr_datasets" {
   member     = "serviceAccount:${var.w9_ci_service_account_email}"
 }
 
-# Bucket-scoped object roles on the new M5 transport bucket only.
-resource "google_storage_bucket_iam_member" "airflow_bucket_objects" {
+# Bucket-scoped create-only + read object roles on the new M5 transport bucket only (no object delete/overwrite).
+resource "google_storage_bucket_iam_member" "airflow_bucket_object_creator" {
   count  = var.enable_iam && var.enable_foundation ? 1 : 0
   bucket = google_storage_bucket.soak_data[0].name
-  role   = "roles/storage.objectUser"
+  role   = "roles/storage.objectCreator"
   member = "serviceAccount:${google_service_account.airflow[0].email}"
 }
 
-resource "google_storage_bucket_iam_member" "weather_bucket_objects" {
+resource "google_storage_bucket_iam_member" "airflow_bucket_object_viewer" {
   count  = var.enable_iam && var.enable_foundation ? 1 : 0
   bucket = google_storage_bucket.soak_data[0].name
-  role   = "roles/storage.objectUser"
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.airflow[0].email}"
+}
+
+resource "google_storage_bucket_iam_member" "weather_bucket_object_creator" {
+  count  = var.enable_iam && var.enable_foundation ? 1 : 0
+  bucket = google_storage_bucket.soak_data[0].name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.weather[0].email}"
+}
+
+resource "google_storage_bucket_iam_member" "weather_bucket_object_viewer" {
+  count  = var.enable_iam && var.enable_foundation ? 1 : 0
+  bucket = google_storage_bucket.soak_data[0].name
+  role   = "roles/storage.objectViewer"
   member = "serviceAccount:${google_service_account.weather[0].email}"
 }
 
@@ -82,13 +96,31 @@ resource "google_artifact_registry_repository_iam_member" "airflow_ar_temp_write
   member     = "serviceAccount:${google_service_account.airflow[0].email}"
 }
 
-# Cloud Run job execution scoped strictly to the new M5 weather job.
+# Cloud Run job execution scoped strictly to the new M5 weather job (Part X.5 least privilege).
+resource "google_project_iam_custom_role" "weather_job_runner" {
+  count       = var.enable_iam && var.enable_weather_job ? 1 : 0
+  project     = var.project_id
+  role_id     = "m5WeatherRun${var.run_token}"
+  title       = "DataForge M5 weather job runner"
+  description = "Allows running the soak weather Cloud Run job and reading execution status only."
+  permissions = concat(
+    [
+      "run.jobs.run",
+      "run.executions.get",
+      "run.executions.list",
+      "run.operations.get",
+    ],
+    var.enable_weather_overrides_for_drill ? ["run.jobs.runWithOverrides"] : [],
+  )
+  stage = "GA"
+}
+
 resource "google_cloud_run_v2_job_iam_member" "airflow_run_weather" {
   count    = var.enable_iam && var.enable_weather_job ? 1 : 0
   project  = var.project_id
   location = var.region
   name     = google_cloud_run_v2_job.weather[0].name
-  role     = "roles/run.developer"
+  role     = google_project_iam_custom_role.weather_job_runner[0].name
   member   = "serviceAccount:${google_service_account.airflow[0].email}"
 }
 

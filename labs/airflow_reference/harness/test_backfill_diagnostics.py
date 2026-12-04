@@ -167,12 +167,10 @@ class BackfillDiagnosticTests(unittest.TestCase):
     def test_reschedule_timing_keeps_headroom_over_scheduler_heartbeat(self) -> None:
         for scenario in DEFAULT_SCENARIOS:
             interval = sensor_poke_interval_seconds(scenario)
-            self.assertGreaterEqual(interval, 5, msg=scenario)
-            if scenario != "deadline":
-                self.assertGreaterEqual(interval, 10, msg=scenario)
+            self.assertGreaterEqual(interval, 10, msg=scenario)
 
-        # Deadline alert fires after 2 s; total pending pokes must exceed it
-        # without triggering 1 s LocalExecutor reschedule churn.
+        # Deadline alert fires after 2 s; 10 s pending poke exceeds it while
+        # avoiding both 1 s and 5 s reschedule race windows.
         deadline_wait = pending_operation_pokes("deadline") * sensor_poke_interval_seconds(
             "deadline"
         )

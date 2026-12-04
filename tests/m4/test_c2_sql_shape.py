@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import importlib.util
 import json
+import sys
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -286,10 +289,17 @@ def test_negative_controls_noop_template_shape_and_target_isolation() -> None:
     )
     base_update = "UPDATE `p.m3_dev.lock` SET lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) WHERE owner='o' AND fence=1;"
 
-    # 1. Target DELETE inside NO_OP transaction must fail.
-    with pytest.raises(SqlShapeError, match="DELETE"):
+    # 1. Target DELETE inside NO_OP transaction must fail (both extra and 5-statement forms).
+    with pytest.raises(SqlShapeError, match="exactly 5 statements"):
         validate_backfill_noop_script(
             f"BEGIN TRANSACTION; {base_fence} DELETE FROM `p.m3_dev.tgt` WHERE TRUE; {base_insert} {base_update} COMMIT TRANSACTION;",
+            checkpoint_table="p.m3_dev.cp",
+            lock_table="p.m3_dev.lock",
+            target_table="p.m3_dev.tgt",
+        )
+    with pytest.raises(SqlShapeError, match="checkpoint INSERT"):
+        validate_backfill_noop_script(
+            f"BEGIN TRANSACTION; {base_fence} DELETE FROM `p.m3_dev.tgt` WHERE TRUE; {base_update} COMMIT TRANSACTION;",
             checkpoint_table="p.m3_dev.cp",
             lock_table="p.m3_dev.lock",
             target_table="p.m3_dev.tgt",
@@ -332,6 +342,72 @@ def test_negative_controls_noop_template_shape_and_target_isolation() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "forbidden_stmt",
+    [
+        "MERGE `p.m3_dev.tgt` t USING `p.m3_dev.s` s ON t.pk=s.pk WHEN NOT MATCHED THEN INSERT (pk) VALUES (s.pk);",
+        "DROP TABLE `p.m3_dev.tgt`;",
+        "TRUNCATE TABLE `p.m3_dev.tgt`;",
+        "CREATE OR REPLACE TABLE `p.m3_dev.tgt` AS SELECT 1 AS pk;",
+        "ALTER TABLE `p.m3_dev.tgt` SET OPTIONS(description='tamper');",
+        "EXPORT DATA OPTIONS(uri='gs://b/*.parquet', format='PARQUET') AS SELECT 1;",
+        "DECLARE injected INT64 DEFAULT 1;",
+        "INSERT INTO `p.m3_dev.cp` SELECT 'r2', DATE '2024-01-01', 'h', 1, 'NO_OP' FROM UNNEST([1]) AS r;",
+    ],
+)
+def test_negative_controls_noop_rejects_injected_statements(forbidden_stmt: str) -> None:
+    base_fence = "ASSERT (SELECT owner='o' AND fence=1 AND lease>CURRENT_TIMESTAMP() FROM `p.m3_dev.lock`) AS 'lost writer';"
+    base_insert = (
+        "INSERT INTO `p.m3_dev.cp` "
+        "SELECT 'r', DATE '2024-01-01', 'h', 1, 'NO_OP' FROM UNNEST([1]) AS completion_row "
+        "WHERE NOT EXISTS(SELECT 1 FROM `p.m3_dev.cp` WHERE run_identity='r' AND partition_date=DATE '2024-01-01');"
+    )
+    base_update = "UPDATE `p.m3_dev.lock` SET lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) WHERE owner='o' AND fence=1;"
+
+    with pytest.raises(SqlShapeError):
+        validate_backfill_noop_script(
+            f"BEGIN TRANSACTION; {base_fence} {forbidden_stmt} {base_insert} {base_update} COMMIT TRANSACTION;",
+            checkpoint_table="p.m3_dev.cp",
+            lock_table="p.m3_dev.lock",
+            target_table="p.m3_dev.tgt",
+        )
+
+
+@pytest.mark.parametrize(
+    "injected_before_commit",
+    [
+        "MERGE `p.m3_dev.m4_backfill_payments` t USING `p.m3_dev.m4_payments_stage_original-batch` s ON t.pk=s.pk WHEN MATCHED THEN UPDATE SET status='X';",
+        "UPDATE `p.m3_dev.m4_backfill_payments` SET status='X' WHERE TRUE;",
+        "DELETE FROM `p.m3_dev.m4_backfill_checkpoint` WHERE TRUE;",
+        "DROP TABLE `p.m3_dev.m4_backfill_checkpoint`;",
+    ],
+)
+def test_negative_controls_publish_rejects_extra_dml_or_ddl(
+    tmp_path: Path, injected_before_commit: str
+) -> None:
+    _, pub_captured = _capture_emitted_sql(
+        tmp_path,
+        before=[],
+        source=[_row("k1", 1, "10.50")],
+        days=[1],
+    )
+    pub_sql, _ = next((sql, p) for sql, p in pub_captured if "AS 'published loss'" in sql)
+    tampered = pub_sql.replace(
+        "COMMIT TRANSACTION;",
+        f"{injected_before_commit}\nCOMMIT TRANSACTION;",
+        1,
+    )
+    with pytest.raises(SqlShapeError):
+        validate_backfill_publish_script(
+            tampered,
+            target_table="p.m3_dev.m4_backfill_payments",
+            stage_table="p.m3_dev.m4_payments_stage_original-batch",
+            checkpoint_table="p.m3_dev.m4_backfill_checkpoint",
+            lock_table="p.m3_dev.m4_backfill_writer",
+            expected_columns=EXPECTED_COLUMNS,
+        )
+
+
 def test_negative_controls_publish_ordering_and_unclosed_transaction(tmp_path: Path) -> None:
     _, pub_captured = _capture_emitted_sql(
         tmp_path,
@@ -367,31 +443,164 @@ def test_negative_controls_publish_ordering_and_unclosed_transaction(tmp_path: P
         assert_frozen_json_parameter(pub_params, expected_rows=2)
 
 
-def test_m4_updated_at_sql_templates_pass_shape_checks() -> None:
-    current = "p.m3_dev.m4_payments_current"
-    stage = "p.m3_dev.m4_payments_stage_abc"
-    checkpoint = "p.m3_dev.m4_payments_checkpoint"
-    fields = ",".join(EXPECTED_COLUMNS)
+def test_m4_updated_at_emitted_sql_captured_and_validated(tmp_path: Path) -> None:
+    script_path = Path(__file__).parents[2] / "scripts/m4_updated_at.py"
+    spec = importlib.util.spec_from_file_location("m4_updated_at_sql_capture", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
 
-    merge_sql = f"""BEGIN TRANSACTION;
-    ASSERT NOT EXISTS(SELECT pk FROM `{stage}` GROUP BY pk HAVING COUNT(*)>1)
-      AS 'duplicate stage keys';
-    ASSERT NOT EXISTS(SELECT 1 FROM `{stage}` s JOIN `{current}` t USING(pk)
-      WHERE s.updated_at=t.updated_at AND TO_JSON_STRING(s)!=TO_JSON_STRING(t))
-      AS 'conflicting equal versions';
-    MERGE `{current}` t USING `{stage}` s ON t.pk=s.pk
-    WHEN MATCHED AND s.updated_at>t.updated_at THEN UPDATE SET
-      updated_at=s.updated_at,business_date=s.business_date,amount=s.amount,
-      status=s.status,is_deleted=s.is_deleted
-    WHEN NOT MATCHED THEN INSERT ({fields}) VALUES
-      (s.pk,s.updated_at,s.business_date,s.amount,s.status,s.is_deleted);
-    COMMIT TRANSACTION;"""
-    validate_updated_at_merge_script(merge_sql, current_table=current, stage_table=stage)
+    sample = _row("k1", 1, "10.50")
+    sample_hash = rows_hash([sample])
+    parquet_path = tmp_path / "batch.parquet"
+    parquet_bytes = b"PAR1-fake-bytes"
+    parquet_path.write_bytes(parquet_bytes)
+    record = {
+        "source_identity": "dataforge-m4-payments-v1",
+        "parquet_sha256": hashlib.sha256(parquet_bytes).hexdigest(),
+        "row_hash": sample_hash,
+        "row_count": 1,
+        "full_count": 1,
+        "full_hash": sample_hash,
+        "extraction_day": "2026-12-01",
+    }
+    parquet_path.with_suffix(".json").write_text(json.dumps(record), encoding="utf-8")
+    identity = hashlib.sha256(
+        json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    prov_path = tmp_path / "prov.json"
+    receipt_path = tmp_path / "receipt.json"
 
-    checkpoint_sql = (
-        f"MERGE `{checkpoint}` t USING (SELECT 'batch1' batch_id, "
-        "TIMESTAMP('2026-12-01T00:00:00+00:00') upper_timestamp, "
-        "CAST(FROM_HEX('6b31') AS STRING) cursor_pk, 'hash1' row_hash) s "
-        "ON t.batch_id=s.batch_id WHEN NOT MATCHED THEN INSERT ROW"
+    captured_sql: list[str] = []
+    created_ts = datetime(2026, 12, 3, tzinfo=timezone.utc)
+    table_names = {
+        "p.m3_dev.m4_payments_current",
+        "p.m3_dev.m4_payments_checkpoint",
+        f"p.m3_dev.m4_payments_stage_{identity[:24]}",
+    }
+    prov_path.write_text(
+        json.dumps(
+            {
+                "tables": {
+                    t: {"created": created_ts.isoformat(), "expires": module.DEADLINE.isoformat()}
+                    for t in table_names
+                },
+                "objects": {},
+            }
+        ),
+        encoding="utf-8",
     )
-    validate_updated_at_checkpoint_sql(checkpoint_sql, checkpoint_table=checkpoint)
+
+    class FakeRow:
+        def __init__(self, data: dict[str, object]) -> None:
+            self._data = data
+
+        def items(self) -> object:
+            return self._data.items()
+
+    class FakeQueryJob:
+        def __init__(self, sql: str, job_id: str | None, config: bigquery.QueryJobConfig) -> None:
+            self.query = sql
+            self.job_id = job_id or f"q-{len(captured_sql)}"
+            self.labels = config.labels
+            self.total_bytes_processed = 0
+            self.total_bytes_billed = 0
+            self.slot_millis = 0
+
+        def result(self, **_kw: object) -> list[FakeRow]:
+            captured_sql.append(self.query)
+            if self.query.startswith("SELECT pk,"):
+                return [FakeRow(dataclasses.asdict(sample))]
+            return []
+
+    class FakeLoadJob:
+        def __init__(self, uri: str, dest: str, job_id: str, config: bigquery.LoadJobConfig) -> None:
+            self.source_uris = [uri]
+            self.destination = dest
+            self.job_id = job_id
+            self.labels = config.labels
+
+        def result(self, **_kw: object) -> None:
+            return None
+
+    class FakeBlob:
+        generation = 111
+        time_created = created_ts
+
+        def upload_from_string(self, *_a: object, **_kw: object) -> None:
+            return None
+
+        def reload(self) -> None:
+            return None
+
+    fake_bq = NS(
+        get_dataset=lambda _d: NS(created=created_ts),
+        get_table=lambda _t: NS(
+            created=created_ts, expires=module.DEADLINE, labels=module.LABELS
+        ),
+        get_job=lambda *_a, **_kw: (_ for _ in ()).throw(NotFound("absent")),
+        load_table_from_uri=lambda uri, dest, job_id=None, job_config=None: FakeLoadJob(
+            uri, dest, job_id, job_config
+        ),
+        query=lambda sql, job_id=None, job_config=None, **_kw: FakeQueryJob(sql, job_id, job_config),
+    )
+    fake_st = NS(
+        get_bucket=lambda _b: NS(time_created=created_ts, blob=lambda _name: FakeBlob())
+    )
+    original_read = Path.read_text
+
+    def fake_read(path: Path, *args: object, **kwargs: object) -> str:
+        norm = path.as_posix()
+        if norm == "docs/cloud/target.json":
+            return json.dumps({"project_id": "p"})
+        if norm == "codex/runs/M3/creation_record.json":
+            return json.dumps(
+                {
+                    "dataset": {"created": created_ts.isoformat()},
+                    "bucket": {"id": "dataforge-m3-b", "created": created_ts.isoformat()},
+                }
+            )
+        return original_read(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    import google.cloud.storage as gcs  # type: ignore[import-untyped]
+    import pyarrow.parquet as pq  # type: ignore[import-untyped]
+
+    fake_table = NS(to_pylist=lambda: [dataclasses.asdict(sample)])
+    with (
+        patch.object(Path, "read_text", fake_read),
+        patch.object(module.subprocess, "check_output", return_value="m5_local_head"),
+        patch.object(module.subprocess, "run", return_value=NS(returncode=0)),
+        patch.object(pq, "read_table", return_value=fake_table),
+        patch.object(bigquery, "Client", return_value=fake_bq),
+        patch.object(bigquery, "QueryJob", FakeQueryJob),
+        patch.object(bigquery, "LoadJob", FakeLoadJob),
+        patch.object(gcs, "Client", return_value=fake_st),
+        patch.object(
+            sys,
+            "argv",
+            [
+                "m4_updated_at.py",
+                "--parquet",
+                str(parquet_path),
+                "--provenance",
+                str(prov_path),
+                "--receipt",
+                str(receipt_path),
+                "--execute",
+            ],
+        ),
+    ):
+        module.main()
+
+    assert len(captured_sql) == 3
+    for sql in captured_sql:
+        validate_emitted_sql_shape(sql)
+    validate_updated_at_merge_script(
+        captured_sql[0],
+        current_table="p.m3_dev.m4_payments_current",
+        stage_table=f"p.m3_dev.m4_payments_stage_{identity[:24]}",
+    )
+    validate_updated_at_checkpoint_sql(
+        captured_sql[2],
+        checkpoint_table="p.m3_dev.m4_payments_checkpoint",
+    )
