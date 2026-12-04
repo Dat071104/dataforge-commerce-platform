@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -18,9 +19,12 @@ import pytest
 import sqlglot
 import yaml
 from jinja2 import Environment
+from sqlglot import exp as sql_exp
 
 from dataforge.soak.platform import compute_slo_deadline
 from dataforge.soak.slo_report import (
+    CONTROL_OBJECT_PATTERN,
+    INT64_MAX,
     evaluate_run_completeness,
     evaluate_soak_scorecard,
     render_slo_chart_svg,
@@ -149,6 +153,9 @@ def test_b_r5_scorecard_14_day_denominator_and_rendered_svg(tmp_path: Path) -> N
         },
     ]
 
+    for row in rows:
+        row["expected_controls_json"] = '{"commerce_orders":120,"weather_rows":3}'
+        row["actual_controls_json"] = '{"commerce_orders":120,"weather_rows":3}'
     scorecard = evaluate_soak_scorecard(t0, rows)
     assert len(scorecard.days) == 14
     assert scorecard.good_days == 1
@@ -376,12 +383,43 @@ def _render_sqlite_parity_query(t0: date) -> tuple[str, list[str]]:
     query = sqlglot.parse_one(rendered, read="bigquery")
     spine_sql = " UNION ALL ".join(
         f"SELECT '{(t0 + timedelta(days=i)).isoformat()}' AS soak_date, "
-        f"'{(t0 + timedelta(days=i)).isoformat()} 03:00:00' AS authoritative_slo_deadline_utc"
+        f"'{(t0 + timedelta(days=i)).isoformat()} 03:00:00.000000' AS authoritative_slo_deadline_utc"
         for i in range(14)
     )
     query.args["with_"].expressions[0].set("this", sqlglot.parse_one(spine_sql, read="sqlite"))
     columns = [expr.name for expr in query.args["with_"].expressions[1].this.expressions]
+    # SQLite CAST clamps overflow, unlike BigQuery SAFE_CAST. Preserve the
+    # production predicate, replacing only this bounded primitive explicitly.
+    assert all(
+        node.args["to"].is_type(sql_exp.DataType.Type.BIGINT)
+        for node in query.find_all(sql_exp.TryCast)
+    )
+    query = query.transform(
+        lambda node: sql_exp.Anonymous(this="bounded_int64", expressions=[node.this.copy()])
+        if isinstance(node, sql_exp.TryCast)
+        else node
+    )
     return query.sql(dialect="sqlite"), columns
+
+
+def _sqlite_parity_connection() -> sqlite3.Connection:
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+
+    def regexp(pattern: str, value: object) -> bool:
+        # Keep the independently implemented SQL grammar tied to the one rule.
+        assert pattern == CONTROL_OBJECT_PATTERN
+        return isinstance(value, str) and re.fullmatch(pattern, value) is not None
+
+    def bounded_int64(value: object) -> int | None:
+        # CASE has already excluded non-integer JSON tokens. This is not a
+        # general-purpose emulation of all BigQuery casting semantics.
+        return value if type(value) is int and 0 <= value <= INT64_MAX else None
+
+    db.create_function("regexp", 2, regexp)
+    db.create_function("bounded_int64", 1, bounded_int64)
+    assert db.execute("SELECT bounded_int64(?)", (str(INT64_MAX + 1),)).fetchone()[0] is None
+    return db
 
 
 def _normalize_sql_value(value: object) -> object:
@@ -390,7 +428,7 @@ def _normalize_sql_value(value: object) -> object:
             return (
                 datetime.fromisoformat(value.replace("Z", "+00:00"))
                 .astimezone(timezone.utc)
-                .strftime("%Y-%m-%d %H:%M:%S")
+                .strftime("%Y-%m-%d %H:%M:%S.%f")
             )
         except ValueError:
             pass
@@ -633,17 +671,40 @@ def test_f4_f5_f9_shared_edge_case_slo_parity_and_14_row_unit_test_expectations(
         ),
     ]
 
+    # Extend the SAME persisted-row fixture for F5, retaining all original
+    # expected business values. Missing/invalid counters can never be GOOD.
+    edge_payloads = [
+        (json.dumps({"commerce_orders": 120, "weather_rows": None}), valid_act_json),
+        ("{}", "{}"),
+        (json.dumps({"commerce_orders": 120, "weather_rows": 3, "extra": 1}), valid_act_json),
+        (valid_exp_json, json.dumps({"commerce_orders": 120, "weather_rows": INT64_MAX + 1})),
+        ("{not json}", valid_act_json),
+    ]
+    for expected_json, actual_json in edge_payloads:
+        idx = len(shared_fixture)
+        day = t0 + timedelta(days=idx)
+        shared_fixture.append(("BAD_GATE_OR_TIMEOUT", False, {
+            **shared_fixture[0][2],
+            "run_id": f"invalid-control-{idx}",
+            "logical_date": day.isoformat(),
+            "published_at": (deadlines[idx] - timedelta(minutes=10)).isoformat(),
+            "slo_deadline_utc": deadlines[idx].isoformat(),
+            "expected_controls_json": expected_json,
+            "actual_controls_json": actual_json,
+        }))
+    assert len(shared_fixture) == 14
+
     # Direct Python helper checks for null flag & decoded contradictory controls
-    assert evaluate_run_completeness({"weather_rows": 3}, {"weather_rows": 3}, explicit_flag=None) is False
-    assert evaluate_run_completeness({"weather_rows": 3}, {"weather_rows": 0}, explicit_flag=True) is False
-    assert evaluate_run_completeness({"weather_rows": 3}, {"weather_rows": 3}, explicit_flag=True) is True
+    complete = {"commerce_orders": 120, "weather_rows": 3}
+    assert evaluate_run_completeness(complete, complete, explicit_flag=None) is False
+    assert evaluate_run_completeness(complete, {**complete, "weather_rows": 0}, explicit_flag=True) is False
+    assert evaluate_run_completeness(complete, complete, explicit_flag=True) is True
 
     raw_rows = [row for _, _, row in shared_fixture]
     py_scorecard = evaluate_soak_scorecard(t0, raw_rows)
 
     sql_query, columns = _render_sqlite_parity_query(t0)
-    db = sqlite3.connect(":memory:")
-    db.row_factory = sqlite3.Row
+    db = _sqlite_parity_connection()
     db.execute(f"CREATE TABLE run_metadata ({', '.join(columns)})")
     for row in raw_rows:
         db.execute(
@@ -691,8 +752,7 @@ def test_f4_f5_f9_shared_edge_case_slo_parity_and_14_row_unit_test_expectations(
     unit_given = unit_doc["unit_tests"][0]["given"][0]["rows"]
     expect_rows = unit_doc["unit_tests"][0]["expect"]["rows"]
     assert len(expect_rows) == 14
-    db_unit = sqlite3.connect(":memory:")
-    db_unit.row_factory = sqlite3.Row
+    db_unit = _sqlite_parity_connection()
     db_unit.execute(f"CREATE TABLE run_metadata ({', '.join(columns)})")
     for row in unit_given:
         db_unit.execute(
@@ -712,3 +772,43 @@ def test_f4_f5_f9_shared_edge_case_slo_parity_and_14_row_unit_test_expectations(
     assert expect_rows[0]["scheduled_day_status"] == "GOOD"
     assert expect_rows[1]["scheduled_day_status"] == "BAD_LATE_RECOVERY"
     assert all(r["scheduled_day_status"] == "MISSING_METADATA" for r in expect_rows[2:])
+
+
+@pytest.mark.parametrize(
+    ("actual_json", "published_at", "expected_status"),
+    [
+        # Exceeds both INT64 and Python's JSON integer-token limit: fail before parsing.
+        ('{"commerce_orders":120,"weather_rows":' + ('9' * 5000) + '}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
+        ('{"commerce_orders":120,"weather_rows":3.0}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
+        ('{"commerce_orders":120,"weather_rows":true}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
+        ('{"commerce_orders":120,"weather_rows":"3"}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
+        ('{"commerce_orders":120,"weather_rows":3,"weather_rows":0}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
+        (' { "weather_rows":3, "commerce_orders":120 } ', "02:50:00Z", "GOOD"),
+        ('{"commerce_orders":120,"weather_rows":3}', "03:00:00.000001Z", "BAD_LATE_RECOVERY"),
+    ],
+)
+def test_f5_bounded_json_and_microsecond_semantics(
+    actual_json: str, published_at: str, expected_status: str
+) -> None:
+    """Same fixture through both consumers; invalid JSON tokens never reach extraction."""
+    t0 = date(2026, 12, 5)
+    row = {
+        "run_id": "bounded-json", "logical_date": t0.isoformat(),
+        "run_classification": "SCHEDULED", "status": "SUCCESS",
+        "slo_qualifying": True, "is_late_recovery": False, "completeness_ok": True,
+        "published_at": f"2026-12-05T{published_at}",
+        "slo_deadline_utc": "2026-12-05T03:00:00Z",
+        "expected_controls_json": '{"commerce_orders":120,"weather_rows":3}',
+        "actual_controls_json": actual_json, "enforced_safety_verdict": "PASS",
+    }
+    py_day = evaluate_soak_scorecard(t0, [row]).days[0]
+    query, columns = _render_sqlite_parity_query(t0)
+    db = _sqlite_parity_connection()
+    db.execute(f"CREATE TABLE run_metadata ({', '.join(columns)})")
+    db.execute(
+        f"INSERT INTO run_metadata VALUES ({', '.join('?' for _ in columns)})",
+        [_normalize_sql_value(row.get(col)) for col in columns],
+    )
+    sql_rows = db.execute(query).fetchall()
+    assert len(sql_rows) == 14
+    assert sql_rows[0]["scheduled_day_status"] == py_day.scheduled_day_status == expected_status

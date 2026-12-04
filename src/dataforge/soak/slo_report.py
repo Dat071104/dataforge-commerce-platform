@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -14,6 +15,17 @@ from dataforge.soak.platform import compute_slo_deadline
 
 SOAK_WINDOW_DAYS = 14
 SLO_TARGET_GOOD_DAYS = 13
+CONTROL_KEYS = frozenset({"commerce_orders", "weather_rows"})
+INT64_MAX = (1 << 63) - 1
+_WS = r"[ \t\r\n]*"
+_COUNT = r"(?:0|[1-9][0-9]{0,18})"
+_COMMERCE = rf'"commerce_orders"{_WS}:{_WS}{_COUNT}'
+_WEATHER = rf'"weather_rows"{_WS}:{_WS}{_COUNT}'
+# SQL uses this same bounded JSON grammar; the parity harness asserts equality.
+CONTROL_OBJECT_PATTERN = (
+    rf"^{_WS}\{{{_WS}(?:{_COMMERCE}{_WS},{_WS}{_WEATHER}"
+    rf"|{_WEATHER}{_WS},{_WS}{_COMMERCE}){_WS}\}}{_WS}$"
+)
 
 
 @dataclass(frozen=True)
@@ -57,20 +69,21 @@ def _parse_optional_ts(raw: Any) -> datetime | None:
 
 def _decode_controls(
     decoded: Any, raw_json: Any
-) -> tuple[bool, dict[str, Any] | None]:
-    if isinstance(decoded, dict):
-        return True, decoded
-    if decoded is not None:
-        return True, None
-    if isinstance(raw_json, str) and raw_json.strip():
-        try:
-            loaded = json.loads(raw_json)
-        except (ValueError, TypeError):
-            return True, None
-        return (True, loaded) if isinstance(loaded, dict) else (True, None)
-    if raw_json is not None and raw_json != "":
-        return True, None
-    return False, None
+) -> dict[str, int] | None:
+    """Normalize the closed two-counter schema documented in docs/ops/slo.md."""
+    if raw_json is not None:
+        if not isinstance(raw_json, str) or not re.fullmatch(CONTROL_OBJECT_PATTERN, raw_json):
+            return None
+        loaded = json.loads(raw_json)
+        if decoded is not None and decoded != loaded:
+            return None
+    else:
+        loaded = decoded
+    if not isinstance(loaded, dict) or loaded.keys() != CONTROL_KEYS:
+        return None
+    if any(type(value) is not int or not 0 < value <= INT64_MAX for value in loaded.values()):
+        return None
+    return {key: int(loaded[key]) for key in CONTROL_KEYS}
 
 
 def evaluate_run_completeness(
@@ -81,36 +94,12 @@ def evaluate_run_completeness(
     actual_controls_json: Any = None,
     explicit_flag: Any = None,
 ) -> bool:
-    """Return True iff explicit_flag is strictly True and controls are non-contradictory."""
+    """Require explicit TRUE and two complete positive INT64 counter objects."""
     if explicit_flag is not True:
         return False
-    has_exp, exp = _decode_controls(expected_controls, expected_controls_json)
-    has_act, act = _decode_controls(actual_controls, actual_controls_json)
-    if has_exp:
-        if exp is None or not has_act or act is None:
-            return False
-        for key, expected_val in exp.items():
-            raw_act = act.get(key)
-            if isinstance(expected_val, bool) or isinstance(raw_act, bool) or raw_act is None:
-                return False
-            try:
-                exp_num = int(expected_val)
-                act_num = int(raw_act)
-            except (TypeError, ValueError):
-                return False
-            if act_num < exp_num:
-                return False
-    if has_act:
-        if act is None:
-            return False
-        for required_domain_key in ("commerce_orders", "weather_rows"):
-            if required_domain_key in act and act[required_domain_key] is not None:
-                try:
-                    if int(act[required_domain_key]) <= 0:
-                        return False
-                except (TypeError, ValueError):
-                    return False
-    return True
+    exp = _decode_controls(expected_controls, expected_controls_json)
+    act = _decode_controls(actual_controls, actual_controls_json)
+    return exp is not None and act is not None and all(act[key] >= exp[key] for key in CONTROL_KEYS)
 
 
 def evaluate_soak_scorecard(
@@ -182,8 +171,6 @@ def evaluate_soak_scorecard(
             published_at is not None and published_at > authoritative_deadline_utc
         )
         completeness_ok = evaluate_run_completeness(
-            primary.get("expected_controls"),
-            primary.get("actual_controls"),
             expected_controls_json=primary.get("expected_controls_json"),
             actual_controls_json=primary.get("actual_controls_json"),
             explicit_flag=primary.get("completeness_ok"),
@@ -275,7 +262,7 @@ def render_slo_chart_svg(scorecard: SloScorecard) -> str:
             )
 
     badge = (
-        "ILLUSTRATIVE DRY-RUN (RENDERED — NOT LIVE DATA)"
+        "ILLUSTRATIVE DRY-RUN (RENDERED â€” NOT LIVE DATA)"
         if scorecard.source_kind != "LIVE_CAPTURED"
         else "LIVE SOAK TELEMETRY"
     )
@@ -387,6 +374,9 @@ def write_illustrative_slo_chart(output_path: Path, t0_date: date = date(2026, 1
                 }
             )
 
+    for row in sample_rows:
+        row["expected_controls_json"] = '{"commerce_orders":120,"weather_rows":3}'
+        row["actual_controls_json"] = '{"commerce_orders":120,"weather_rows":3}'
     scorecard = evaluate_soak_scorecard(
         t0_date, sample_rows, source_kind="ILLUSTRATIVE_DRY_RUN_RENDERED"
     )

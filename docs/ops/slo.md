@@ -13,6 +13,27 @@ Every scheduled soak day $D \in \{D_0, \dots, D_{13}\}$ (fixed 14 calendar days 
    - **Shadow / Advisory Rules (`dq_mode = "warn"`):** evaluated and logged in `m_soak_dq` without silent deletion; fail publication only after reviewed promotion (`dq_mode = "block"`).
 4. **Run Success:** All ordered DAG stages (`resolve_soak_run` -> `commerce_generator_daily` -> `commerce_pg16_load` -> `commerce_incremental_extract_bronze` + `weather_cloud_run` -> `dbt_candidate_build` -> `dq_gates_shadow` -> `wap_publish` -> `write_run_metadata` -> `notify_soak_status`) succeed with a durable `m_soak_dq.run_metadata` row.
 
+### Canonical completeness rule
+
+Both scorecards consume the persisted `expected_controls_json` and
+`actual_controls_json` fields. Completeness is true only when `completeness_ok`
+is explicitly TRUE and both documents contain exactly `commerce_orders` and
+`weather_rows`, with positive INT64 integer-number values, and each actual
+count is at least its expected count. Either key order and JSON whitespace are
+accepted; keys use their literal ASCII spelling. Missing/null/empty documents, null values, duplicate/extra keys,
+booleans, numeric strings, fractional/exponent notation and overflow fail closed.
+Adding a counter requires a reviewed schema/rule change in both consumers.
+Decoded producer dictionaries obey the same keys, value types and bounds;
+the scorecards do not treat extra decoded-only fields as persisted telemetry.
+
+The SQL validates this bounded JSON grammar before extracting/casting values
+with CASE (short-circuit evaluation). This avoids malformed-JSON and scalar-type
+differences between BigQuery JSON_VALUE and SQLite extraction. The local parity
+harness preserves timestamp microseconds and explicitly emulates bounded INT64
+SAFE_CAST, because SQLite CAST clamps overflow. It is not a general BigQuery
+JSON/timezone emulator; the actual BigQuery timezone constructor remains subject
+to the separately authorized server check.
+
 ## 2. SLO Target & Fixed 14-Day Denominator
 
 - **Target:** **$\ge 13 / 14$ good scheduled days** ($92.86\%$).
