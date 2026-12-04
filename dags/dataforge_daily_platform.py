@@ -23,7 +23,7 @@ from airflow.timetables.trigger import CronTriggerTimetable
 from dataforge.soak.platform import (
     DOMAINS,
     build_run_spec,
-    compute_slo_deadline,
+    classify_soak_run,
     resolve_domain_stage_tasks,
     run_local_dry_run,
 )
@@ -38,10 +38,22 @@ _LOGGER = logging.getLogger("airflow.task")
 def resolve_dag_deadline(
     logical_date: Any,
     queued_at: Any | None = None,
-) -> tuple[Any, Any]:
-    """Return fixed 10:00 ICT (and UTC) SLO deadline on the run's logical date regardless of queue delay."""
+    *,
+    run_type: str = "scheduled",
+    is_recovery: bool = False,
+    allow_off_slo_diagnostic: bool = False,
+) -> tuple[Any, Any] | None:
+    """Resolve 10:00 ICT (and UTC) SLO deadline under canonical logical-date enforcement."""
     _ = queued_at
-    return compute_slo_deadline(logical_date)
+    decision = classify_soak_run(
+        logical_date=logical_date,
+        run_type=run_type,
+        is_recovery=is_recovery,
+        allow_off_slo_diagnostic=allow_off_slo_diagnostic,
+    )
+    if decision.slo_deadline_ict is None or decision.slo_deadline_utc is None:
+        return None
+    return decision.slo_deadline_ict, decision.slo_deadline_utc
 
 
 def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
@@ -109,6 +121,8 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
     params={
         "dq_mode": Param("warn", type="string", enum=["warn", "block"]),
         "dry_run": Param(True, type="boolean"),
+        "is_recovery": Param(False, type="boolean"),
+        "allow_off_slo_diagnostic": Param(False, type="boolean"),
     },
     default_args={
         "owner": "dataforge-m5-soak",
@@ -129,7 +143,21 @@ def dataforge_daily_platform() -> None:
         context = get_current_context()
         dag_run = context["dag_run"]
         params = context.get("params", {})
-        logical_dt = context["logical_date"].date()
+        raw_logical = context.get("logical_date")
+        run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled")
+        is_recovery = bool(params.get("is_recovery", False))
+        allow_off_slo_diag = bool(params.get("allow_off_slo_diagnostic", False))
+        clock_decision = classify_soak_run(
+            logical_date=raw_logical,
+            run_type=run_type,
+            is_recovery=is_recovery,
+            allow_off_slo_diagnostic=allow_off_slo_diag,
+        )
+        logical_dt = (
+            raw_logical.date()
+            if raw_logical is not None and hasattr(raw_logical, "date")
+            else date.today()
+        )
         dry_run = bool(params.get("dry_run", True))
         if not dry_run:
             raise NotImplementedError(
@@ -142,17 +170,20 @@ def dataforge_daily_platform() -> None:
             dry_run=dry_run,
             domains=DOMAINS,
         )
+        dl_ict = clock_decision.slo_deadline_ict
+        dl_utc = clock_decision.slo_deadline_utc
         return {
             "run_id": spec.run_id,
             "dag_run_id": spec.dag_run_id,
             "logical_date": spec.logical_date.isoformat(),
             "business_date": spec.business_date.isoformat(),
-            "slo_deadline_ict": spec.slo_deadline_ict.isoformat()
-            if spec.slo_deadline_ict
-            else None,
-            "slo_deadline_utc": spec.slo_deadline_utc.isoformat().replace("+00:00", "Z")
-            if spec.slo_deadline_utc
-            else None,
+            "run_classification": clock_decision.run_classification,
+            "slo_qualifying": clock_decision.slo_qualifying,
+            "is_late_recovery": clock_decision.is_late_recovery,
+            "slo_deadline_ict": dl_ict.isoformat() if dl_ict is not None else None,
+            "slo_deadline_utc": (
+                dl_utc.isoformat().replace("+00:00", "Z") if dl_utc is not None else None
+            ),
             "dq_mode": spec.dq_mode,
             "dry_run": spec.dry_run,
         }

@@ -18,6 +18,7 @@ from dataforge.soak.platform import (
     ORDERED_STAGES,
     PROTECTED_DATASETS,
     build_run_spec,
+    classify_soak_run,
     compute_slo_deadline,
     resolve_domain_stage_tasks,
     run_local_dry_run,
@@ -285,8 +286,66 @@ def test_d2_d3_bootstrap_compose_env_start_date_and_fixed_1000_ict_deadline(
         assert dl_ict == datetime(2026, 12, 5, 10, 0, tzinfo=ict)
         assert dl_utc == datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc)
 
-    manual_late = datetime(2026, 12, 5, 9, 30, tzinfo=ict)
-    dl_ict_manual, dl_utc_manual = compute_slo_deadline(manual_late)
+    # D3a: manual non-canonical 09:30 or None must fail closed or mark OFF_SLO_DIAGNOSTIC
+    with pytest.raises(ValueError, match="canonical 09:00:00"):
+        dag_mod.resolve_dag_deadline(datetime(2026, 12, 5, 9, 30, tzinfo=ict), run_type="manual")
+    with pytest.raises(ValueError, match="canonical 09:00:00"):
+        dag_mod.resolve_dag_deadline(None, run_type="manual")
+    assert (
+        dag_mod.resolve_dag_deadline(
+            datetime(2026, 12, 5, 9, 30, tzinfo=ict),
+            run_type="manual",
+            allow_off_slo_diagnostic=True,
+        )
+        is None
+    )
+
+    # Late recovery on canonical 09:00 never marks the original day qualifying
+    late_recovery = classify_soak_run(
+        logical_date=logical_sched,
+        run_type="manual",
+        is_recovery=True,
+        published_at=datetime(2026, 12, 5, 10, 15, tzinfo=ict),
+    )
+    assert late_recovery.run_classification == "RECOVERY"
+    assert late_recovery.is_late_recovery is True
+    assert late_recovery.slo_qualifying is False
+
+    # Wire real resolve_soak_run DAG task callable against stubbed Airflow context
+    resolve_fn = captured["tasks"]["resolve_soak_run"].fn
+    fake_ctx: dict[str, Any] = {}
+    monkeypatch.setattr(dag_mod, "get_current_context", lambda: fake_ctx)
+
+    fake_ctx.update(
+        {
+            "dag_run": type("Run", (), {"run_id": "scheduled__2026-12-05T02:00:00", "run_type": "scheduled"})(),
+            "logical_date": logical_sched,
+            "params": {"dry_run": True, "dq_mode": "warn"},
+        }
+    )
+    sched_out = resolve_fn()
+    assert sched_out["run_classification"] == "SCHEDULED"
+    assert sched_out["slo_qualifying"] is True
+    assert sched_out["slo_deadline_ict"] == "2026-12-05T10:00:00+07:00"
+    assert sched_out["slo_deadline_utc"] == "2026-12-05T03:00:00Z"
+
+    fake_ctx.update(
+        {
+            "dag_run": type("Run", (), {"run_id": "manual__2026-12-05T09:30", "run_type": "manual"})(),
+            "logical_date": datetime(2026, 12, 5, 9, 30, tzinfo=ict),
+            "params": {"dry_run": True},
+        }
+    )
+    with pytest.raises(ValueError, match="canonical 09:00:00"):
+        resolve_fn()
+
+    fake_ctx["params"] = {"dry_run": True, "allow_off_slo_diagnostic": True}
+    diag_out = resolve_fn()
+    assert diag_out["run_classification"] == "OFF_SLO_DIAGNOSTIC"
+    assert diag_out["slo_qualifying"] is False
+    assert diag_out["slo_deadline_ict"] is None
+
+    dl_ict_manual, dl_utc_manual = compute_slo_deadline(datetime(2026, 12, 5, 9, 30, tzinfo=ict))
     assert dl_ict_manual == datetime(2026, 12, 5, 10, 0, tzinfo=ict)
     assert dl_utc_manual == datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc)
 

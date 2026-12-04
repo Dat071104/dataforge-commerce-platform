@@ -21,6 +21,8 @@ x-airflow-common: &airflow-common
     DATAFORGE_AIRFLOW_IDENTITY_MODE: attached_service_account
     DATAFORGE_AIRFLOW_ATTACHED_SERVICE_ACCOUNT: ${DATAFORGE_AIRFLOW_SERVICE_ACCOUNT:-}
     DATAFORGE_SOAK_START_DATE: ${DATAFORGE_SOAK_START_DATE:-2026-12-05}
+    PYTHONPATH: /opt/dataforge/src
+    DATAFORGE_DBT_PROJECT_DIR: /opt/dataforge/dbt/dataforge
   volumes:
     - ${DATAFORGE_AIRFLOW_LOGS_DIR:-/mnt/disks/dataforge-soak-data/airflow_logs}:/opt/airflow/logs
   secrets:

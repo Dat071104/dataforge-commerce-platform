@@ -1,0 +1,8 @@
+# Additional runtime dependencies for the M5.2 live soak container build (checked at image build).
+psycopg==3.3.6
+psycopg-binary==3.3.6
+pyarrow>=17,<24
+pandas>=2.2,<3
+requests>=2.32,<3
+dbt-core==1.11.17
+dbt-bigquery==1.11.3

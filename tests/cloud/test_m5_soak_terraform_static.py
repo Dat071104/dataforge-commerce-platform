@@ -517,3 +517,24 @@ def test_d2_terraform_and_bootstrap_propagate_soak_start_date() -> None:
     assert env["DATAFORGE_SOAK_START_DATE"] == "2026-12-01"
     with pytest.raises(bootstrap_soak.SoakBootstrapError):
         bootstrap_soak.validate_soak_start_date("2026-02-30")
+
+
+def test_r7_soak_dockerfile_packages_m5_dag_src_dbt_and_keeps_w7_base() -> None:
+    w7_dockerfile = (ROOT / "deploy" / "airflow_vm" / "Dockerfile").read_text(encoding="utf-8")
+    soak_dockerfile = (SOAK_DEPLOY / "Dockerfile.soak").read_text(encoding="utf-8")
+    w7_from = next(line for line in w7_dockerfile.splitlines() if line.startswith("FROM "))
+    soak_from = next(line for line in soak_dockerfile.splitlines() if line.startswith("FROM "))
+    assert soak_from == w7_from
+
+    for required in (
+        "dags/dataforge_daily_platform.py",
+        "src/ /opt/dataforge/src/",
+        "dbt/dataforge/ /opt/dataforge/dbt/dataforge/",
+        "deploy/airflow_vm/ /opt/dataforge/airflow_vm/",
+        "PYTHONPATH=/opt/dataforge/src",
+    ):
+        assert required in soak_dockerfile
+
+    compose_doc = yaml.safe_load((SOAK_DEPLOY / "compose.soak.yaml").read_text(encoding="utf-8"))
+    for svc in ("airflow-scheduler", "airflow-dag-processor", "airflow-triggerer"):
+        assert compose_doc["services"][svc]["environment"]["PYTHONPATH"] == "/opt/dataforge/src"
