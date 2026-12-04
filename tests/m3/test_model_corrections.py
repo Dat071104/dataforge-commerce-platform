@@ -10,7 +10,7 @@ from types import SimpleNamespace as NS
 import pytest
 from jinja2 import Environment
 
-from scripts.m3_preflight import _assert_read_only_query
+from scripts.m3_preflight import BoundaryViolationError, _assert_read_only_query
 
 ROOT = Path(__file__).resolve().parents[2] / 'dbt/dataforge'
 
@@ -97,3 +97,18 @@ def test_scalar_skip_depends_only_on_invocation_command(command, expected_calls)
         (ROOT / 'macros/m3/m3_assert_scalar.sql').read_text(encoding='utf-8')).make_module(context)
     module.m3_assert_scalar('select count(*) as removed_count from unnest(array<int64>[])')
     assert len(calls) == expected_calls
+
+
+@pytest.mark.parametrize(
+    'sql',
+    [
+        'SELECT 1 WHERE FALSE',
+        'SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM `p1.m3_dev.t`)',
+        'SELECT 1 GROUP BY 1',
+        'SELECT 1 HAVING TRUE',
+        'SELECT 1 QUALIFY TRUE',
+    ],
+)
+def test_preflight_rejects_select_clauses_without_from(sql):
+    with pytest.raises(BoundaryViolationError, match='FROM'):
+        _assert_read_only_query('c2-shape-negative', sql)

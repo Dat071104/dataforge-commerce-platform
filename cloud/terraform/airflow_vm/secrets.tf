@@ -1,17 +1,20 @@
 resource "google_secret_manager_secret" "airflow" {
   for_each  = var.enable_secrets ? local.airflow_secret_ids : toset([])
   project   = var.project_id
-  secret_id = "airflow-${replace(each.key, "_", "-")}"
+  secret_id = "${var.secret_prefix}-${replace(each.key, "_", "-")}"
 
   replication {
     auto {}
   }
 
-  labels = {
-    application = "dataforge"
-    phase       = "week7"
-    owner       = "airflow-vm"
-  }
+  labels = merge(
+    {
+      application = "dataforge"
+      phase       = var.phase_label
+      owner       = "airflow-vm"
+    },
+    var.extra_labels,
+  )
 
   depends_on = [google_project_service.secretmanager]
 }

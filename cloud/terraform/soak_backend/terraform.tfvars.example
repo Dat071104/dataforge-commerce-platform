@@ -1,0 +1,7 @@
+# Sanitized example configuration for cloud/terraform/soak_backend.
+# Supply real values in a private *.tfvars file outside version control.
+
+project_id = "your-gcp-project-id"
+region     = "us-central1"
+run_token  = "m5token1"
+ttl_label  = "2026-12-26"

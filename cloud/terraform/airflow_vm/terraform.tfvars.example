@@ -1,0 +1,41 @@
+# Sanitized example configuration for cloud/terraform/airflow_vm.
+# Copy to a private *.tfvars file outside version control and supply real IDs
+# and generated write-only secret payloads via private variables.
+# Week-7 defaults remain intact unless soak_mode options are explicitly enabled.
+
+project_id                    = "your-gcp-project-id"
+region                        = "us-central1"
+zone                          = "us-central1-a"
+enable_runtime_iam            = false
+enable_secrets                = false
+enable_vm                     = false
+soak_mode                     = false
+airflow_service_account_email = "dataforge-week7-airflow@your-gcp-project-id.iam.gserviceaccount.com"
+airflow_image                 = "us-central1-docker.pkg.dev/your-gcp-project-id/dataforge-week7/airflow@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+subnet_cidr                   = "10.77.0.0/28"
+destroy_by                    = "2026-12-20T00:00:00Z"
+weather_cloud_enabled         = false
+
+# Optional M5 soak overrides (prefer cloud/terraform/soak for isolated M5 state):
+# soak_mode                                 = true
+# resource_prefix                           = "dataforge-m5-airflow-token123"
+# artifact_repository                       = "dataforge-m5-token123"
+# secret_prefix                             = "m5-token123"
+# phase_label                               = "m5"
+# machine_type                              = "e2-standard-2"
+# boot_disk_size_gb                         = 20
+# boot_disk_type                            = "pd-balanced"
+# data_disk_size_gb                         = 40
+# data_disk_type                            = "pd-balanced"
+# termination_action                        = "STOP"
+# max_run_duration_seconds                  = 14400
+# deny_public_admin_firewall                = true
+# enable_schedule                           = true
+# schedule_policy_name                      = "m5-token123-window"
+# schedule_vm_start_cron                    = "15 8 * * *"
+# schedule_vm_stop_cron                     = "15 11 * * *"
+# schedule_time_zone                        = "Asia/Ho_Chi_Minh"
+# schedule_start_time                       = "2026-12-05T00:00:00Z"
+# schedule_expiration_time                  = "2026-12-19T23:59:59Z"
+# grant_compute_service_agent_schedule_role = true
+# schedule_role_id                          = "m5ScheduleStartStopToken123"

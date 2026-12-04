@@ -16,6 +16,7 @@ from dataforge_week7_weather_logic import (
     WEATHER_PREFIX,
 )
 from requests.exceptions import ConnectionError
+from run_scheduler_harness import pending_operation_pokes
 
 
 class _Response:
@@ -178,7 +179,7 @@ class _FakeAuthorizedSession:
                     "timeout": timeout,
                 }
             )
-            pending_pokes = 8 if self.scenario == "deadline" else 1
+            pending_pokes = pending_operation_pokes(self.scenario)
             if poll_number <= pending_pokes:
                 # Proto3 JSON omits Operation.done when its default is false.
                 return _Response(200, {})
