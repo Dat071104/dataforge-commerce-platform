@@ -14,6 +14,8 @@ from dataforge.generator_v2.hr import raise_not_implemented
 DOMAINS: tuple[str, ...] = ("commerce", "weather")
 HR_EXTENSION_HOOK = "hr"
 SOAK_TIMEZONE = "Asia/Ho_Chi_Minh"
+CANONICAL_SCHEDULE_HOUR_ICT = 9
+CANONICAL_SCHEDULE_MINUTE_ICT = 0
 SOAK_SLO_HOUR_ICT = 10
 SOAK_SLO_MINUTE_ICT = 0
 
@@ -94,6 +96,84 @@ def compute_slo_deadline(logical_date: date | datetime) -> tuple[datetime, datet
         tzinfo=ict_tz,
     )
     return deadline_ict, deadline_ict.astimezone(timezone.utc)
+
+
+@dataclass(frozen=True)
+class RunClockDecision:
+    """Canonical schedule & SLO eligibility outcome for one DAGRun clock evaluation."""
+
+    canonical_logical_date: bool
+    run_classification: str
+    slo_qualifying: bool
+    is_late_recovery: bool
+    slo_deadline_ict: datetime | None
+    slo_deadline_utc: datetime | None
+
+
+def is_canonical_logical_date(logical_date: datetime | None) -> bool:
+    """Return True iff logical_date is tz-aware and hits exact 09:00:00 Asia/Ho_Chi_Minh."""
+    if logical_date is None or logical_date.tzinfo is None:
+        return False
+    localized = logical_date.astimezone(ZoneInfo(SOAK_TIMEZONE))
+    return (
+        localized.hour == CANONICAL_SCHEDULE_HOUR_ICT
+        and localized.minute == CANONICAL_SCHEDULE_MINUTE_ICT
+        and localized.second == 0
+        and localized.microsecond == 0
+    )
+
+
+def classify_soak_run(
+    *,
+    logical_date: datetime | None,
+    run_type: str = "scheduled",
+    is_recovery: bool = False,
+    allow_off_slo_diagnostic: bool = False,
+    published_at: datetime | None = None,
+) -> RunClockDecision:
+    """Enforce canonical 09:00 ICT logical_date for SLO runs; reject or quarantine off-SLO manual runs."""
+    normalized_type = run_type.strip().lower() or "manual"
+    canonical = is_canonical_logical_date(logical_date)
+    if logical_date is None or not canonical:
+        if not allow_off_slo_diagnostic:
+            raise ValueError(
+                "Soak DAG requires canonical 09:00:00 Asia/Ho_Chi_Minh logical_date "
+                f"(got logical_date={logical_date!r}, run_type={normalized_type!r}); "
+                "set allow_off_slo_diagnostic=True for non-SLO diagnostic runs"
+            )
+        return RunClockDecision(
+            canonical_logical_date=False,
+            run_classification="OFF_SLO_DIAGNOSTIC",
+            slo_qualifying=False,
+            is_late_recovery=False,
+            slo_deadline_ict=None,
+            slo_deadline_utc=None,
+        )
+
+    assert logical_date is not None
+    deadline_ict, deadline_utc = compute_slo_deadline(logical_date)
+    late_recovery = bool(
+        is_recovery
+        or (published_at is not None and published_at.astimezone(timezone.utc) > deadline_utc)
+    )
+    if normalized_type != "scheduled" and is_recovery:
+        classification = "RECOVERY"
+        qualifying = False
+    elif normalized_type != "scheduled":
+        classification = "MANUAL_CANONICAL"
+        qualifying = False
+    else:
+        classification = "SCHEDULED"
+        qualifying = True
+
+    return RunClockDecision(
+        canonical_logical_date=True,
+        run_classification=classification,
+        slo_qualifying=qualifying and not late_recovery,
+        is_late_recovery=late_recovery,
+        slo_deadline_ict=deadline_ict,
+        slo_deadline_utc=deadline_utc,
+    )
 
 
 @dataclass(frozen=True)
