@@ -24,6 +24,8 @@ class SloDayEvaluation:
     is_good_slo_day: bool
     enforced_safety_verdict: str
     shadow_dq_verdict: str
+    completeness_ok: bool
+    deadline_mismatch: bool
     late_recovery_count: int
     drill_runs_count: int
     diagnostic_runs_count: int
@@ -52,13 +54,36 @@ def _parse_optional_ts(raw: Any) -> datetime | None:
     return None
 
 
+def evaluate_run_completeness(
+    expected_controls: Any = None,
+    actual_controls: Any = None,
+    *,
+    explicit_flag: Any = None,
+) -> bool:
+    """Return True iff explicit flag is not False and all expected domain controls met counts."""
+    if explicit_flag is False:
+        return False
+    if isinstance(expected_controls, dict):
+        if not isinstance(actual_controls, dict):
+            return False
+        for key, expected_val in expected_controls.items():
+            try:
+                exp_num = int(expected_val)
+                act_num = int(actual_controls.get(key, 0))
+            except (TypeError, ValueError):
+                return False
+            if act_num < exp_num:
+                return False
+    return bool(explicit_flag if explicit_flag is not None else True)
+
+
 def evaluate_soak_scorecard(
     t0_date: date,
     run_rows: list[dict[str, Any]],
     *,
     source_kind: str = "ILLUSTRATIVE_DRY_RUN_RENDERED",
 ) -> SloScorecard:
-    """Evaluate 14 scheduled days (D0..D13) without dropping missing days or rewriting recovery."""
+    """Evaluate 14 scheduled days (D0..D13) using canonical 10:00 ICT boundary parity with SQL."""
     by_day: dict[date, list[dict[str, Any]]] = {}
     for row in run_rows:
         raw_day = row.get("logical_date")
@@ -70,10 +95,14 @@ def evaluate_soak_scorecard(
         soak_day = t0_date + timedelta(days=offset)
         day_rows = by_day.get(soak_day, [])
         scheduled = [r for r in day_rows if r.get("run_classification") == "SCHEDULED"]
-        primary = sorted(
-            scheduled,
-            key=lambda r: (str(r.get("slo_deadline_utc") or ""), str(r.get("run_id") or "")),
-        )[0] if scheduled else None
+        primary = (
+            sorted(
+                scheduled,
+                key=lambda r: (str(r.get("slo_deadline_utc") or ""), str(r.get("run_id") or "")),
+            )[0]
+            if scheduled
+            else None
+        )
 
         late_count = sum(
             1
@@ -93,6 +122,8 @@ def evaluate_soak_scorecard(
                     is_good_slo_day=False,
                     enforced_safety_verdict="MISSING",
                     shadow_dq_verdict="MISSING",
+                    completeness_ok=False,
+                    deadline_mismatch=False,
                     late_recovery_count=late_count,
                     drill_runs_count=drill_count,
                     diagnostic_runs_count=diag_count,
@@ -100,11 +131,24 @@ def evaluate_soak_scorecard(
             )
             continue
 
-        _, default_deadline_utc = compute_slo_deadline(soak_day)
-        deadline_utc = _parse_optional_ts(primary.get("slo_deadline_utc")) or default_deadline_utc
+        # Authoritative deadline comes strictly from soak_day (never shifted by stored metadata).
+        _, authoritative_deadline_utc = compute_slo_deadline(soak_day)
+        stored_deadline = _parse_optional_ts(primary.get("slo_deadline_utc"))
+        deadline_mismatch = (stored_deadline is None) or (
+            stored_deadline != authoritative_deadline_utc
+        )
+        inconsistent_stored_deadline = (stored_deadline is not None) and (
+            stored_deadline != authoritative_deadline_utc
+        )
+
         published_at = _parse_optional_ts(primary.get("published_at"))
-        is_late = bool(primary.get("is_late_recovery", False)) or (
-            published_at is not None and published_at > deadline_utc
+        derived_is_late = bool(primary.get("is_late_recovery", False)) or (
+            published_at is not None and published_at > authoritative_deadline_utc
+        )
+        completeness_ok = evaluate_run_completeness(
+            primary.get("expected_controls"),
+            primary.get("actual_controls"),
+            explicit_flag=primary.get("completeness_ok"),
         )
         safety = str(primary.get("enforced_safety_verdict") or "MISSING")
         shadow = str(primary.get("shadow_dq_verdict") or "MISSING")
@@ -114,14 +158,16 @@ def evaluate_soak_scorecard(
         is_good = (
             status == "SUCCESS"
             and safety == "PASS"
+            and completeness_ok
             and qualifying
-            and not is_late
+            and not derived_is_late
+            and not inconsistent_stored_deadline
             and published_at is not None
-            and published_at <= deadline_utc
+            and published_at <= authoritative_deadline_utc
         )
         if is_good:
             day_status = "GOOD"
-        elif is_late:
+        elif derived_is_late:
             day_status = "BAD_LATE_RECOVERY"
         else:
             day_status = "BAD_GATE_OR_TIMEOUT"
@@ -133,6 +179,8 @@ def evaluate_soak_scorecard(
                 is_good_slo_day=is_good,
                 enforced_safety_verdict=safety,
                 shadow_dq_verdict=shadow,
+                completeness_ok=completeness_ok,
+                deadline_mismatch=deadline_mismatch,
                 late_recovery_count=late_count,
                 drill_runs_count=drill_count,
                 diagnostic_runs_count=diag_count,
@@ -211,7 +259,7 @@ def render_slo_chart_svg(scorecard: SloScorecard) -> str:
         "Green=GOOD (&lt;=10:00 ICT) | Orange=BAD_LATE_RECOVERY | Red=BAD_GATE | Gray=MISSING_METADATA"
         "</text>\n</svg>\n"
     )
-    ET.fromstring(svg)  # Validate well-formed XML before returning
+    ET.fromstring(svg)
     return svg
 
 
@@ -229,6 +277,7 @@ def write_illustrative_slo_chart(output_path: Path, t0_date: date = date(2026, 1
                     "run_classification": "SCHEDULED",
                     "slo_qualifying": True,
                     "is_late_recovery": False,
+                    "completeness_ok": True,
                     "published_at": (deadline_utc - timedelta(minutes=20)).isoformat(),
                     "slo_deadline_utc": deadline_utc.isoformat(),
                     "enforced_safety_verdict": "PASS",
@@ -244,6 +293,7 @@ def write_illustrative_slo_chart(output_path: Path, t0_date: date = date(2026, 1
                     "run_classification": "SCHEDULED",
                     "slo_qualifying": False,
                     "is_late_recovery": True,
+                    "completeness_ok": True,
                     "published_at": (deadline_utc + timedelta(minutes=25)).isoformat(),
                     "slo_deadline_utc": deadline_utc.isoformat(),
                     "enforced_safety_verdict": "PASS",
@@ -259,6 +309,7 @@ def write_illustrative_slo_chart(output_path: Path, t0_date: date = date(2026, 1
                     "run_classification": "SCHEDULED",
                     "slo_qualifying": True,
                     "is_late_recovery": False,
+                    "completeness_ok": True,
                     "published_at": (deadline_utc - timedelta(minutes=15)).isoformat(),
                     "slo_deadline_utc": deadline_utc.isoformat(),
                     "enforced_safety_verdict": "PASS",
@@ -273,6 +324,7 @@ def write_illustrative_slo_chart(output_path: Path, t0_date: date = date(2026, 1
                     "run_classification": "DRILL",
                     "slo_qualifying": False,
                     "is_late_recovery": False,
+                    "completeness_ok": False,
                     "published_at": None,
                     "slo_deadline_utc": deadline_utc.isoformat(),
                     "enforced_safety_verdict": "FAIL",
@@ -288,6 +340,7 @@ def write_illustrative_slo_chart(output_path: Path, t0_date: date = date(2026, 1
                     "run_classification": "SCHEDULED",
                     "slo_qualifying": True,
                     "is_late_recovery": False,
+                    "completeness_ok": True,
                     "published_at": (deadline_utc - timedelta(minutes=25)).isoformat(),
                     "slo_deadline_utc": deadline_utc.isoformat(),
                     "enforced_safety_verdict": "PASS",

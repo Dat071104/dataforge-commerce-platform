@@ -7,7 +7,12 @@
 }}
 
 WITH spine AS (
-    SELECT soak_date
+    SELECT
+        soak_date,
+        TIMESTAMP(
+            DATETIME(soak_date, TIME(10, 0, 0)),
+            'Asia/Ho_Chi_Minh'
+        ) AS authoritative_slo_deadline_utc
     FROM UNNEST(
         GENERATE_DATE_ARRAY(
             DATE('{{ var("soak_t0_date", "2026-12-05") }}'),
@@ -30,6 +35,7 @@ raw_runs AS (
         is_late_recovery,
         published_at,
         slo_deadline_utc,
+        completeness_ok,
         enforced_safety_verdict,
         shadow_dq_verdict,
         publication_version,
@@ -44,6 +50,7 @@ scheduled_primary AS (
         logical_date,
         run_id,
         status,
+        completeness_ok,
         enforced_safety_verdict,
         shadow_dq_verdict,
         published_at,
@@ -75,12 +82,14 @@ daily_rollups AS (
     GROUP BY logical_date
 ),
 
-evaluated AS (
+evaluated_raw AS (
     SELECT
         s.soak_date,
+        s.authoritative_slo_deadline_utc,
         sp.run_id AS scheduled_run_id,
         sp.published_at,
-        sp.slo_deadline_utc,
+        sp.slo_deadline_utc AS stored_slo_deadline_utc,
+        COALESCE(sp.completeness_ok, FALSE) AS completeness_ok,
         COALESCE(sp.status, 'MISSING') AS scheduled_run_status,
         COALESCE(
             sp.enforced_safety_verdict, 'MISSING'
@@ -91,27 +100,27 @@ evaluated AS (
         COALESCE(dr.diagnostic_runs_count, 0) AS diagnostic_runs_count,
         (
             sp.run_id IS NOT NULL
-            AND sp.status = 'SUCCESS'
-            AND sp.enforced_safety_verdict = 'PASS'
-            AND sp.slo_qualifying = TRUE
-            AND sp.is_late_recovery = FALSE
-            AND sp.published_at IS NOT NULL
+            AND (
+                COALESCE(sp.is_late_recovery, FALSE)
+                OR (
+                    sp.published_at IS NOT NULL
+                    AND sp.published_at > s.authoritative_slo_deadline_utc
+                )
+            )
+        ) AS derived_is_late,
+        (
+            sp.run_id IS NOT NULL
+            AND (
+                sp.slo_deadline_utc IS NULL
+                OR sp.slo_deadline_utc != s.authoritative_slo_deadline_utc
+            )
+        ) AS deadline_mismatch,
+        (
+            sp.run_id IS NOT NULL
             AND sp.slo_deadline_utc IS NOT NULL
-            AND sp.published_at <= sp.slo_deadline_utc
-        ) AS is_good_slo_day,
-        CASE
-            WHEN sp.run_id IS NULL THEN 'MISSING_METADATA'
-            WHEN sp.is_late_recovery = TRUE THEN 'BAD_LATE_RECOVERY'
-            WHEN (
-                sp.status = 'SUCCESS'
-                AND sp.enforced_safety_verdict = 'PASS'
-                AND sp.slo_qualifying = TRUE
-                AND sp.published_at IS NOT NULL
-                AND sp.slo_deadline_utc IS NOT NULL
-                AND sp.published_at <= sp.slo_deadline_utc
-            ) THEN 'GOOD'
-            ELSE 'BAD_GATE_OR_TIMEOUT'
-        END AS scheduled_day_status,
+            AND sp.slo_deadline_utc != s.authoritative_slo_deadline_utc
+        ) AS inconsistent_stored_deadline,
+        COALESCE(sp.slo_qualifying, FALSE) AS slo_qualifying,
         COALESCE(sp.billed_bytes, 0) AS scheduled_billed_bytes,
         COALESCE(sp.estimated_cost_usd, 0.0) AS scheduled_estimated_cost_usd
     FROM spine AS s
@@ -119,6 +128,50 @@ evaluated AS (
         ON s.soak_date = sp.logical_date
     LEFT JOIN daily_rollups AS dr
         ON s.soak_date = dr.logical_date
+),
+
+evaluated AS (
+    SELECT
+        soak_date,
+        scheduled_run_id,
+        published_at,
+        stored_slo_deadline_utc,
+        deadline_mismatch,
+        scheduled_run_status,
+        enforced_safety_verdict,
+        shadow_dq_verdict,
+        late_recovery_count,
+        drill_runs_count,
+        diagnostic_runs_count,
+        scheduled_billed_bytes,
+        scheduled_estimated_cost_usd,
+        authoritative_slo_deadline_utc AS slo_deadline_utc,
+        (
+            scheduled_run_id IS NOT NULL
+            AND scheduled_run_status = 'SUCCESS'
+            AND enforced_safety_verdict = 'PASS'
+            AND completeness_ok = TRUE
+            AND slo_qualifying = TRUE
+            AND NOT derived_is_late
+            AND NOT inconsistent_stored_deadline
+            AND published_at IS NOT NULL
+            AND published_at <= authoritative_slo_deadline_utc
+        ) AS is_good_slo_day,
+        CASE
+            WHEN scheduled_run_id IS NULL THEN 'MISSING_METADATA'
+            WHEN derived_is_late THEN 'BAD_LATE_RECOVERY'
+            WHEN (
+                scheduled_run_status = 'SUCCESS'
+                AND enforced_safety_verdict = 'PASS'
+                AND completeness_ok = TRUE
+                AND slo_qualifying = TRUE
+                AND NOT inconsistent_stored_deadline
+                AND published_at IS NOT NULL
+                AND published_at <= authoritative_slo_deadline_utc
+            ) THEN 'GOOD'
+            ELSE 'BAD_GATE_OR_TIMEOUT'
+        END AS scheduled_day_status
+    FROM evaluated_raw
 )
 
 SELECT
@@ -129,6 +182,8 @@ SELECT
     shadow_dq_verdict,
     published_at,
     slo_deadline_utc,
+    stored_slo_deadline_utc,
+    deadline_mismatch,
     late_recovery_count,
     drill_runs_count,
     diagnostic_runs_count,

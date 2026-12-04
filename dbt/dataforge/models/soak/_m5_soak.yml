@@ -29,7 +29,13 @@ models:
         description: UTC timestamp of atomic WAP publication, or null.
       - name: slo_deadline_utc
         data_type: timestamp
-        description: Fixed 10:00 ICT publication SLO deadline in UTC.
+        description: Fixed 10:00 ICT publication SLO deadline in UTC derived from soak_date.
+      - name: stored_slo_deadline_utc
+        data_type: timestamp
+        description: Raw slo_deadline_utc stored in run_metadata (audited against authoritative).
+      - name: deadline_mismatch
+        data_type: bool
+        description: True when stored_slo_deadline_utc is null or differs from authoritative 03:00Z.
       - name: late_recovery_count
         data_type: int64
         description: Count of late recovery attempts on soak_date (never rewrites GOOD status).
