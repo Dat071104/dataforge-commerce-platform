@@ -17,3 +17,13 @@ output "airflow_vm_image_digest" {
   description = "Digest-pinned VM runtime image reference; no mutable tag is emitted."
   value       = var.airflow_image
 }
+
+output "airflow_data_disk_self_link" {
+  description = "Attached persistent data disk self link when data_disk_size_gb > 0."
+  value       = try(google_compute_disk.airflow_data[0].self_link, null)
+}
+
+output "airflow_schedule_policy_self_link" {
+  description = "Attached Compute Engine instance schedule policy when enable_schedule is true."
+  value       = try(google_compute_resource_policy.airflow_schedule[0].self_link, null)
+}
