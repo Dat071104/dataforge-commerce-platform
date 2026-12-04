@@ -103,5 +103,5 @@ schema:
         description: check_id=CI.CONTRACT_BREAKING; F14; removing or changing the type of a contracted Gold column requires a major contract version and consumer acknowledgement.
 slaProperties:
   - property: timeOfAvailability
-    value: 09:30 Asia/Ho_Chi_Minh
+    value: 10:00 Asia/Ho_Chi_Minh
     driver: operational

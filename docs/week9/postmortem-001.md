@@ -52,10 +52,10 @@ Gaps 1–3, 6 and 7 are addressed by the new [drill-restore-and-closeout.md](run
 ## Action items
 | # | Action | Owner | Status |
 |---|---|---|---|
-| PM1-A1 | Reuse one credential and batch `entries.write` in the monitor to cut MTTD by about 1 min | Q lane | Open |
-| PM1-A2 | `ROWS_PER_DATE` observed value should include the actual and expected counts | Q lane | Open |
-| PM1-A3 | Add a landing-level idempotency check on `request_id` before G1, so exact duplicates are rejected at ingest | Q lane | Open |
-| PM1-A4 | Runbook close-out and restore guide | integrator | Done (this PR) |
+| PM1-A1 | Reuse one credential and batch `entries.write` in the monitor to cut MTTD by about 1 min | M5.3 (`observability.CloudLoggingEventSink.write_batch`) | Fixed locally (unit + retry/partial-failure tests; fixture `PM1-A1-BATCH-LOGGING-001`) |
+| PM1-A2 | `ROWS_PER_DATE` observed value should include the actual and expected counts | M5.3 (`gate.run_landing_gate`) | Fixed locally (positive + missing/duplicate negative tests; fixture `PM1-A2-ROWS-PER-DATE-001`) |
+| PM1-A3 | Add a landing-level idempotency check on `request_id` before G1, so exact duplicates are rejected at ingest | M5.3 (`idempotency.check_landing_idempotency` wired pre-G1 in `gate.py`/`wap.py`) | Fixed locally (replay NO_OP + conflict FAIL tests; fixture `PM1-A3-REQUEST-IDEMPOTENCY-001`) |
+| PM1-A4 | Runbook close-out and restore guide | integrator | Done (initial PR) |
 
 ## Evidence
 [Responder timeline](evidence/gameday-001-responder-timeline.md) · [alert lines](evidence/gameday-001-alert.jsonl) · sealed record `DataForge_D_Week7_Final/evidence/w9/gameday_sealed.json` (operator machine; it contains synthetic weather rows only).

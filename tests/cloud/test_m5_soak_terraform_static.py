@@ -141,8 +141,12 @@ def test_f4_f8_f10_f11_f12_soak_terraform_hardening() -> None:
     mon_tf = (SOAK_TF / "monitoring.tf").read_text(encoding="utf-8")
     assert 'duration = "93600s"' in mon_tf
     assert 'duration = "86400s"' not in mon_tf
-    assert mon_tf.count("enabled      = var.enable_alert_policies") == 3
+    assert mon_tf.count("enabled      = var.enable_alert_policies") == 4
     assert "enabled      = true" not in mon_tf
+    assert 'resource "google_monitoring_alert_policy" "freshness"' in mon_tf
+    assert "10:00 Asia/Ho_Chi_Minh" in mon_tf
+    assert "08:15-11:15" in mon_tf
+    assert "FRESHNESS_BREACH.md" in mon_tf
 
     datasets_tf = (SOAK_TF / "datasets.tf").read_text(encoding="utf-8")
     soak_ds_block = _extract_resource_block(datasets_tf, "google_bigquery_dataset", "soak")
@@ -623,6 +627,16 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             },
             {
                 "address": "google_monitoring_alert_policy.deadman[0]",
+                "type": "google_monitoring_alert_policy",
+                "change": {"actions": ["create"], "after": {"enabled": False}},
+            },
+            {
+                "address": 'google_logging_metric.soak["freshness"]',
+                "type": "google_logging_metric",
+                "change": {"actions": ["create"], "after": {}},
+            },
+            {
+                "address": "google_monitoring_alert_policy.freshness[0]",
                 "type": "google_monitoring_alert_policy",
                 "change": {"actions": ["create"], "after": {"enabled": False}},
             },

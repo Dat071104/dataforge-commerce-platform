@@ -97,7 +97,7 @@ R-1…R-15 (lỗi build/CI không đổi thiết kế) nằm trong mô tả các
 
 ## Appendix B: action items
 
-A1 check freshness 10:00 ICT · A2 cơ chế override theo check · A3 data diff dùng dung sai và trở thành check bắt buộc có review · A4 hash Gold không rỗng cho F07/F10 · A5 đưa test đếm cột registry ra sau PII guard · A6 fixture cho stuck-value và upstream revision · A7 bước thông báo cơ quan quản lý trong runbook vi phạm · A8 job build bỏ qua khi PR đã đóng/merge, và cleanup chờ build cùng PR xong (R-22).
+A1 check freshness 10:00 ICT (`evaluate_slo_freshness_event`, `sources.yml` 24h/26h) · A2 cơ chế override theo check (`src/dataforge/dq/overrides.py`, `quality/gx/check_overrides.yml`, ghi `dq_results`) · A3 data diff dùng dung sai `1e-6` + NULL parity (`src/dataforge/dq/data_diff.py`, `macros/dq_data_diff.sql`, check bắt buộc `CI.DATA_DIFF_REVIEW`; thêm vào ruleset chỉ sau khi pass trên `main` và owner duyệt) · A4 hash Gold không rỗng cho F07/F10 (`validate_non_empty_gold_hash` trong `week9_live_faults.py`) · A5 đưa test đếm cột registry ra sau PII guard trong `week9-dataops.yml` · A6 fixture cho stuck-value (`F16`) và upstream revision (`F17`) cùng negative control `F-N0` · A7 bước thông báo cơ quan quản lý trong runbook vi phạm (**OPEN / human-legal `LEGAL_UNVERIFIED` — chưa thực hiện**) · A8 job build bỏ qua khi PR đã đóng/merge, re-fetch PR state trước WIF/create/publish và cleanup chờ build cùng PR + xử lý close/reopen/in-flight race (`scripts/w9_pr_lifecycle.py` + `week9-dataops.yml` / `week9-cleanup.yml`; `W9_WIF_PR_TARGET_ENABLED` vẫn giữ `false` tới khi A8 merge `main` và có phê duyệt).
 
 ## Decision log (pre-review, 2026-11-21)
 

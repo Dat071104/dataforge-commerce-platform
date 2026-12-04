@@ -1,0 +1,6 @@
+version: 1
+# Per-check reviewed DQ overrides (RFC-001 A2).
+# Never use a global switch (e.g. DQ_ENFORCE=warn) for incident rollback.
+# Every entry requires: check_id, action (downgrade_p2), reason, owner, issue,
+# reviewed_at (UTC ISO-8601), expires_at (UTC ISO-8601, <= 7 days after reviewed_at).
+overrides: []

@@ -75,6 +75,7 @@ def run_landing_fault(
         observation_date=date.today(),
         enforce="block",
         result_sink=sink,
+        published_baseline=clean_frame if fault_id == "F17" else None,
     )
     detector = definition["check_id"]
     expected_ids = [
@@ -147,7 +148,7 @@ def run_landing_fault(
             any(row.check_id == check_id and row.status in {"FAIL", "WARN"} for row in sink.results)
             for check_id in expected_ids
         )
-        if fault_id == "F05b":
+        if fault_id in {"F05b", "F16", "F17"}:
             action = "WARN_PUBLISH" if publish["action"] == "PUBLISH" else publish["action"]
             passed = detected and action == "WARN_PUBLISH" and publish["status"] == "PUBLISHED"
         else:
