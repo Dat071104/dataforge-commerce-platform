@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -288,42 +288,166 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
     assert tasks["write_run_metadata"].kwargs.get("trigger_rule") == "all_done"
     assert tasks["notify_soak_status"].kwargs.get("trigger_rule") == "all_done"
 
+    class _AirflowTaskTimeout(Exception):
+        pass
+
+    class _FakeTI:
+        def __init__(
+            self,
+            task_id: str,
+            state: str,
+            *,
+            exception: BaseException | None = None,
+            duration: float | None = None,
+            execution_timeout: timedelta | None = None,
+            xcom_store: dict[tuple[str, str], object] | None = None,
+        ) -> None:
+            self.task_id = task_id
+            self.state = state
+            self.exception = exception
+            self.duration = duration
+            self.execution_timeout = execution_timeout
+            self.try_number = 1
+            self._xcom = xcom_store if xcom_store is not None else {}
+
+        def xcom_push(self, *, key: str, value: object) -> None:
+            self._xcom[(self.task_id, key)] = value
+
+        def xcom_pull(self, *, task_ids: str, key: str) -> object:
+            return self._xcom.get((task_ids, key))
+
+    contract = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "contracts" / "m5_run_metadata.v1.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    required_props = {p["name"] for p in contract["schema"][0]["properties"] if p.get("required")}
+
     recorder = DryRunRecorder()
     monkeypatch.setattr(dag_mod, "_get_boundaries", lambda payload: MockSoakBoundaries(recorder))
     ict = ZoneInfo("Asia/Ho_Chi_Minh")
+    logical_dt = datetime(2026, 12, 8, 9, 0, tzinfo=ict)
+    xcom_store: dict[tuple[str, str], object] = {}
+    ti_states: list[_FakeTI] = []
+    dag_run_obj = SimpleNamespace(
+        run_id="scheduled__2026-12-08T02:00:00",
+        run_type="scheduled",
+        logical_date=logical_dt,
+        state="running",
+        get_task_instances=lambda: list(ti_states),
+    )
+    finalizer_ti = _FakeTI("write_run_metadata", "running", xcom_store=xcom_store)
     monkeypatch.setattr(
         dag_mod,
         "get_current_context",
         lambda: {
-            "dag_run": SimpleNamespace(run_id="scheduled__2026-12-08T02:00:00", run_type="scheduled"),
-            "logical_date": datetime(2026, 12, 8, 9, 0, tzinfo=ict),
+            "dag_run": dag_run_obj,
+            "task_instance": finalizer_ti,
+            "logical_date": logical_dt,
             "params": {"dry_run": True, "dq_mode": "warn"},
         },
     )
     spec = tasks["resolve_soak_run"].fn()
 
-    # Upstream failure (publish_result=None) writes FAILED metadata and notify still raises!
+    # Case 1: Real upstream failure (wap_publish failed -> publish_result=None from missing XCom)
+    xcom_store.clear()
+    ti_states[:] = [
+        _FakeTI("resolve_soak_run", "success", xcom_store=xcom_store),
+        _FakeTI("dbt_candidate_build", "success", xcom_store=xcom_store),
+        _FakeTI(
+            "wap_publish",
+            "failed",
+            exception=RuntimeError("wap atomic swap aborted"),
+            xcom_store=xcom_store,
+        ),
+    ]
+    dag_mod.local_soak_failure_log(
+        {"dag_run": dag_run_obj, "task_instance": ti_states[-1], "exception": ti_states[-1].exception}
+    )
     failed_meta = tasks["write_run_metadata"].fn(spec, None)
+    assert required_props.issubset(failed_meta.keys())
     assert failed_meta["status"] == "FAILED"
     assert failed_meta["enforced_safety_verdict"] == "FAIL"
     assert failed_meta["completeness_ok"] is False
     assert failed_meta["published_at"] is None
-    assert failed_meta["error"]
+    assert "wap_publish" in str(failed_meta["error"])
+    assert json.loads(failed_meta["gate_verdicts_json"])["wap_publish"] == "FAILED"
 
     with pytest.raises(SoakBoundaryError, match="FAILED"):
         tasks["notify_soak_status"].fn(failed_meta)
     assert recorder.local_outputs["notify_soak_status"]["status"] == "FAILED"
 
-    # Timeout upstream also records TIMEOUT and fails loudly
-    timeout_meta = tasks["write_run_metadata"].fn(
-        spec, {"status": "TIMEOUT", "error": "dagrun timeout exceeded"}
+    # Case 2: Real upstream AirflowTaskTimeout + cascaded upstream_failed TIs + None XCom -> TIMEOUT
+    xcom_store.clear()
+    timed_out_ti = _FakeTI(
+        "dbt_candidate_build",
+        "failed",
+        exception=_AirflowTaskTimeout("execution timeout 25m"),
+        duration=1500.5,
+        execution_timeout=timedelta(minutes=25),
+        xcom_store=xcom_store,
     )
+    dag_mod.local_soak_failure_log(
+        {"dag_run": dag_run_obj, "task_instance": timed_out_ti, "exception": timed_out_ti.exception}
+    )
+    ti_states[:] = [
+        _FakeTI("resolve_soak_run", "success", xcom_store=xcom_store),
+        timed_out_ti,
+        _FakeTI("dq_gates_shadow", "upstream_failed", xcom_store=xcom_store),
+        _FakeTI("wap_publish", "upstream_failed", xcom_store=xcom_store),
+    ]
+    timeout_meta = tasks["write_run_metadata"].fn(spec, None)
+    assert required_props.issubset(timeout_meta.keys())
     assert timeout_meta["status"] == "TIMEOUT"
     assert timeout_meta["completeness_ok"] is False
+    assert "dbt_candidate_build" in str(timeout_meta["error"])
+    assert json.loads(timeout_meta["gate_verdicts_json"])["dbt_candidate_build"] == "TIMEOUT"
+    assert json.loads(timeout_meta["gate_verdicts_json"])["wap_publish"] == "UPSTREAM_FAILED"
     with pytest.raises(SoakBoundaryError, match="TIMEOUT"):
         tasks["notify_soak_status"].fn(timeout_meta)
 
+    # Case 3: TI timeout detected via duration >= execution_timeout even with zero callback XCom
+    xcom_store.clear()
+    ti_states[:] = [
+        _FakeTI("resolve_soak_run", "success", xcom_store=xcom_store),
+        _FakeTI(
+            "commerce_pg16_load",
+            "failed",
+            duration=1201.0,
+            execution_timeout=timedelta(minutes=20),
+            xcom_store=xcom_store,
+        ),
+        _FakeTI("wap_publish", "upstream_failed", xcom_store=xcom_store),
+    ]
+    dur_timeout_meta = tasks["write_run_metadata"].fn(spec, None)
+    assert dur_timeout_meta["status"] == "TIMEOUT"
+    assert "commerce_pg16_load" in str(dur_timeout_meta["error"])
+
+    # Case 4: resolve_soak_run itself failed -> BOTH spec_payload=None AND publish_result=None -> fallback spec
+    xcom_store.clear()
+    ti_states[:] = [
+        _FakeTI(
+            "resolve_soak_run",
+            "failed",
+            exception=ValueError("non-canonical logical date"),
+            xcom_store=xcom_store,
+        ),
+        _FakeTI("dbt_candidate_build", "upstream_failed", xcom_store=xcom_store),
+        _FakeTI("wap_publish", "upstream_failed", xcom_store=xcom_store),
+    ]
+    resolver_fail_meta = tasks["write_run_metadata"].fn(None, None)
+    assert required_props.issubset(resolver_fail_meta.keys())
+    assert resolver_fail_meta["dag_run_id"] == "scheduled__2026-12-08T02:00:00"
+    assert resolver_fail_meta["logical_date"] == "2026-12-08"
+    assert resolver_fail_meta["status"] == "FAILED"
+    assert resolver_fail_meta["slo_qualifying"] is False
+    assert resolver_fail_meta["completeness_ok"] is False
+    assert "resolve_soak_run" in str(resolver_fail_meta["error"])
+    with pytest.raises(SoakBoundaryError, match="FAILED"):
+        tasks["notify_soak_status"].fn(resolver_fail_meta)
+
     # Zero weather rows marks completeness_ok=False in both gate and persisted metadata
+    ti_states[:] = []
     zero_weather_build = tasks["dbt_candidate_build"].fn(
         spec,
         [
@@ -341,7 +465,6 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
         {
             **gated_zero,
             "published": False,
-            "status": "FAILED",
             "error": "empty weather source",
         },
     )

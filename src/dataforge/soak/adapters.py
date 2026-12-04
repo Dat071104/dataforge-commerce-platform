@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
-from dataforge.soak.platform import PROTECTED_DATASETS, validate_soak_dataset
+from dataforge.soak.platform import (
+    PROTECTED_DATASETS,
+    SOAK_TIMEZONE,
+    compute_slo_deadline,
+    validate_soak_dataset,
+)
 from dataforge.soak.slo_report import evaluate_run_completeness
 
 _GCP_PROJECT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
@@ -357,7 +364,11 @@ class MockSoakBoundaries:
         actual_controls = dict(dbt_build.get("actual_controls") or {})
         expected_controls = dict(dbt_build.get("expected_controls") or {})
         completeness_ok = (
-            evaluate_run_completeness(expected_controls, actual_controls)
+            evaluate_run_completeness(
+                expected_controls,
+                actual_controls,
+                explicit_flag=True,
+            )
             if expected_controls
             else True
         )
@@ -425,7 +436,8 @@ class MockSoakBoundaries:
         )
 
         if publish_result is None:
-            status = "FAILED"
+            raw_upstream_status = str(spec.get("upstream_status") or "FAILED")
+            status = raw_upstream_status if raw_upstream_status in {"FAILED", "TIMEOUT"} else "FAILED"
             error_msg: str | None = str(
                 spec.get("upstream_error") or "upstream stage failed or timed out before wap_publish"
             )
@@ -442,7 +454,11 @@ class MockSoakBoundaries:
             actual_controls = dict(
                 spec.get("actual_controls") or {"commerce_orders": 0, "weather_rows": 0}
             )
-            gate_verdicts = dict(spec.get("gate_verdicts") or {"UPSTREAM_EXECUTION": "FAIL"})
+            gate_verdicts = dict(
+                spec.get("upstream_gate_verdicts")
+                or spec.get("gate_verdicts")
+                or {"UPSTREAM_EXECUTION": status}
+            )
             job_ids = list(spec.get("job_ids") or [])
             completeness_ok = False
         elif failure_result:
@@ -490,8 +506,19 @@ class MockSoakBoundaries:
             completeness_ok = evaluate_run_completeness(
                 expected_controls or None,
                 actual_controls or None,
-                explicit_flag=publish_result.get("completeness_ok"),
+                explicit_flag=bool(publish_result.get("completeness_ok", False)),
             )
+
+        # Also enforce non-None terminal upstream status if upstream failed/timed out after a partial result
+        upstream_override = str(spec.get("upstream_status") or "")
+        if upstream_override in {"FAILED", "TIMEOUT"} and status not in {"FAILED", "TIMEOUT"}:
+            status = upstream_override
+            error_msg = str(spec.get("upstream_error") or f"upstream ended in {upstream_override}")
+            enforced_safety = "FAIL"
+            completeness_ok = False
+            published_flag = False
+            published_at = None
+            publication_version = "unpublished"
 
         record = {
             "run_id": spec["run_id"],
@@ -595,3 +622,175 @@ def require_authorized_live_boundaries() -> SoakBoundaries:
     raise NotImplementedError(
         "M5.2 live VM task clients activate only after M5.1 cloud apply and Part B smoke"
     )
+
+
+def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
+    """Build deterministic fallback metadata coordinates when resolve_soak_run failed."""
+    ctx = context or {}
+    dag_run = ctx.get("dag_run")
+    params = ctx.get("params") or {}
+    dag_run_id = str(getattr(dag_run, "run_id", None) or "unknown_dag_run")
+    run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled").lower()
+    is_recovery = bool(params.get("is_recovery", False))
+    raw_logical = ctx.get("logical_date") or getattr(dag_run, "logical_date", None)
+    ict_tz = ZoneInfo(SOAK_TIMEZONE)
+    if isinstance(raw_logical, datetime):
+        localized = (
+            raw_logical.astimezone(ict_tz)
+            if raw_logical.tzinfo is not None
+            else raw_logical.replace(tzinfo=ict_tz)
+        )
+        logical_dt = localized.date()
+    elif isinstance(raw_logical, date):
+        logical_dt = raw_logical
+    else:
+        logical_dt = datetime.now(ict_tz).date()
+
+    business_dt = logical_dt - timedelta(days=1)
+    run_id = hashlib.sha256(
+        f"{logical_dt.isoformat()}|{dag_run_id}".encode("utf-8")
+    ).hexdigest()[:16]
+    if run_type == "scheduled":
+        classification = "SCHEDULED"
+        dl_ict, dl_utc = compute_slo_deadline(logical_dt)
+        dl_ict_str: str | None = dl_ict.isoformat()
+        dl_utc_str: str | None = dl_utc.isoformat().replace("+00:00", "Z")
+    elif is_recovery:
+        classification = "RECOVERY"
+        dl_ict, dl_utc = compute_slo_deadline(logical_dt)
+        dl_ict_str = dl_ict.isoformat()
+        dl_utc_str = dl_utc.isoformat().replace("+00:00", "Z")
+    else:
+        classification = "OFF_SLO_DIAGNOSTIC"
+        dl_ict_str = None
+        dl_utc_str = None
+
+    envelope = {
+        "run_id": run_id,
+        "dag_run_id": dag_run_id,
+        "logical_date": logical_dt.isoformat(),
+        "business_date": business_dt.isoformat(),
+        "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "run_classification": classification,
+        "slo_qualifying": False,
+        "is_late_recovery": is_recovery,
+        "slo_deadline_ict": dl_ict_str,
+        "slo_deadline_utc": dl_utc_str,
+        "dq_mode": str(params.get("dq_mode", "warn")),
+        "dry_run": bool(params.get("dry_run", True)),
+        "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+        "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
+        "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),
+        "resolver_failed": True,
+    }
+    return {
+        **envelope,
+        "run_envelope": dict(envelope),
+    }
+
+
+def _ti_timeout_signal(ti: Any, state: str, callback_event: Any) -> tuple[bool, str]:
+    exc_obj = getattr(ti, "exception", None)
+    exc_class = str(
+        getattr(ti, "exception_class", None)
+        or (type(exc_obj).__name__ if exc_obj is not None else "")
+    )
+    event_timed_out = False
+    event_err = ""
+    if isinstance(callback_event, dict):
+        event_timed_out = bool(callback_event.get("timed_out", False))
+        event_err = str(callback_event.get("error_class") or "")
+    combined_exc = exc_class or event_err
+
+    duration_raw = getattr(ti, "duration", None)
+    exec_timeout = getattr(ti, "execution_timeout", None)
+    timeout_secs: float | None = None
+    if isinstance(exec_timeout, timedelta):
+        timeout_secs = exec_timeout.total_seconds()
+    elif isinstance(exec_timeout, (int, float)):
+        timeout_secs = float(exec_timeout)
+    duration_exceeded = (
+        isinstance(duration_raw, (int, float))
+        and timeout_secs is not None
+        and float(duration_raw) >= timeout_secs
+        and state == "failed"
+    )
+    is_timeout = (
+        state in {"timeout", "timed_out"}
+        or "timeout" in combined_exc.lower()
+        or event_timed_out
+        or duration_exceeded
+    )
+    return is_timeout, combined_exc
+
+
+def derive_upstream_terminal_outcome(
+    context: dict[str, Any] | None,
+    *,
+    spec_payload_missing: bool = False,
+) -> tuple[str | None, str | None, dict[str, str]]:
+    """Inspect real upstream Airflow TaskInstance states & events to classify FAILED vs TIMEOUT."""
+    ctx = context or {}
+    dag_run = ctx.get("dag_run")
+    current_ti = ctx.get("task_instance")
+    finalizer_ids = frozenset({"write_run_metadata", "notify_soak_status"})
+
+    raw_tis: Any = None
+    if dag_run is not None and callable(getattr(dag_run, "get_task_instances", None)):
+        raw_tis = dag_run.get_task_instances()
+    if not raw_tis:
+        raw_tis = ctx.get("task_instances") or []
+
+    failed_tasks: list[str] = []
+    upstream_failed_tasks: list[str] = []
+    timeout_tasks: list[str] = []
+    exc_notes: list[str] = []
+    verdicts: dict[str, str] = {}
+
+    for ti in raw_tis:
+        task_id = str(getattr(ti, "task_id", "") or "unknown")
+        if task_id in finalizer_ids:
+            continue
+        state = str(getattr(ti, "state", "") or "").lower()
+        callback_event: Any = None
+        if current_ti is not None and callable(getattr(current_ti, "xcom_pull", None)):
+            try:
+                callback_event = current_ti.xcom_pull(
+                    task_ids=task_id, key="soak_terminal_event"
+                )
+            except Exception:
+                callback_event = None
+        is_timeout, err_cls = _ti_timeout_signal(ti, state, callback_event)
+        if is_timeout:
+            timeout_tasks.append(task_id)
+            verdicts[task_id] = "TIMEOUT"
+            exc_notes.append(f"{task_id}:{err_cls or state}")
+        elif state == "failed":
+            failed_tasks.append(task_id)
+            verdicts[task_id] = "FAILED"
+            if err_cls:
+                exc_notes.append(f"{task_id}:{err_cls}")
+        elif state == "upstream_failed":
+            upstream_failed_tasks.append(task_id)
+            verdicts[task_id] = "UPSTREAM_FAILED"
+
+    dag_state = str(getattr(dag_run, "state", "") or "").lower()
+    if timeout_tasks or dag_state in {"timeout", "timed_out"}:
+        summary = ", ".join(timeout_tasks or ["dag_run"])
+        detail = f" ({', '.join(exc_notes)})" if exc_notes else ""
+        return "TIMEOUT", f"upstream timeout in {summary}{detail}", verdicts
+
+    if failed_tasks or upstream_failed_tasks or spec_payload_missing:
+        if spec_payload_missing and "resolve_soak_run" not in failed_tasks:
+            failed_tasks = ["resolve_soak_run", *failed_tasks]
+            verdicts.setdefault("resolve_soak_run", "FAILED")
+        parts: list[str] = []
+        if failed_tasks:
+            parts.append(f"failed={','.join(failed_tasks)}")
+        if upstream_failed_tasks:
+            parts.append(f"upstream_failed={','.join(upstream_failed_tasks)}")
+        if exc_notes:
+            parts.append(f"errors={','.join(exc_notes)}")
+        return "FAILED", "upstream task failure: " + "; ".join(parts), verdicts
+
+    return None, None, {}
