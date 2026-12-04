@@ -7,11 +7,15 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from dataforge.generator_v2.hr import raise_not_implemented
 
 DOMAINS: tuple[str, ...] = ("commerce", "weather")
 HR_EXTENSION_HOOK = "hr"
+SOAK_TIMEZONE = "Asia/Ho_Chi_Minh"
+SOAK_SLO_HOUR_ICT = 10
+SOAK_SLO_MINUTE_ICT = 0
 
 ALLOWED_SOAK_DATASETS = frozenset(
     {"m_soak_raw", "m_soak_core", "m_soak_marts", "m_soak_dq"}
@@ -64,6 +68,32 @@ class DailyRunSpec:
     dq_mode: str = "warn"
     dry_run: bool = True
     domains: tuple[str, ...] = DOMAINS
+    slo_deadline_ict: datetime | None = None
+    slo_deadline_utc: datetime | None = None
+
+
+def compute_slo_deadline(logical_date: date | datetime) -> tuple[datetime, datetime]:
+    """Return absolute (10:00 ICT, UTC) publication SLO deadline on the run's logical date."""
+    ict_tz = ZoneInfo(SOAK_TIMEZONE)
+    if isinstance(logical_date, datetime):
+        localized = (
+            logical_date.astimezone(ict_tz)
+            if logical_date.tzinfo is not None
+            else logical_date.replace(tzinfo=ict_tz)
+        )
+        run_day = localized.date()
+    else:
+        run_day = logical_date
+    deadline_ict = datetime(
+        run_day.year,
+        run_day.month,
+        run_day.day,
+        SOAK_SLO_HOUR_ICT,
+        SOAK_SLO_MINUTE_ICT,
+        0,
+        tzinfo=ict_tz,
+    )
+    return deadline_ict, deadline_ict.astimezone(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -148,6 +178,7 @@ def build_run_spec(
     as_of = datetime(
         logical_date.year, logical_date.month, logical_date.day, 2, 0, 0, tzinfo=timezone.utc
     )
+    deadline_ict, deadline_utc = compute_slo_deadline(logical_date)
     return DailyRunSpec(
         run_id=run_id,
         dag_run_id=dag_run_id,
@@ -158,6 +189,8 @@ def build_run_spec(
         dq_mode=dq_mode,
         dry_run=dry_run,
         domains=domains,
+        slo_deadline_ict=deadline_ict,
+        slo_deadline_utc=deadline_utc,
     )
 
 
@@ -210,6 +243,10 @@ def run_local_dry_run(
         "phase": "m5",
         "run_id": spec.run_id,
         "logical_date": spec.logical_date.isoformat(),
+        "slo_deadline_ict": spec.slo_deadline_ict.isoformat() if spec.slo_deadline_ict else None,
+        "slo_deadline_utc": spec.slo_deadline_utc.isoformat().replace("+00:00", "Z")
+        if spec.slo_deadline_utc
+        else None,
         "status": metadata.status,
         "skeleton": True,
         "severity": "INFO",

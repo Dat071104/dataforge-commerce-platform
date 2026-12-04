@@ -14,9 +14,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 REGION = "us-central1"
+DEFAULT_SOAK_START_DATE = "2026-12-05"
 METADATA_ROOT = "http://metadata.google.internal/computeMetadata/v1"
 COMPOSE_FILE = Path("/opt/dataforge/airflow_vm/m5_soak/compose.soak.yaml")
 DATA_MOUNT = Path("/mnt/disks/dataforge-soak-data")
@@ -32,6 +34,7 @@ SECRET_FILE_NAMES = {
 }
 _TOKEN_RE = re.compile(r"^[a-z0-9]{8}$")
 _PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+_START_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class SoakBootstrapError(RuntimeError):
@@ -94,6 +97,18 @@ def validate_soak_image(image: str, project_id: str, run_token: str) -> None:
         raise SoakBootstrapError(
             "Airflow image must be digest-pinned inside dataforge-m5-<run_token>"
         )
+
+
+def validate_soak_start_date(value: str) -> str:
+    """Require an explicit YYYY-MM-DD start date matching the frozen T0 boundary."""
+    cleaned = value.strip()
+    if not _START_DATE_RE.fullmatch(cleaned):
+        raise SoakBootstrapError("soak start date must match YYYY-MM-DD")
+    try:
+        date.fromisoformat(cleaned)
+    except ValueError:
+        raise SoakBootstrapError("soak start date is not a valid calendar date") from None
+    return cleaned
 
 
 def _decode_secret_response(body: bytes, secret_id: str) -> str:
@@ -215,12 +230,15 @@ def _compose_environment(
     image: str,
     run_token: str,
     cloud_enabled: str,
+    soak_start_date: str = DEFAULT_SOAK_START_DATE,
 ) -> dict[str, str]:
+    validated_start_date = validate_soak_start_date(soak_start_date)
     return {
         "AIRFLOW_IMAGE": image,
         "DATAFORGE_GCP_PROJECT_ID": project_id,
         "DATAFORGE_AIRFLOW_SERVICE_ACCOUNT": email,
         "DATAFORGE_SOAK_TOKEN": run_token,
+        "DATAFORGE_SOAK_START_DATE": validated_start_date,
         "DATAFORGE_WEATHER_CLOUD_ENABLED": cloud_enabled,
         "DATAFORGE_SECRET_DIR": SECRET_DIR.as_posix(),
         "DATAFORGE_PG_DATA_DIR": PG_DATA_DIR.as_posix(),
@@ -268,7 +286,7 @@ def _wait_for_postgres(env: dict[str, str]) -> None:
     raise SoakBootstrapError("PostgreSQL did not become ready within startup bound")
 
 
-def _validate_soak_vm_identity() -> tuple[str, str, str, str, str]:
+def _validate_soak_vm_identity() -> tuple[str, str, str, str, str, str]:
     if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
         raise SoakBootstrapError("attached identity mode forbids GOOGLE_APPLICATION_CREDENTIALS")
     project_id = _metadata("project/project-id")
@@ -276,6 +294,7 @@ def _validate_soak_vm_identity() -> tuple[str, str, str, str, str]:
     run_token = _metadata("instance/attributes/dataforge-soak-token")
     image = _metadata("instance/attributes/dataforge-airflow-image")
     cloud_enabled = _metadata("instance/attributes/dataforge-weather-cloud-enabled", optional=True)
+    raw_start_date = _metadata("instance/attributes/dataforge-soak-start-date", optional=True)
     if not project_id or not _PROJECT_RE.fullmatch(project_id):
         raise SoakBootstrapError("invalid VM project metadata")
     if not run_token or not _TOKEN_RE.fullmatch(run_token):
@@ -288,11 +307,12 @@ def _validate_soak_vm_identity() -> tuple[str, str, str, str, str]:
     validate_soak_image(image, project_id, run_token)
     if cloud_enabled not in (None, "false", "true"):
         raise SoakBootstrapError("VM weather-cloud gate metadata must be true or false")
-    return project_id, email, run_token, image, cloud_enabled or "false"
+    soak_start_date = validate_soak_start_date(raw_start_date or DEFAULT_SOAK_START_DATE)
+    return project_id, email, run_token, image, cloud_enabled or "false", soak_start_date
 
 
 def _start() -> None:
-    project_id, email, run_token, image, cloud_enabled = _validate_soak_vm_identity()
+    project_id, email, run_token, image, cloud_enabled, soak_start_date = _validate_soak_vm_identity()
     secret_ids = secret_ids_for_token(run_token)
     token = _access_token()
     secret_values = {
@@ -309,6 +329,7 @@ def _start() -> None:
         image=image,
         run_token=run_token,
         cloud_enabled=cloud_enabled,
+        soak_start_date=soak_start_date,
     )
     try:
         _run_compose(["up", "--detach", "--remove-orphans", "--no-build", "postgres"], runtime_env)

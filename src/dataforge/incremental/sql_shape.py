@@ -167,6 +167,23 @@ def _referenced_tables(node: exp.Expr) -> set[str]:
     return {_table_fqn(table) for table in node.find_all(exp.Table)}
 
 
+def _assert_singleton_unnest_one(query: exp.Select) -> None:
+    if query.args.get("joins"):
+        raise SqlShapeError("NO_OP checkpoint SELECT may not contain extra JOIN sources")
+    from_clause = query.args.get("from_")
+    if not isinstance(from_clause, exp.From):
+        raise SqlShapeError("NO_OP checkpoint SELECT requires an outer FROM clause")
+    source = from_clause.this
+    if not isinstance(source, exp.Unnest) or len(source.expressions) != 1:
+        raise SqlShapeError("NO_OP checkpoint SELECT FROM must use singleton UNNEST([1])")
+    arr = source.expressions[0]
+    if not isinstance(arr, exp.Array) or len(arr.expressions) != 1:
+        raise SqlShapeError("NO_OP checkpoint SELECT UNNEST array must contain exactly 1 element")
+    elem = arr.expressions[0]
+    if not isinstance(elem, exp.Literal) or elem.is_string or str(elem.this) != "1":
+        raise SqlShapeError("NO_OP checkpoint SELECT UNNEST array must equal literal [1]")
+
+
 def validate_backfill_noop_script(
     sql_text: str,
     *,
@@ -204,8 +221,7 @@ def validate_backfill_noop_script(
     last_proj = query.expressions[-1]
     if not isinstance(last_proj, exp.Literal) or not last_proj.is_string or last_proj.this != "NO_OP":
         raise SqlShapeError("NO_OP checkpoint INSERT must emit literal 'NO_OP' job_id")
-    if query.args.get("from_") is None:
-        raise SqlShapeError("NO_OP checkpoint SELECT requires an outer FROM clause")
+    _assert_singleton_unnest_one(query)
     where = query.args.get("where")
     if where is None or not any(
         isinstance(n, exp.Not) and isinstance(n.this, exp.Exists) for n in where.walk()

@@ -374,6 +374,33 @@ def test_negative_controls_noop_rejects_injected_statements(forbidden_stmt: str)
 
 
 @pytest.mark.parametrize(
+    "bad_unnest",
+    [
+        "UNNEST([1, 2])",
+        "UNNEST([2])",
+        "UNNEST([])",
+        "UNNEST(['1'])",
+    ],
+)
+def test_negative_controls_noop_rejects_non_singleton_unnest(bad_unnest: str) -> None:
+    base_fence = "ASSERT (SELECT owner='o' AND fence=1 AND lease>CURRENT_TIMESTAMP() FROM `p.m3_dev.lock`) AS 'lost writer';"
+    bad_insert = (
+        "INSERT INTO `p.m3_dev.cp` "
+        f"SELECT 'r', DATE '2024-01-01', 'h', 1, 'NO_OP' FROM {bad_unnest} AS completion_row "
+        "WHERE NOT EXISTS(SELECT 1 FROM `p.m3_dev.cp` WHERE run_identity='r' AND partition_date=DATE '2024-01-01');"
+    )
+    base_update = "UPDATE `p.m3_dev.lock` SET lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 600 SECOND) WHERE owner='o' AND fence=1;"
+
+    with pytest.raises(SqlShapeError):
+        validate_backfill_noop_script(
+            f"BEGIN TRANSACTION; {base_fence} {bad_insert} {base_update} COMMIT TRANSACTION;",
+            checkpoint_table="p.m3_dev.cp",
+            lock_table="p.m3_dev.lock",
+            target_table="p.m3_dev.tgt",
+        )
+
+
+@pytest.mark.parametrize(
     "injected_before_commit",
     [
         "MERGE `p.m3_dev.m4_backfill_payments` t USING `p.m3_dev.m4_payments_stage_original-batch` s ON t.pk=s.pk WHEN MATCHED THEN UPDATE SET status='X';",

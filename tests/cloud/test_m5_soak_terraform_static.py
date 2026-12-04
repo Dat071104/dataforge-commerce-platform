@@ -358,7 +358,14 @@ def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
         "last=\"${!#}\"\n"
         "mkdir -p \"$last\"\n",
     )
-    for noop_bin in ("docker", "docker-compose", "curl", "python3"):
+    _write_lf_script(
+        shim_dir / "docker",
+        "#!/usr/bin/env bash\n"
+        "echo \"docker $*\" >> \"$TEST_STATE_DIR/calls.log\"\n"
+        "if [[ \"$1\" = cp && \"${FAIL_CP:-0}\" = 1 ]]; then exit 23; fi\n"
+        "exit 0\n",
+    )
+    for noop_bin in ("docker-compose", "curl", "python3"):
         _write_lf_script(
             shim_dir / noop_bin,
             "#!/usr/bin/env bash\n"
@@ -377,6 +384,7 @@ def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
         blkid_rc: int,
         wipefs_out: str = "",
         mount_rc: int = 0,
+        fail_cp: int = 0,
         fn_call: str = 'ensure_data_disk_ready "/dev/disk/by-id/google-dataforge-soak-data" "$TEST_MOUNT" "$TEST_FSTAB"',
     ) -> subprocess.CompletedProcess[str]:
         for log_name in ("blkid.log", "wipefs.log", "mkfs.log", "mount.log", "mounted", "apt.log", "calls.log"):
@@ -397,6 +405,7 @@ def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
                 "FAKE_WIPEFS_OUT": wipefs_out,
                 "FAKE_WIPEFS_RC": "0",
                 "FAKE_MOUNT_RC": str(mount_rc),
+                "FAIL_CP": str(fail_cp),
             }
         )
         bash_cmd = (
@@ -471,3 +480,40 @@ def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
     docker_calls = (state_dir / "calls.log").read_text(encoding="utf-8").splitlines()
     assert docker_calls[0].startswith("docker rm -f bundle-name")
     assert docker_calls[1].startswith("docker create --name bundle-name")
+
+    # D1 regression: failed docker cp must invoke EXIT trap cleanup cleanly with no unbound variable error
+    res_fail_cp = _run_guard(
+        blkid_rc=0,
+        fail_cp=1,
+        fn_call=(
+            'wrapper() { local bundle_container="bundle-name"; '
+            'extract_runtime_bundle "img@sha256:' + ("a" * 64) + '" '
+            f'"{(tmp_path / "install_dir").as_posix()}" "$bundle_container" "{service_dest.as_posix()}"; '
+            "}; wrapper"
+        ),
+    )
+    assert res_fail_cp.returncode == 23
+    assert "unbound variable" not in (res_fail_cp.stderr + res_fail_cp.stdout).lower()
+    fail_calls = (state_dir / "calls.log").read_text(encoding="utf-8").splitlines()
+    assert sum(c.startswith("docker rm -f bundle-name") for c in fail_calls) == 2
+
+
+def test_d2_terraform_and_bootstrap_propagate_soak_start_date() -> None:
+    soak_main = (SOAK_TF / "main.tf").read_text(encoding="utf-8")
+    assert 'soak_start_date = formatdate("YYYY-MM-DD", timeadd(var.t0_timestamp, "7h"))' in soak_main
+    soak_net = (SOAK_TF / "network_vm.tf").read_text(encoding="utf-8")
+    assert "dataforge-soak-start-date       = local.soak_start_date" in soak_net
+    w7_main = (AIRFLOW_VM_TF / "main.tf").read_text(encoding="utf-8")
+    assert "dataforge-soak-start-date" in w7_main
+
+    env = bootstrap_soak._compose_environment(
+        project_id="demo-project",
+        email="dataforge-m5-airflow-m5token1@demo-project.iam.gserviceaccount.com",
+        image="us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:" + ("a" * 64),
+        run_token="m5token1",
+        cloud_enabled="false",
+        soak_start_date="2026-12-01",
+    )
+    assert env["DATAFORGE_SOAK_START_DATE"] == "2026-12-01"
+    with pytest.raises(bootstrap_soak.SoakBootstrapError):
+        bootstrap_soak.validate_soak_start_date("2026-02-30")
