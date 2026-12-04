@@ -184,6 +184,17 @@ variable "enable_monitoring" {
   }
 }
 
+variable "enable_alert_policies" {
+  description = "Enable alert policy notifications (keep false during inactive runtime; set true only at Part D activation)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_alert_policies || var.enable_monitoring
+    error_message = "enable_alert_policies requires enable_monitoring=true."
+  }
+}
+
 variable "enable_budget" {
   description = "Create the informational USD 25 M5-filtered alerts-only budget when billing permissions permit."
   type        = bool
@@ -220,11 +231,14 @@ variable "airflow_image" {
   nullable    = true
 
   validation {
-    condition = var.airflow_image == null || can(regex(
-      "^${var.region}-docker\\.pkg\\.dev/${var.project_id}/dataforge-m5-${var.run_token}/[a-z0-9-]+@sha256:[0-9a-f]{64}$",
-      var.airflow_image
-    ))
-    error_message = "airflow_image must be digest-pinned inside dataforge-m5-<run_token>."
+    condition = var.airflow_image == null || (
+      can(regex(
+        "^${var.region}-docker\\.pkg\\.dev/${var.project_id}/dataforge-m5-${var.run_token}/[a-z0-9-]+@sha256:[0-9a-f]{64}$",
+        var.airflow_image
+      ))
+      && length(toset(split("", split("@sha256:", var.airflow_image)[1]))) > 1
+    )
+    error_message = "airflow_image must use a real non-placeholder @sha256 digest inside dataforge-m5-<run_token>."
   }
 }
 
@@ -235,11 +249,14 @@ variable "weather_image" {
   nullable    = true
 
   validation {
-    condition = var.weather_image == null || can(regex(
-      "^${var.region}-docker\\.pkg\\.dev/${var.project_id}/dataforge-m5-${var.run_token}/[a-z0-9-]+@sha256:[0-9a-f]{64}$",
-      var.weather_image
-    ))
-    error_message = "weather_image must be digest-pinned inside dataforge-m5-<run_token>."
+    condition = var.weather_image == null || (
+      can(regex(
+        "^${var.region}-docker\\.pkg\\.dev/${var.project_id}/dataforge-m5-${var.run_token}/[a-z0-9-]+@sha256:[0-9a-f]{64}$",
+        var.weather_image
+      ))
+      && length(toset(split("", split("@sha256:", var.weather_image)[1]))) > 1
+    )
+    error_message = "weather_image must use a real non-placeholder @sha256 digest inside dataforge-m5-<run_token>."
   }
 }
 

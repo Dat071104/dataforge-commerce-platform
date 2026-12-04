@@ -55,7 +55,7 @@ resource "google_monitoring_alert_policy" "dq_p1" {
   project      = var.project_id
   display_name = "m5-${var.run_token}-dq-p1"
   combiner     = "OR"
-  enabled      = true
+  enabled      = var.enable_alert_policies
   severity     = "ERROR"
 
   notification_channels = [var.c9_email_notification_channel_name]
@@ -102,7 +102,7 @@ resource "google_monitoring_alert_policy" "deadman" {
   project      = var.project_id
   display_name = "m5-${var.run_token}-deadman"
   combiner     = "OR"
-  enabled      = true
+  enabled      = var.enable_alert_policies
   severity     = "WARNING"
 
   notification_channels = [var.c9_email_notification_channel_name]
@@ -149,7 +149,7 @@ resource "google_monitoring_alert_policy" "cost_warning" {
   project      = var.project_id
   display_name = "m5-${var.run_token}-cost-warning"
   combiner     = "OR"
-  enabled      = true
+  enabled      = var.enable_alert_policies
   severity     = "WARNING"
 
   notification_channels = [var.c9_email_notification_channel_name]

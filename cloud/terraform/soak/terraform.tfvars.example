@@ -22,11 +22,14 @@ enable_weather_job          = false
 enable_vm                   = false
 enable_schedule             = false
 enable_monitoring           = false
+enable_alert_policies       = false
 enable_budget               = false
 
+# Supply real non-placeholder @sha256 digests from AR before setting enable_vm/enable_weather_job = true:
+#   "us-central1-docker.pkg.dev/<project_id>/dataforge-m5-<token>/<image>@sha256:<64-hex>"
 subnet_cidr         = "10.55.0.0/28"
-airflow_image       = "us-central1-docker.pkg.dev/your-gcp-project-id/dataforge-m5-m5token1/airflow@sha256:0000000000000000000000000000000000000000000000000000000000000000"
-weather_image       = "us-central1-docker.pkg.dev/your-gcp-project-id/dataforge-m5-m5token1/weather@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+airflow_image       = null
+weather_image       = null
 airflow_dag_enabled = false
 
 schedule_vm_start_cron = "15 8 * * *"
