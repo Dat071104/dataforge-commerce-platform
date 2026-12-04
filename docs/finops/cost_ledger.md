@@ -50,3 +50,13 @@ Rates checked 2026-12-03: [BigQuery pricing](https://cloud.google.com/bigquery/p
 and [Cloud Storage pricing](https://cloud.google.com/storage/pricing). The design bounds
 work with query caps, explicit dates, absolute relation expiry, create-only landing and
 exact scratch cleanup; no recurring schedule or soak is deployed.
+
+## M4 bounded incremental, backfill and format lab (2026-12-04)
+
+[Scoped estimate](../evidence/m4/cost_estimate.json) and [inventory](../evidence/m4/final_inventory.json) bind only recorded M4 identities. Measured query/VM/disk/IPv4 plus minimum object-create components total **USD 1.144088 estimated**, not an invoice. Query accounting excludes SCRIPT parents when counting their children: 5,934,940,160 billed bytes × $6.25/TiB. VM 2.523208 hours × $0.388472/hour; 200 GiB SSD × hours × $0.000232877/GiB-hour; IPv4 × hours × $0.005/hour. Remaining BQ storage forecast is $0.000453; GCS to the January2 cleanup deadline plus seven-day soft delete is $0.000035, separately forecast rather than incurred.
+
+Rates checked December4 at [Compute](https://cloud.google.com/products/compute/pricing/general-purpose?hl=en), [disk](https://cloud.google.com/compute/disks-image-pricing), [network](https://cloud.google.com/vpc/network-pricing), [BigQuery](https://cloud.google.com/bigquery/pricing), and [GCS](https://cloud.google.com/storage/pricing). Historical storage byte-hours, all request classes and transfer accounting remain incomplete; no free tier or zero transfer charge is assumed. EXTERNAL pose resources and jobs are excluded. The shared bill is not this batch's cost.
+
+One VM served PG and the five-format lab, then its exact boot disk and two scoped rules were deleted with NotFound verification after all35 artifacts were recovered. Accepted M4 warehouse/transport identities remain only for M5 handoff until January2; labels alone do not delete resources. No recurring schedule, IAM expansion or retained-output mutation was introduced.
+
+Fix1/fix2 correction cutoff 2026-12-04T03:03:38.120052+00:00: the updated scoped receipt includes the BQ-only fix1 rerun and minimal fix2 real interleaving recheck. Non-SCRIPT-parent billed bytes total 13,841,203,200; measured component estimate is now **USD 1.189029**. Prior1.144088USD cutoff remains historical. No new VM was created. Current storage forecasts include recorded fix1/fix2 tables, separate from unclassified historical byte-hours/request/transfer. Runtime refuses date moves and known changes outside the managed selection; actual under-fence revalidation is proved on fix2 identities.

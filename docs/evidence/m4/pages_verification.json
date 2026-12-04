@@ -1,0 +1,20 @@
+{
+  "url": "https://dat071104.github.io/dataforge-commerce-platform/",
+  "verified_at": "2026-12-03T18:17:56.031295+00:00",
+  "published_run": 47131972402,
+  "responses": [
+    {
+      "relative": "",
+      "status": 200,
+      "bytes": 2274964
+    }
+  ],
+  "m3_model_names": {
+    "m3_dev": true,
+    "dim_customer": true,
+    "fct_order_line": true
+  },
+  "no_project_id": true,
+  "no_email_strings": true,
+  "status": "LIVE_M3_CATALOG_VERIFIED"
+}
