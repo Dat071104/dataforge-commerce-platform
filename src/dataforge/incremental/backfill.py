@@ -18,7 +18,11 @@ def build_plan(
     """Read only a local verified extraction; make no network calls."""
     import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
-    if dataset != "m3_dev" or entity not in {"m4_backfill_payments", "m4_backfill_payments_fix1"}:
+    if dataset != "m3_dev" or entity not in {
+        "m4_backfill_payments",
+        "m4_backfill_payments_fix1",
+        "m4_backfill_payments_fix2",
+    }:
         raise ValueError("destination is outside the exact M4 backfill allowlist")
     dates = plan_dates(start, end)
     if start < date(2024, 1, 1) or end > date(2025, 12, 31):

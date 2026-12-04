@@ -35,6 +35,7 @@ def execute_plan(
     if plan["dataset"] != "m3_dev" or plan["entity"] not in {
         "m4_backfill_payments",
         "m4_backfill_payments_fix1",
+        "m4_backfill_payments_fix2",
     }:
         raise ValueError("unapproved exact destination")
     if (
@@ -49,7 +50,11 @@ def execute_plan(
     code_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     project = json.loads(Path("docs/cloud/target.json").read_text(encoding="utf-8"))["project_id"]
     dataset = project + ".m3_dev"
-    suffix = "_fix1" if plan["entity"] == "m4_backfill_payments_fix1" else ""
+    suffix = {
+        "m4_backfill_payments": "",
+        "m4_backfill_payments_fix1": "_fix1",
+        "m4_backfill_payments_fix2": "_fix2",
+    }[plan["entity"]]
     target = dataset + ".m4_backfill_payments" + suffix
     lock = dataset + ".m4_backfill_writer" + suffix
     checkpoints = dataset + ".m4_backfill_checkpoint" + suffix
@@ -367,6 +372,7 @@ def execute_plan(
               INSERT INTO `{checkpoints}`
                 SELECT '{run_identity}',DATE '{day}','{partition["hash"]}',
                   {partition["rows"]},'NO_OP'
+                FROM UNNEST([1]) AS completion_row
                 WHERE NOT EXISTS(SELECT 1 FROM `{checkpoints}`
                   WHERE run_identity='{run_identity}' AND partition_date=DATE '{day}');
               UPDATE `{lock}` SET lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL {lease_seconds} SECOND)
