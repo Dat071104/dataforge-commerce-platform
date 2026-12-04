@@ -532,9 +532,29 @@ def test_r7_soak_dockerfile_packages_m5_dag_src_dbt_and_keeps_w7_base() -> None:
         "dbt/dataforge/ /opt/dataforge/dbt/dataforge/",
         "deploy/airflow_vm/ /opt/dataforge/airflow_vm/",
         "PYTHONPATH=/opt/dataforge/src",
+        "python -m venv /opt/dataforge/dbtenv",
+        "/opt/dataforge/dbtenv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt",
+        "pip install --no-cache-dir -r /tmp/requirements-soak.txt",
+        "DATAFORGE_DBT_BIN=/opt/dataforge/dbtenv/bin/dbt",
+        "version('dbt-core') == '1.11.17'",
+        "version('dbt-bigquery') == '1.11.3'",
+        "version('psycopg') == '3.3.6'",
+        "version('pandas') == '3.1.0'",
+        "version('pyarrow') == '25.0.1'",
     ):
         assert required in soak_dockerfile
 
+    req_soak = (SOAK_DEPLOY / "requirements-soak.txt").read_text(encoding="utf-8")
+    assert "dbt-core" not in req_soak and "dbt-bigquery" not in req_soak
+    for pkg_line in ("psycopg==3.3.6", "pandas==3.1.0", "pyarrow==25.0.1"):
+        assert pkg_line in req_soak
+
+    req_dbt = (SOAK_DEPLOY / "requirements-dbt.txt").read_text(encoding="utf-8")
+    assert "dbt-core==1.11.17" in req_dbt
+    assert "dbt-bigquery==1.11.3" in req_dbt
+
     compose_doc = yaml.safe_load((SOAK_DEPLOY / "compose.soak.yaml").read_text(encoding="utf-8"))
     for svc in ("airflow-scheduler", "airflow-dag-processor", "airflow-triggerer"):
-        assert compose_doc["services"][svc]["environment"]["PYTHONPATH"] == "/opt/dataforge/src"
+        env = compose_doc["services"][svc]["environment"]
+        assert env["PYTHONPATH"] == "/opt/dataforge/src"
+        assert env["DATAFORGE_DBT_BIN"] == "/opt/dataforge/dbtenv/bin/dbt"

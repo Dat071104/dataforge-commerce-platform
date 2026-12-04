@@ -23,7 +23,6 @@ vars:
   m3_lookback_days: 3
   m3_docs_enabled: false
   m3_legacy_compare: false
-  m5_soak_enabled: false
   soak_t0_date: "2026-12-05"
 
 on-run-start:
@@ -146,7 +145,7 @@ models:
     pii:
       +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] }}"
     soak:
-      +enabled: "{{ target.name in ['soak', 'soak_offline'] or (var('m5_soak_enabled', false) | as_bool) }}"
+      +enabled: "{{ target.name in ['soak', 'soak_offline'] }}"
       +materialized: table
       +tags: ["m5_soak"]
 

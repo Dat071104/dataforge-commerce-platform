@@ -1,9 +1,16 @@
 # Runtime base stays pinned to the reviewed Airflow 3.4.0 Python 3.11 manifest (identical digest to Week 7).
 FROM apache/airflow:3.4.0-python3.11@sha256:be92e15d57c5be726fc39a91cd09cce8f7488483b67979e0fb74c1a2c7cfb4e2
 
+USER root
+RUN python -m venv /opt/dataforge/dbtenv
+
 COPY --chown=airflow:root labs/airflow_reference/requirements-cloud.txt /tmp/requirements-cloud.txt
 COPY --chown=airflow:root deploy/airflow_vm/m5_soak/requirements-soak.txt /tmp/requirements-soak.txt
-RUN python -c "import psycopg; from importlib.metadata import version; from pathlib import Path; expected = dict(line.strip().split('==', 1) for line in Path('/tmp/requirements-cloud.txt').read_text().splitlines() if line.strip() and not line.lstrip().startswith('#')); actual = {package: version(package) for package in expected}; assert actual == expected, f'GCP client versions mismatch: {actual}'"
+COPY --chown=airflow:root deploy/airflow_vm/m5_soak/requirements-dbt.txt /tmp/requirements-dbt.txt
+
+# Install dbt strictly inside the isolated venv so Airflow base constraints stay untouched.
+RUN /opt/dataforge/dbtenv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
+    && /opt/dataforge/dbtenv/bin/python -c "from importlib.metadata import version; assert version('dbt-core') == '1.11.17'; assert version('dbt-bigquery') == '1.11.3'"
 
 COPY --chown=airflow:root dags/dataforge_daily_platform.py /opt/airflow/dags/dataforge_daily_platform.py
 COPY --chown=airflow:root src/ /opt/dataforge/src/
@@ -11,9 +18,15 @@ COPY --chown=airflow:root dbt/dataforge/ /opt/dataforge/dbt/dataforge/
 COPY --chown=airflow:root deploy/airflow_vm/ /opt/dataforge/airflow_vm/
 COPY --chown=airflow:root LICENSE /opt/dataforge/LICENSE
 
-ENV PYTHONPATH=/opt/dataforge/src
-ENV DATAFORGE_DBT_PROJECT_DIR=/opt/dataforge/dbt/dataforge
-
-RUN chmod 0755 /opt/dataforge/airflow_vm/m5_soak/bootstrap_soak.py /opt/dataforge/airflow_vm/m5_soak/init_pg_dbs.py
+RUN chmod 0755 /opt/dataforge/airflow_vm/m5_soak/bootstrap_soak.py /opt/dataforge/airflow_vm/m5_soak/init_pg_dbs.py \
+    && chown -R airflow:root /opt/dataforge
 
 USER airflow
+
+ENV PYTHONPATH=/opt/dataforge/src
+ENV DATAFORGE_DBT_PROJECT_DIR=/opt/dataforge/dbt/dataforge
+ENV DATAFORGE_DBT_BIN=/opt/dataforge/dbtenv/bin/dbt
+
+RUN pip install --no-cache-dir -r /tmp/requirements-soak.txt \
+    && python -c "import airflow, psycopg, pandas, pyarrow, requests, dataforge.soak; from importlib.metadata import version; from pathlib import Path; expected = dict(line.strip().split('==', 1) for line in Path('/tmp/requirements-cloud.txt').read_text().splitlines() if line.strip() and not line.lstrip().startswith('#')); actual = {pkg: version(pkg) for pkg in expected}; assert actual == expected, f'GCP client versions mismatch: {actual}'; assert version('psycopg') == '3.3.6'; assert version('pandas') == '3.1.0'; assert version('pyarrow') == '25.0.1'" \
+    && /opt/dataforge/dbtenv/bin/dbt --version

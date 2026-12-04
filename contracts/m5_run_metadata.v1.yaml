@@ -80,6 +80,36 @@ schema:
         physicalType: TIMESTAMP
         required: false
         description: Absolute 10:00 ICT publication deadline expressed in UTC (03:00Z).
+      - name: completeness_ok
+        logicalType: boolean
+        physicalType: BOOL
+        required: true
+        description: True iff expected domain dates and control row counts succeeded.
+      - name: layer_counts_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON object recording raw, core, marts, and dq row counts.
+      - name: expected_controls_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON object recording expected domain control values.
+      - name: actual_controls_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON object recording actual domain control values.
+      - name: gate_verdicts_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON object mapping named check IDs to verdicts.
+      - name: job_ids_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON array listing executed BigQuery and Cloud Run job IDs.
       - name: enforced_safety_verdict
         logicalType: string
         physicalType: STRING

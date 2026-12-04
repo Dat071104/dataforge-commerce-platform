@@ -7,10 +7,12 @@ import json
 import sys
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+import yaml
 
 from dataforge.soak import platform
 from dataforge.soak.adapters import (
@@ -75,8 +77,18 @@ def test_b_r1_b_r3_small_end_to_end_dag_dry_run_and_cli(
     assert recorder.cloud_writes == 0
     assert meta["destination"] == "m_soak_dq.run_metadata"
     assert meta["published"] is False
+    assert meta["completeness_ok"] is True
     assert notified["notified"] is False
     assert notified["cloud_writes"] == 0
+
+    contract = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "contracts" / "m5_run_metadata.v1.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    required_props = {p["name"] for p in contract["schema"][0]["properties"] if p.get("required")}
+    assert required_props.issubset(meta.keys())
+    assert json.loads(meta["actual_controls_json"]) == {"commerce_orders": 120, "weather_rows": 3}
 
     assert platform.main(["--dry-run", "--logical-date", "2026-12-05"]) == 0
     cli_payload = json.loads(capsys.readouterr().out)
@@ -87,15 +99,27 @@ def test_b_r1_b_r3_small_end_to_end_dag_dry_run_and_cli(
 def test_b_r2_boundary_isolation_scalar_typed_equality_and_wap_recovery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert validate_soak_bucket("dataforge-m5-m5token1") == "dataforge-m5-m5token1"
+    assert (
+        validate_soak_bucket(
+            "demo-project-dataforge-m5-m5token1",
+            project_id="demo-project",
+            run_token="m5token1",
+        )
+        == "demo-project-dataforge-m5-m5token1"
+    )
     for bad_bucket in (
-        "example-bronze",
-        "example-tfstate-2026",
+        "dataforge-m5-m5token1",
+        "P-dataforge-m5-m5token1",
+        "other-project-dataforge-m5-m5token1",
+        "demo-project-dataforge-m5-wrongtok",
+        "demo-project-bronze",
+        "demo-project-tfstate-2026",
         "dataforge-m3-abc12345",
         "arbitrary-bucket",
+        "",
     ):
         with pytest.raises(SoakBoundaryError):
-            validate_soak_bucket(bad_bucket)
+            validate_soak_bucket(bad_bucket, project_id="demo-project", run_token="m5token1")
 
     assert validate_weather_cloud_run_job("m5-weather-m5token1") == "m5-weather-m5token1"
     for bad_job in ("week7-weather-ingest", "m5-weather-bad"):
@@ -181,3 +205,145 @@ def test_b_r2_boundary_isolation_scalar_typed_equality_and_wap_recovery(
     monkeypatch.setenv("DATAFORGE_SOAK_TARGET_DATASET", "gold")
     with pytest.raises(SoakBoundaryError, match="protected dataset"):
         require_authorized_live_boundaries()
+
+
+def test_f7_dq_mode_block_vs_warn_propagates_through_dag_stages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    tasks = captured["tasks"]
+
+    advisory_fail_checks = [
+        GateCheckOutcome("SAFETY_EMPTY_SOURCE", True, "ENFORCED_SAFETY"),
+        GateCheckOutcome("SAFETY_DUPLICATE_PK", True, "ENFORCED_SAFETY"),
+        GateCheckOutcome("G2_QUALITY", False, "SHADOW_ADVISORY"),
+    ]
+    ict = ZoneInfo("Asia/Ho_Chi_Minh")
+
+    # dq_mode="block" MUST stay "block" across resolve -> dbt_candidate_build -> dq_gates_shadow -> wap_publish
+    block_recorder = DryRunRecorder()
+    monkeypatch.setattr(
+        dag_mod,
+        "_get_boundaries",
+        lambda payload: MockSoakBoundaries(
+            block_recorder, gate_checks_override=advisory_fail_checks
+        ),
+    )
+    monkeypatch.setattr(
+        dag_mod,
+        "get_current_context",
+        lambda: {
+            "dag_run": SimpleNamespace(run_id="scheduled__2026-12-06T02:00:00", run_type="scheduled"),
+            "logical_date": datetime(2026, 12, 6, 9, 0, tzinfo=ict),
+            "params": {"dry_run": True, "dq_mode": "block"},
+        },
+    )
+    spec_block = tasks["resolve_soak_run"].fn()
+    built_block = tasks["dbt_candidate_build"].fn(spec_block, [])
+    assert built_block["dq_mode"] == "block"
+    assert built_block["run_envelope"]["dq_mode"] == "block"
+    gated_block = tasks["dq_gates_shadow"].fn(built_block)
+    assert gated_block["enforced_safety_verdict"] == "PASS"
+    assert gated_block["shadow_dq_verdict"] == "WARN"
+    assert gated_block["publication_blocked"] is True
+    with pytest.raises(SoakBoundaryError, match="dq_mode=block"):
+        tasks["wap_publish"].fn(gated_block)
+
+    # dq_mode="warn" allows wap_publish dry-run to proceed on advisory WARN
+    warn_recorder = DryRunRecorder()
+    monkeypatch.setattr(
+        dag_mod,
+        "_get_boundaries",
+        lambda payload: MockSoakBoundaries(
+            warn_recorder, gate_checks_override=advisory_fail_checks
+        ),
+    )
+    monkeypatch.setattr(
+        dag_mod,
+        "get_current_context",
+        lambda: {
+            "dag_run": SimpleNamespace(run_id="scheduled__2026-12-07T02:00:00", run_type="scheduled"),
+            "logical_date": datetime(2026, 12, 7, 9, 0, tzinfo=ict),
+            "params": {"dry_run": True, "dq_mode": "warn"},
+        },
+    )
+    spec_warn = tasks["resolve_soak_run"].fn()
+    built_warn = tasks["dbt_candidate_build"].fn(spec_warn, [])
+    gated_warn = tasks["dq_gates_shadow"].fn(built_warn)
+    assert gated_warn["publication_blocked"] is False
+    published_warn = tasks["wap_publish"].fn(gated_warn)
+    assert published_warn["shadow_dq_verdict"] == "WARN"
+
+
+def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    tasks = captured["tasks"]
+
+    assert tasks["write_run_metadata"].kwargs.get("trigger_rule") == "all_done"
+    assert tasks["notify_soak_status"].kwargs.get("trigger_rule") == "all_done"
+
+    recorder = DryRunRecorder()
+    monkeypatch.setattr(dag_mod, "_get_boundaries", lambda payload: MockSoakBoundaries(recorder))
+    ict = ZoneInfo("Asia/Ho_Chi_Minh")
+    monkeypatch.setattr(
+        dag_mod,
+        "get_current_context",
+        lambda: {
+            "dag_run": SimpleNamespace(run_id="scheduled__2026-12-08T02:00:00", run_type="scheduled"),
+            "logical_date": datetime(2026, 12, 8, 9, 0, tzinfo=ict),
+            "params": {"dry_run": True, "dq_mode": "warn"},
+        },
+    )
+    spec = tasks["resolve_soak_run"].fn()
+
+    # Upstream failure (publish_result=None) writes FAILED metadata and notify still raises!
+    failed_meta = tasks["write_run_metadata"].fn(spec, None)
+    assert failed_meta["status"] == "FAILED"
+    assert failed_meta["enforced_safety_verdict"] == "FAIL"
+    assert failed_meta["completeness_ok"] is False
+    assert failed_meta["published_at"] is None
+    assert failed_meta["error"]
+
+    with pytest.raises(SoakBoundaryError, match="FAILED"):
+        tasks["notify_soak_status"].fn(failed_meta)
+    assert recorder.local_outputs["notify_soak_status"]["status"] == "FAILED"
+
+    # Timeout upstream also records TIMEOUT and fails loudly
+    timeout_meta = tasks["write_run_metadata"].fn(
+        spec, {"status": "TIMEOUT", "error": "dagrun timeout exceeded"}
+    )
+    assert timeout_meta["status"] == "TIMEOUT"
+    assert timeout_meta["completeness_ok"] is False
+    with pytest.raises(SoakBoundaryError, match="TIMEOUT"):
+        tasks["notify_soak_status"].fn(timeout_meta)
+
+    # Zero weather rows marks completeness_ok=False in both gate and persisted metadata
+    zero_weather_build = tasks["dbt_candidate_build"].fn(
+        spec,
+        [
+            {"stage": "commerce_incremental_extract_bronze", "rows_extracted": 120},
+            {"stage": "weather_cloud_run", "weather_rows": 0, "job_name": "m5-weather-m5token1"},
+        ],
+    )
+    gated_zero = tasks["dq_gates_shadow"].fn(zero_weather_build)
+    assert gated_zero["completeness_ok"] is False
+    assert gated_zero["enforced_safety_verdict"] == "FAIL"
+    assert gated_zero["publication_blocked"] is True
+
+    meta_zero = tasks["write_run_metadata"].fn(
+        spec,
+        {
+            **gated_zero,
+            "published": False,
+            "status": "FAILED",
+            "error": "empty weather source",
+        },
+    )
+    assert meta_zero["completeness_ok"] is False
+    assert json.loads(meta_zero["actual_controls_json"])["weather_rows"] == 0

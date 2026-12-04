@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, Protocol
 
 from dataforge.soak.platform import PROTECTED_DATASETS, validate_soak_dataset
+from dataforge.soak.slo_report import evaluate_run_completeness
 
-SOAK_BUCKET_RE = re.compile(r"^dataforge-m5-[a-z0-9]{8}$|^P-dataforge-m5-[a-z0-9]{8}$")
+_GCP_PROJECT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+_SOAK_RUN_TOKEN_RE = re.compile(r"^[a-z0-9]{8}$")
 WEATHER_JOB_RE = re.compile(r"^m5-weather-[a-z0-9]{8}$")
 ENFORCED_SAFETY_RULES = frozenset(
     {
@@ -68,12 +71,26 @@ class SoakBoundaries(Protocol):
     def run_dbt_soak_candidate(self, spec: dict[str, Any], upstreams: list[dict[str, Any]]) -> dict[str, Any]: ...
     def evaluate_dq_gates(self, spec: dict[str, Any], dbt_build: dict[str, Any]) -> dict[str, Any]: ...
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]: ...
-    def persist_run_metadata(self, spec: dict[str, Any], publish_result: dict[str, Any]) -> dict[str, Any]: ...
+    def persist_run_metadata(
+        self, spec: dict[str, Any], publish_result: dict[str, Any] | None
+    ) -> dict[str, Any]: ...
     def notify_status(self, metadata: dict[str, Any]) -> dict[str, Any]: ...
 
 
-def validate_soak_bucket(bucket_name: str) -> str:
-    """Fail closed if a bronze/manifest upload targets any protected or non-M5 bucket."""
+def validate_soak_bucket(
+    bucket_name: str,
+    *,
+    project_id: str,
+    run_token: str,
+) -> str:
+    """Fail closed unless bucket_name equals <project_id>-dataforge-m5-<run_token>."""
+    cleaned_project = project_id.strip()
+    if not _GCP_PROJECT_ID_RE.fullmatch(cleaned_project):
+        raise SoakBoundaryError(f"invalid GCP project_id for M5 soak bucket: {project_id!r}")
+    cleaned_token = run_token.strip()
+    if not _SOAK_RUN_TOKEN_RE.fullmatch(cleaned_token):
+        raise SoakBoundaryError(f"invalid 8-char M5 soak run_token: {run_token!r}")
+
     cleaned = bucket_name.strip()
     if (
         not cleaned
@@ -83,8 +100,11 @@ def validate_soak_bucket(bucket_name: str) -> str:
         or cleaned.startswith("dataforge-m3-")
     ):
         raise SoakBoundaryError(f"refusing write to protected/external bucket: {cleaned!r}")
-    if not SOAK_BUCKET_RE.fullmatch(cleaned):
-        raise SoakBoundaryError(f"bucket {cleaned!r} must match isolated M5 bucket naming")
+    expected = f"{cleaned_project}-dataforge-m5-{cleaned_token}"
+    if cleaned != expected:
+        raise SoakBoundaryError(
+            f"bucket {cleaned!r} must exactly match isolated M5 bucket {expected!r}"
+        )
     return cleaned
 
 
@@ -189,8 +209,61 @@ def apply_wap_publication_or_noop(
 class MockSoakBoundaries:
     """Offline mocked-boundary implementation for laptop DAG ordering & dry-run verification."""
 
-    def __init__(self, recorder: DryRunRecorder | None = None) -> None:
+    def __init__(
+        self,
+        recorder: DryRunRecorder | None = None,
+        *,
+        gate_checks_override: list[GateCheckOutcome] | None = None,
+    ) -> None:
         self.recorder = recorder or DryRunRecorder()
+        self.gate_checks_override = gate_checks_override
+
+    @staticmethod
+    def _envelope(payload: dict[str, Any]) -> dict[str, Any]:
+        raw_env = payload.get("run_envelope")
+        if isinstance(raw_env, dict):
+            return dict(raw_env)
+        return dict(payload)
+
+    @staticmethod
+    def _aggregate_upstreams(
+        envelope: dict[str, Any], upstreams: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        commerce_rows = 0
+        weather_rows = 0
+        job_ids: list[str] = []
+        for item in upstreams:
+            if not isinstance(item, dict):
+                continue
+            stage = str(item.get("stage", ""))
+            if stage == "commerce_incremental_extract_bronze":
+                commerce_rows = int(item.get("rows_extracted", 0))
+            elif stage == "weather_cloud_run":
+                weather_rows = int(item.get("weather_rows", 0))
+                if item.get("job_name"):
+                    job_ids.append(str(item["job_name"]))
+            if item.get("job_id"):
+                job_ids.append(str(item["job_id"]))
+        expected_controls = dict(
+            envelope.get("expected_controls")
+            or {"commerce_orders": 120, "weather_rows": 3}
+        )
+        actual_controls = {
+            "commerce_orders": commerce_rows,
+            "weather_rows": weather_rows,
+        }
+        layer_counts = {
+            "raw": commerce_rows + weather_rows,
+            "core": commerce_rows + weather_rows,
+            "marts": commerce_rows + weather_rows,
+            "dq": 1,
+        }
+        return {
+            "expected_controls": expected_controls,
+            "actual_controls": actual_controls,
+            "layer_counts": layer_counts,
+            "job_ids": job_ids or ["dry-run-no-cloud-job"],
+        }
 
     def _record(self, stage: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.recorder.executed_stages.append(stage)
@@ -258,6 +331,9 @@ class MockSoakBoundaries:
     ) -> dict[str, Any]:
         for ds in ("m_soak_raw", "m_soak_core", "m_soak_marts", "m_soak_dq"):
             validate_soak_dataset(ds)
+        envelope = self._envelope(spec)
+        telemetry = self._aggregate_upstreams(envelope, upstreams)
+        dq_mode = str(envelope.get("dq_mode") or spec.get("dq_mode") or "warn")
         return self._record(
             "dbt_candidate_build",
             {
@@ -265,74 +341,228 @@ class MockSoakBoundaries:
                 "dag_run_id": spec["dag_run_id"],
                 "logical_date": spec["logical_date"],
                 "business_date": spec["business_date"],
+                "run_envelope": envelope,
+                "dq_mode": dq_mode,
                 "upstream": len(upstreams),
                 "target": "m_soak",
-                "dry_run": True,
+                **telemetry,
+                "dry_run": bool(envelope.get("dry_run", spec.get("dry_run", True))),
                 "status": "DRY_RUN_SKELETON",
             },
         )
 
     def evaluate_dq_gates(self, spec: dict[str, Any], dbt_build: dict[str, Any]) -> dict[str, Any]:
-        checks = [
-            GateCheckOutcome("SAFETY_EMPTY_SOURCE", True, "ENFORCED_SAFETY"),
-            GateCheckOutcome("SAFETY_DUPLICATE_PK", True, "ENFORCED_SAFETY"),
-            GateCheckOutcome("G0_FRESHNESS", True, "SHADOW_ADVISORY"),
-            GateCheckOutcome("G1_RECONCILIATION", True, "SHADOW_ADVISORY"),
-            GateCheckOutcome("G2_QUALITY", True, "SHADOW_ADVISORY"),
-        ]
-        summary = classify_gate_verdicts(checks, dq_mode=str(spec.get("dq_mode", "warn")))
+        envelope = self._envelope(spec if ("run_envelope" in spec or "dq_mode" in spec) else dbt_build)
+        dq_mode = str(envelope.get("dq_mode") or spec.get("dq_mode") or dbt_build.get("dq_mode") or "warn")
+        actual_controls = dict(dbt_build.get("actual_controls") or {})
+        expected_controls = dict(dbt_build.get("expected_controls") or {})
+        completeness_ok = (
+            evaluate_run_completeness(expected_controls, actual_controls)
+            if expected_controls
+            else True
+        )
+        checks = (
+            list(self.gate_checks_override)
+            if self.gate_checks_override is not None
+            else [
+                GateCheckOutcome("SAFETY_EMPTY_SOURCE", completeness_ok, "ENFORCED_SAFETY"),
+                GateCheckOutcome("SAFETY_DUPLICATE_PK", True, "ENFORCED_SAFETY"),
+                GateCheckOutcome("G0_FRESHNESS", True, "SHADOW_ADVISORY"),
+                GateCheckOutcome("G1_RECONCILIATION", True, "SHADOW_ADVISORY"),
+                GateCheckOutcome("G2_QUALITY", True, "SHADOW_ADVISORY"),
+            ]
+        )
+        summary = classify_gate_verdicts(checks, dq_mode=dq_mode)
+        gate_verdicts = {
+            c.check_id: ("PASS" if c.passed else ("FAIL" if c.category == "ENFORCED_SAFETY" else "WARN"))
+            for c in checks
+        }
         return self._record(
             "dq_gates_shadow",
             {
                 **dbt_build,
                 **summary,
+                "run_envelope": envelope,
+                "dq_mode": dq_mode,
+                "completeness_ok": completeness_ok,
+                "gate_verdicts": gate_verdicts,
                 "g0": "DRY_RUN",
                 "g1": "DRY_RUN",
                 "g2": "DRY_RUN",
-                "mode": str(spec.get("dq_mode", "warn")),
-                "dry_run": True,
+                "mode": dq_mode,
+                "dry_run": bool(envelope.get("dry_run", dbt_build.get("dry_run", True))),
                 "status": "DRY_RUN_SKELETON",
             },
         )
 
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]:
+        envelope = self._envelope(gate_result if "run_envelope" in gate_result else spec)
         if gate_result.get("publication_blocked"):
-            raise SoakBoundaryError("Dry-run aborted on blocking safety verdict")
+            raise SoakBoundaryError("Dry-run aborted on blocking safety verdict or dq_mode=block")
         return self._record(
             "wap_publish",
             {
                 **gate_result,
+                "run_envelope": envelope,
                 "run_id": spec["run_id"],
                 "published": False,
                 "publication_mode": "DRY_RUN_NO_WRITE",
+                "publication_version": "dry-run-no-write",
                 "status": "DRY_RUN_SKELETON",
             },
         )
 
     def persist_run_metadata(
-        self, spec: dict[str, Any], publish_result: dict[str, Any]
+        self, spec: dict[str, Any], publish_result: dict[str, Any] | None
     ) -> dict[str, Any]:
+        envelope = self._envelope(spec)
+        now_utc = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        started_at = str(envelope.get("started_at") or now_utc)
+        ended_at = now_utc
+        failure_result = publish_result is None or (
+            publish_result.get("status") in {"FAILED", "TIMEOUT"}
+            or bool(publish_result.get("error"))
+        )
+
+        if publish_result is None:
+            status = "FAILED"
+            error_msg: str | None = str(
+                spec.get("upstream_error") or "upstream stage failed or timed out before wap_publish"
+            )
+            enforced_safety = "FAIL"
+            shadow_dq = "PASS"
+            published_flag = False
+            published_at: str | None = None
+            publication_version = "unpublished"
+            layer_counts = dict(spec.get("layer_counts") or {"raw": 0, "core": 0, "marts": 0, "dq": 0})
+            expected_controls = dict(
+                envelope.get("expected_controls")
+                or {"commerce_orders": 120, "weather_rows": 3}
+            )
+            actual_controls = dict(
+                spec.get("actual_controls") or {"commerce_orders": 0, "weather_rows": 0}
+            )
+            gate_verdicts = dict(spec.get("gate_verdicts") or {"UPSTREAM_EXECUTION": "FAIL"})
+            job_ids = list(spec.get("job_ids") or [])
+            completeness_ok = False
+        elif failure_result:
+            status = (
+                str(publish_result["status"])
+                if publish_result.get("status") in {"FAILED", "TIMEOUT"}
+                else "FAILED"
+            )
+            error_msg = str(publish_result.get("error") or f"upstream reported {status}")
+            enforced_safety = str(publish_result.get("enforced_safety_verdict") or "FAIL")
+            shadow_dq = str(publish_result.get("shadow_dq_verdict") or "PASS")
+            published_flag = False
+            published_at = None
+            publication_version = str(publish_result.get("publication_version") or "unpublished")
+            layer_counts = dict(publish_result.get("layer_counts") or {})
+            expected_controls = dict(
+                publish_result.get("expected_controls")
+                or envelope.get("expected_controls")
+                or {}
+            )
+            actual_controls = dict(publish_result.get("actual_controls") or {})
+            gate_verdicts = dict(publish_result.get("gate_verdicts") or {})
+            job_ids = list(publish_result.get("job_ids") or [])
+            completeness_ok = False
+        else:
+            dry_run = bool(envelope.get("dry_run", spec.get("dry_run", True)))
+            status = "DRY_RUN_SKELETON" if dry_run else "SUCCESS"
+            error_msg = None
+            enforced_safety = str(publish_result.get("enforced_safety_verdict", "PASS"))
+            shadow_dq = str(publish_result.get("shadow_dq_verdict", "PASS"))
+            published_flag = bool(publish_result.get("published", False))
+            published_at = publish_result.get("published_at")
+            publication_version = str(
+                publish_result.get("publication_version") or "dry-run-no-write"
+            )
+            layer_counts = dict(publish_result.get("layer_counts") or {})
+            expected_controls = dict(
+                publish_result.get("expected_controls")
+                or envelope.get("expected_controls")
+                or {}
+            )
+            actual_controls = dict(publish_result.get("actual_controls") or {})
+            gate_verdicts = dict(publish_result.get("gate_verdicts") or {})
+            job_ids = list(publish_result.get("job_ids") or ["dry-run-no-cloud-job"])
+            completeness_ok = evaluate_run_completeness(
+                expected_controls or None,
+                actual_controls or None,
+                explicit_flag=publish_result.get("completeness_ok"),
+            )
+
         record = {
             "run_id": spec["run_id"],
             "dag_run_id": spec["dag_run_id"],
             "logical_date": spec["logical_date"],
             "business_date": spec["business_date"],
+            "run_classification": envelope.get("run_classification", "SCHEDULED"),
+            "slo_qualifying": bool(envelope.get("slo_qualifying", True)),
+            "is_late_recovery": bool(envelope.get("is_late_recovery", False)),
+            "started_at": started_at,
+            "ended_at": ended_at,
+            "published_at": published_at,
+            "slo_deadline_ict": envelope.get("slo_deadline_ict"),
+            "slo_deadline_utc": envelope.get("slo_deadline_utc"),
+            "completeness_ok": completeness_ok,
+            "layer_counts_json": json.dumps(layer_counts, sort_keys=True),
+            "expected_controls_json": json.dumps(expected_controls, sort_keys=True),
+            "actual_controls_json": json.dumps(actual_controls, sort_keys=True),
+            "gate_verdicts_json": json.dumps(gate_verdicts, sort_keys=True),
+            "job_ids_json": json.dumps(job_ids, sort_keys=True),
+            "enforced_safety_verdict": enforced_safety,
+            "shadow_dq_verdict": shadow_dq,
+            "publication_version": publication_version,
+            "status": status,
+            "error": error_msg,
+            "billed_bytes": int(
+                (publish_result or {}).get("billed_bytes", 0)
+            ),
+            "slot_ms": int((publish_result or {}).get("slot_ms", 0)),
+            "head_sha": str(envelope.get("head_sha") or "local-dry-run"),
+            "image_digest": str(envelope.get("image_digest") or "local-dry-run"),
+            "contract_version": "1.0.0",
+            "estimated_cost_usd": float(
+                (publish_result or {}).get("estimated_cost_usd", 0.0)
+            ),
             "destination": "m_soak_dq.run_metadata",
-            "published": bool(publish_result.get("published", False)),
-            "enforced_safety_verdict": publish_result.get("enforced_safety_verdict", "PASS"),
-            "shadow_dq_verdict": publish_result.get("shadow_dq_verdict", "PASS"),
-            "slo_deadline_ict": spec.get("slo_deadline_ict"),
-            "slo_deadline_utc": spec.get("slo_deadline_utc"),
-            "run_classification": spec.get("run_classification", "SCHEDULED"),
-            "slo_qualifying": bool(spec.get("slo_qualifying", True)),
-            "is_late_recovery": bool(spec.get("is_late_recovery", False)),
-            "status": "DRY_RUN_SKELETON",
-            "dry_run": True,
+            "published": published_flag,
+            "dq_mode": str(envelope.get("dq_mode") or spec.get("dq_mode") or "warn"),
+            "dry_run": bool(envelope.get("dry_run", spec.get("dry_run", True))),
         }
         return self._record("write_run_metadata", record)
 
-    def notify_status(self, metadata: dict[str, Any]) -> dict[str, Any]:
-        if metadata.get("status") != "DRY_RUN_SKELETON":
+    def notify_status(self, metadata: dict[str, Any] | None) -> dict[str, Any]:
+        if metadata is None:
+            event = {
+                "event_type": "SOAK_HEARTBEAT",
+                "phase": "m5",
+                "run_id": None,
+                "status": "FAILED",
+                "notified": False,
+                "cloud_writes": 0,
+            }
+            self._record("notify_soak_status", event)
+            raise SoakBoundaryError("Mock notifier received empty metadata after upstream failure")
+
+        status = str(metadata.get("status", ""))
+        if status in {"FAILED", "TIMEOUT"}:
+            event = {
+                "event_type": "SOAK_HEARTBEAT",
+                "phase": "m5",
+                "run_id": metadata.get("run_id"),
+                "status": status,
+                "error": metadata.get("error"),
+                "notified": False,
+                "cloud_writes": 0,
+            }
+            self._record("notify_soak_status", event)
+            raise SoakBoundaryError(
+                f"soak DAG run ended in {status}: {metadata.get('error') or 'upstream failure'}"
+            )
+        if status != "DRY_RUN_SKELETON":
             raise SoakBoundaryError("Mock notifier refuses non-dry-run metadata payload")
         return self._record(
             "notify_soak_status",

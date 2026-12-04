@@ -23,6 +23,7 @@ x-airflow-common: &airflow-common
     DATAFORGE_SOAK_START_DATE: ${DATAFORGE_SOAK_START_DATE:-2026-12-05}
     PYTHONPATH: /opt/dataforge/src
     DATAFORGE_DBT_PROJECT_DIR: /opt/dataforge/dbt/dataforge
+    DATAFORGE_DBT_BIN: /opt/dataforge/dbtenv/bin/dbt
   volumes:
     - ${DATAFORGE_AIRFLOW_LOGS_DIR:-/mnt/disks/dataforge-soak-data/airflow_logs}:/opt/airflow/logs
   secrets:

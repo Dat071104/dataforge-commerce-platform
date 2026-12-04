@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pendulum
@@ -169,11 +169,12 @@ def dataforge_daily_platform() -> None:
         )
         dl_ict = clock_decision.slo_deadline_ict
         dl_utc = clock_decision.slo_deadline_utc
-        return {
+        envelope = {
             "run_id": spec.run_id,
             "dag_run_id": spec.dag_run_id,
             "logical_date": spec.logical_date.isoformat(),
             "business_date": spec.business_date.isoformat(),
+            "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "run_classification": clock_decision.run_classification,
             "slo_qualifying": clock_decision.slo_qualifying,
             "is_late_recovery": clock_decision.is_late_recovery,
@@ -183,6 +184,13 @@ def dataforge_daily_platform() -> None:
             ),
             "dq_mode": spec.dq_mode,
             "dry_run": spec.dry_run,
+            "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+            "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
+            "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),
+        }
+        return {
+            **envelope,
+            "run_envelope": dict(envelope),
         }
 
     run_spec = resolve_soak_run()
@@ -230,17 +238,42 @@ def dataforge_daily_platform() -> None:
     def wap_publish(gate_result: dict[str, Any]) -> dict[str, Any]:
         return _get_boundaries(gate_result).publish_wap(gate_result, gate_result)
 
-    @task(task_id="write_run_metadata", execution_timeout=timedelta(minutes=5))
+    @task(
+        task_id="write_run_metadata",
+        trigger_rule="all_done",
+        execution_timeout=timedelta(minutes=5),
+    )
     def write_run_metadata(
-        spec_payload: dict[str, Any], publish_result: dict[str, Any]
+        spec_payload: dict[str, Any], publish_result: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         return _get_boundaries(spec_payload).persist_run_metadata(spec_payload, publish_result)
 
-    @task(task_id="notify_soak_status", retries=0, execution_timeout=timedelta(minutes=5))
-    def notify_soak_status(metadata: dict[str, Any]) -> dict[str, Any]:
-        if metadata.get("status") != "DRY_RUN_SKELETON":
+    @task(
+        task_id="notify_soak_status",
+        retries=0,
+        trigger_rule="all_done",
+        execution_timeout=timedelta(minutes=5),
+    )
+    def notify_soak_status(metadata: dict[str, Any] | None) -> dict[str, Any]:
+        dry_run = bool(metadata.get("dry_run", False)) if isinstance(metadata, dict) else False
+        status = metadata.get("status") if isinstance(metadata, dict) else None
+        if not dry_run and status != "DRY_RUN_SKELETON":
             require_authorized_live_boundaries()
-        event = _get_boundaries(metadata).notify_status(metadata)
+        try:
+            event = _get_boundaries(metadata or {"dry_run": True}).notify_status(metadata)
+        except Exception:
+            _LOGGER.error(
+                "DATAFORGE_SOAK_HEARTBEAT_FAILURE %s",
+                json.dumps(
+                    {
+                        "event_type": "SOAK_HEARTBEAT",
+                        "run_id": metadata.get("run_id") if isinstance(metadata, dict) else None,
+                        "status": status or "FAILED",
+                    },
+                    sort_keys=True,
+                ),
+            )
+            raise
         _LOGGER.info("DATAFORGE_SOAK_HEARTBEAT %s", json.dumps(event, sort_keys=True))
         return event
 

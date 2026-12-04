@@ -5,7 +5,7 @@ sources:
     description: Durable M5 soak DQ and operational telemetry dataset (m_soak_dq).
     schema: m_soak_dq
     config:
-      enabled: "{{ target.name in ['soak', 'soak_offline'] or (var('m5_soak_enabled', false) | as_bool) }}"
+      enabled: "{{ target.name in ['soak', 'soak_offline'] }}"
     tables:
       - name: run_metadata
         description: Per-run telemetry written at the end of every M5 soak DAG execution.
@@ -32,6 +32,18 @@ sources:
             description: Atomic WAP publication UTC timestamp (null if unpublished).
           - name: slo_deadline_utc
             description: Absolute 10:00 ICT deadline in UTC (03:00Z).
+          - name: completeness_ok
+            description: True when all expected domain counts and controls passed.
+          - name: layer_counts_json
+            description: JSON map of row counts per layer (raw, core, marts, dq).
+          - name: expected_controls_json
+            description: JSON map of expected domain controls.
+          - name: actual_controls_json
+            description: JSON map of observed domain controls.
+          - name: gate_verdicts_json
+            description: JSON map of named check-level gate verdicts.
+          - name: job_ids_json
+            description: JSON array of BigQuery and Cloud Run job IDs.
           - name: enforced_safety_verdict
             description: PASS or FAIL for blocking safety invariants.
           - name: shadow_dq_verdict

@@ -16,6 +16,7 @@ unit_tests:
             is_late_recovery: false
             published_at: '2026-12-05 02:40:00+00:00'
             slo_deadline_utc: '2026-12-05 03:00:00+00:00'
+            completeness_ok: true
             enforced_safety_verdict: PASS
             shadow_dq_verdict: WARN
             publication_version: v-d0
@@ -31,6 +32,7 @@ unit_tests:
             is_late_recovery: true
             published_at: '2026-12-06 03:20:00+00:00'
             slo_deadline_utc: '2026-12-06 03:00:00+00:00'
+            completeness_ok: true
             enforced_safety_verdict: PASS
             shadow_dq_verdict: PASS
             publication_version: v-d1
@@ -46,6 +48,7 @@ unit_tests:
             is_late_recovery: true
             published_at: '2026-12-06 04:00:00+00:00'
             slo_deadline_utc: '2026-12-06 03:00:00+00:00'
+            completeness_ok: true
             enforced_safety_verdict: PASS
             shadow_dq_verdict: PASS
             publication_version: v-d1r
@@ -61,6 +64,7 @@ unit_tests:
             is_late_recovery: false
             published_at: null
             slo_deadline_utc: '2026-12-07 03:00:00+00:00'
+            completeness_ok: false
             enforced_safety_verdict: FAIL
             shadow_dq_verdict: PASS
             publication_version: dryrun
@@ -84,3 +88,47 @@ unit_tests:
           scheduled_day_status: MISSING_METADATA
           drill_runs_count: 1
           cumulative_bad_days: 2
+        - soak_date: '2026-12-08'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 3
+        - soak_date: '2026-12-09'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 4
+        - soak_date: '2026-12-10'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 5
+        - soak_date: '2026-12-11'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 6
+        - soak_date: '2026-12-12'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 7
+        - soak_date: '2026-12-13'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 8
+        - soak_date: '2026-12-14'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 9
+        - soak_date: '2026-12-15'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 10
+        - soak_date: '2026-12-16'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 11
+        - soak_date: '2026-12-17'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 12
+        - soak_date: '2026-12-18'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 13
