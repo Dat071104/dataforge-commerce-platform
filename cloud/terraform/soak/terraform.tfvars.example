@@ -1,0 +1,41 @@
+# Sanitized example configuration for cloud/terraform/soak.
+# Copy to a private *.tfvars file outside version control before planning.
+# Supply real project/billing/channel IDs and write-only secret payloads privately.
+
+project_id   = "your-gcp-project-id"
+region       = "us-central1"
+zone         = "us-central1-a"
+run_token    = "m5token1"
+t0_timestamp = "2026-12-05T00:00:00Z"
+e_timestamp  = "2026-12-19T23:59:59Z"
+r_timestamp  = "2026-12-26T23:59:59Z"
+ttl_label    = "2026-12-26"
+
+enable_apis                 = false
+enable_foundation           = false
+enable_secret_versions      = false
+enable_iam                  = false
+temporary_ar_writer_enabled = false
+enable_weather_job          = false
+enable_vm                   = false
+enable_schedule             = false
+enable_monitoring           = false
+enable_budget               = false
+
+subnet_cidr         = "10.55.0.0/28"
+airflow_image       = "us-central1-docker.pkg.dev/your-gcp-project-id/dataforge-m5-m5token1/airflow@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+weather_image       = "us-central1-docker.pkg.dev/your-gcp-project-id/dataforge-m5-m5token1/weather@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+airflow_dag_enabled = false
+
+schedule_vm_start_cron = "15 8 * * *"
+schedule_vm_stop_cron  = "15 11 * * *"
+schedule_time_zone     = "Asia/Ho_Chi_Minh"
+
+ci_pr_dataset_ids                  = []
+w9_ci_service_account_email        = null
+c9_email_notification_channel_name = "projects/your-gcp-project-id/notificationChannels/00000000000000000000"
+billing_account_id                 = null
+budget_amount_units                = "25"
+budget_currency_code               = "USD"
+budget_period_start_date           = "2026-12-05"
+budget_period_end_date             = "2026-12-26"

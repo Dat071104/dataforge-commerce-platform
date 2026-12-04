@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -39,6 +40,84 @@ DQ_GATE_TASK_IDS = TASK_IDS + (
 )
 DQ_GATE_SCENARIOS = {"dq_gate_disabled", "dq_gate_pass", "dq_gate_fail"}
 TERMINAL_DAG_STATES = {"success", "failed", "canceled"}
+DEFAULT_SCENARIOS = (
+    "fault_injection",
+    "retry_once",
+    "forbidden",
+    "gate_off",
+    "dq_gate_disabled",
+    "dq_gate_pass",
+    "dq_gate_fail",
+    "execution_failed",
+    "deadline",
+    "backfill",
+)
+
+
+def sensor_poke_interval_seconds(scenario: str) -> int:
+    """Return a reschedule poke interval with headroom for LocalExecutor event delivery.
+
+    A 1s interval (and 5s under heavy backfill contention) lets the scheduler
+    transition `up_for_reschedule` -> `scheduled` before LocalExecutor's
+    completion event drains, triggering a spurious `task-state-changed-externally`
+    failure.
+    """
+    return 5 if scenario == "deadline" else 10
+
+
+def pending_operation_pokes(scenario: str) -> int:
+    """Return pending Cloud Run LRO poll count before completion for the harness fake."""
+    return 3 if scenario == "deadline" else 1
+
+
+def _scheduler_harness_env(
+    *,
+    scenario: str,
+    home: Path,
+    database: Path,
+    ledger_path: Path,
+    state_dir: Path,
+    base_env: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Build isolated Airflow environment variables for one scheduler harness run."""
+    env = dict(os.environ if base_env is None else base_env)
+    env.update(
+        {
+            "AIRFLOW_HOME": str(home),
+            "AIRFLOW__CORE__DAGS_FOLDER": "/workspace/labs/airflow_reference/harness/dags",
+            "AIRFLOW__CORE__LOAD_EXAMPLES": "False",
+            "AIRFLOW__CORE__EXECUTOR": "LocalExecutor",
+            # The deadline SyncCallback and rescheduling sensor both use LocalExecutor.
+            # Keep a second slot available for the deadline scenario so the callback
+            # cannot block the sensor from being queued after a reschedule.
+            "AIRFLOW__CORE__PARALLELISM": "2" if scenario == "deadline" else "1",
+            "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN": f"sqlite:///{database}",
+            # Avoid constant 1s DAG re-parsing and SQLite lock contention on CI runners.
+            "AIRFLOW__DAG_PROCESSOR__MIN_FILE_PROCESS_INTERVAL": "30",
+            "AIRFLOW__SCHEDULER__SCHEDULER_HEARTBEAT_SEC": "2",
+            "AIRFLOW__SCHEDULER__SCHEDULER_IDLE_SLEEP_TIME": "1",
+            "AIRFLOW__SCHEDULER__USE_JOB_SCHEDULE": (
+                "False" if scenario == "backfill" else "True"
+            ),
+            "AIRFLOW__LOGGING__BASE_LOG_FOLDER": str(home / "logs"),
+            "DATAFORGE_AIRFLOW_HARNESS_SCENARIO": scenario,
+            "DATAFORGE_AIRFLOW_HARNESS_LEDGER": str(ledger_path),
+            "DATAFORGE_AIRFLOW_HARNESS_STATE_DIR": str(state_dir),
+            "DATAFORGE_DQ_GATE_ENABLED": (
+                "true" if scenario in {"dq_gate_pass", "dq_gate_fail"} else "false"
+            ),
+            "DATAFORGE_WEATHER_CLOUD_ENABLED": "false" if scenario == "gate_off" else "true",
+            "DATAFORGE_WEATHER_PROJECT_ID": "dataforge-p7-lab-d0f725",
+            "DATAFORGE_WEATHER_REGION": "us-central1",
+            "DATAFORGE_AIRFLOW_IMPERSONATION_SERVICE_ACCOUNT": (
+                "dataforge-week7-airflow@dataforge-p7-lab-d0f725.iam.gserviceaccount.com"
+            ),
+            "GOOGLE_APPLICATION_CREDENTIALS": (
+                "/run/dataforge/credentials/application_default_credentials.json"
+            ),
+        }
+    )
+    return env
 
 
 def _run_cli(args: list[str], env: dict[str, str], *, timeout: int = 30) -> subprocess.CompletedProcess[str]:
@@ -442,41 +521,12 @@ def _run_scenario(scenario: str) -> dict[str, object]:
     state_dir = home / "state"
     state_dir.mkdir()
     service_log = home / "standalone.log"
-    env = os.environ.copy()
-    env.update(
-        {
-            "AIRFLOW_HOME": str(home),
-            "AIRFLOW__CORE__DAGS_FOLDER": "/workspace/labs/airflow_reference/harness/dags",
-            "AIRFLOW__CORE__LOAD_EXAMPLES": "False",
-            "AIRFLOW__CORE__EXECUTOR": "LocalExecutor",
-            # The deadline SyncCallback and rescheduling sensor both use LocalExecutor.
-            # Keep a second slot available for the deadline scenario so the callback
-            # cannot block the sensor from being queued after a reschedule.
-            "AIRFLOW__CORE__PARALLELISM": "2" if scenario == "deadline" else "1",
-            "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN": f"sqlite:///{database}",
-            "AIRFLOW__DAG_PROCESSOR__MIN_FILE_PROCESS_INTERVAL": "1",
-            "AIRFLOW__SCHEDULER__SCHEDULER_HEARTBEAT_SEC": "1",
-            "AIRFLOW__SCHEDULER__SCHEDULER_IDLE_SLEEP_TIME": "1",
-            "AIRFLOW__SCHEDULER__USE_JOB_SCHEDULE": (
-                "False" if scenario == "backfill" else "True"
-            ),
-            "AIRFLOW__LOGGING__BASE_LOG_FOLDER": str(home / "logs"),
-            "DATAFORGE_AIRFLOW_HARNESS_SCENARIO": scenario,
-            "DATAFORGE_AIRFLOW_HARNESS_LEDGER": str(ledger_path),
-            "DATAFORGE_AIRFLOW_HARNESS_STATE_DIR": str(state_dir),
-            "DATAFORGE_DQ_GATE_ENABLED": (
-                "true" if scenario in {"dq_gate_pass", "dq_gate_fail"} else "false"
-            ),
-            "DATAFORGE_WEATHER_CLOUD_ENABLED": "false" if scenario == "gate_off" else "true",
-            "DATAFORGE_WEATHER_PROJECT_ID": "dataforge-p7-lab-d0f725",
-            "DATAFORGE_WEATHER_REGION": "us-central1",
-            "DATAFORGE_AIRFLOW_IMPERSONATION_SERVICE_ACCOUNT": (
-                "dataforge-week7-airflow@dataforge-p7-lab-d0f725.iam.gserviceaccount.com"
-            ),
-            "GOOGLE_APPLICATION_CREDENTIALS": (
-                "/run/dataforge/credentials/application_default_credentials.json"
-            ),
-        }
+    env = _scheduler_harness_env(
+        scenario=scenario,
+        home=home,
+        database=database,
+        ledger_path=ledger_path,
+        state_dir=state_dir,
     )
 
     process: subprocess.Popen[bytes] | None = None
@@ -993,6 +1043,9 @@ def _run_scenario(scenario: str) -> dict[str, object]:
 
         return evidence
     except Exception as exc:
+        if process is not None:
+            _terminate(process)
+            process = None
         details = _redacted_component_errors(service_log)
         if details:
             raise RuntimeError(f"{scenario} failed: {exc}\nAirflow component errors (redacted):\n{details}") from exc
@@ -1004,24 +1057,36 @@ def _run_scenario(scenario: str) -> dict[str, object]:
             shutil.rmtree(home, ignore_errors=True)
 
 
-def main() -> int:
-    for scenario in (
-        "fault_injection",
-        "retry_once",
-        "forbidden",
-        "gate_off",
-        "dq_gate_disabled",
-        "dq_gate_pass",
-        "dq_gate_fail",
-        "execution_failed",
-        "deadline",
-        "backfill",
-    ):
-        evidence = _run_scenario(scenario)
-        print(
-            "DATAFORGE_AIRFLOW_SCHEDULER_EVIDENCE "
-            + json.dumps(evidence, sort_keys=True, separators=(",", ":"))
-        )
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run Airflow scheduler harness scenarios.")
+    parser.add_argument(
+        "--scenarios",
+        nargs="+",
+        choices=DEFAULT_SCENARIOS,
+        default=list(DEFAULT_SCENARIOS),
+        help="Ordered subset of scenarios to run.",
+    )
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Number of times to repeat each selected scenario (1..10).",
+    )
+    args = parser.parse_args(argv)
+    if args.repeat < 1 or args.repeat > 10:
+        parser.error("--repeat must be between 1 and 10")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    for _ in range(args.repeat):
+        for scenario in args.scenarios:
+            evidence = _run_scenario(scenario)
+            print(
+                "DATAFORGE_AIRFLOW_SCHEDULER_EVIDENCE "
+                + json.dumps(evidence, sort_keys=True, separators=(",", ":"))
+            )
     return 0
 
 

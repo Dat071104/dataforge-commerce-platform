@@ -170,6 +170,18 @@ def _assert_read_only_query(
             raise ValueError('not an understood read-only query')
         if any(isinstance(node, exp.Command) for node in statements[0].walk()):
             raise ValueError('unrecognized SQL command')
+        for node in statements[0].walk():
+            if not isinstance(node, exp.Select):
+                continue
+            has_from = node.args.get('from_') is not None
+            if node.args.get('where') is not None and not has_from:
+                raise ValueError('SELECT with WHERE requires a FROM clause')
+            if (
+                node.args.get('group') is not None
+                or node.args.get('having') is not None
+                or node.args.get('qualify') is not None
+            ) and not has_from:
+                raise ValueError('SELECT with GROUP BY/HAVING/QUALIFY requires a FROM clause')
     except (ValueError, sqlglot.errors.SqlglotError) as exc:
         raise BoundaryViolationError(
             f'SQL in {node_id} is outside m3_dev read-only SELECT/WITH allowlist: {exc}'
