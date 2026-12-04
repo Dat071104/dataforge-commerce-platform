@@ -80,6 +80,18 @@ def main(argv: list[str] | None = None) -> None:
     chk.add_argument("--synthetic", action="store_true", help="Enforce synthetic-fixture payment equality")
     q = sub.add_parser("query", help="Execute an allowlisted SQL analysis query")
     q.add_argument("name", help="e.g. q01_monthly_growth")
+    bf = sub.add_parser("backfill", help="Plan bounded M4 business-date replacement")
+    bf.add_argument("--from", dest="from_date", type=date.fromisoformat, required=True)
+    bf.add_argument("--to", dest="to_date", type=date.fromisoformat, required=True)
+    bf.add_argument("--dataset", default="m3_dev")
+    bf.add_argument("--entity", default="m4_backfill_payments")
+    bf.add_argument("--source", type=Path, required=True)
+    bf.add_argument("--provenance", type=Path)
+    bf.add_argument("--receipt", type=Path)
+    bf_mode = bf.add_mutually_exclusive_group()
+    bf_mode.add_argument("--dry-run", dest="execute", action="store_false")
+    bf_mode.add_argument("--execute", dest="execute", action="store_true")
+    bf.set_defaults(execute=False)
     args = parser.parse_args(argv)
 
     if args.log_format == "json":
@@ -88,7 +100,23 @@ def main(argv: list[str] | None = None) -> None:
         configure_json_logging(run_id=run_id, phase=args.command, dataset=dataset)
         logging.getLogger(__name__).info("command started")
 
-    if args.command == "generate":
+    if args.command == "backfill":
+        from .incremental.backfill import build_plan
+
+        try:
+            plan = build_plan(args.source, args.from_date, args.to_date,
+                              dataset=args.dataset, entity=args.entity)
+            if args.execute:
+                from .incremental.backfill_runtime import execute_plan
+
+                if args.provenance is None or args.receipt is None:
+                    parser.error("--execute requires --provenance and --receipt")
+                _print(execute_plan(plan, args.provenance, args.receipt))
+            else:
+                _print(plan)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+    elif args.command == "generate":
         if args.profile == "small":
             if args.domain == "hr":
                 from .generator_v2.hr import raise_not_implemented
