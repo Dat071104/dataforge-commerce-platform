@@ -36,8 +36,12 @@ a legitimate preceding writer can commit before this client acquires its lease.
 Pending selected dates remain separate receipt intent. Published dates and
 verified data-partition NO_OP dates record completion under the fence; local
 completed-footprint metadata is updated only after that durable checkpoint.
-The fix-2 interleaving regression is offline evidence; its changed live path
-requires a minimal warehouse recheck after owner reauthentication.
+The fix-2 regression is supplemented by a minimal real warehouse recheck on
+separate fix2 identities after reauthentication: preceding A commits a managed
+January7 correction after B preflights but before B acquires; B's in-fence fresh
+validation refuses, with exactly unchanged target/checkpoints after A. A valid
+corrected January8 publication and two-date NO_OP then verify completed footprint
+handling. The earlier thirty-day run remains labeled fix1 historical evidence.
 
 Each declared partition publishes in a warehouse transaction. The transaction
 checks the current owner/fence, source count, unique keys and bidirectional
