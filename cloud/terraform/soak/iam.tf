@@ -107,8 +107,6 @@ resource "google_project_iam_custom_role" "weather_job_runner" {
     [
       "run.jobs.run",
       "run.executions.get",
-      "run.executions.list",
-      "run.operations.get",
     ],
     var.enable_weather_overrides_for_drill ? ["run.jobs.runWithOverrides"] : [],
   )

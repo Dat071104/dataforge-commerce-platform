@@ -83,6 +83,12 @@ def _install_airflow_sdk_stub(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
         y, m, d, hh, mm, tzinfo=ZoneInfo(tz)
     )
 
+    def _parse(value: str, *, tz: str = "UTC") -> datetime:
+        parsed_date = date.fromisoformat(value[:10])
+        return datetime(parsed_date.year, parsed_date.month, parsed_date.day, tzinfo=ZoneInfo(tz))
+
+    pendulum_mod.parse = _parse  # type: ignore[attr-defined]
+
     airflow_mod.sdk = sdk_mod  # type: ignore[attr-defined]
     airflow_mod.timetables = timetables_mod  # type: ignore[attr-defined]
     timetables_mod.trigger = trigger_mod  # type: ignore[attr-defined]
@@ -193,3 +199,18 @@ def test_daily_platform_dag_skeleton_integrity_and_live_guard(
         tasks["wap_publish"].fn({"run_id": "r1", "dry_run": False})
     with pytest.raises(NotImplementedError, match="M5.1 DAG skeleton"):
         tasks["notify_soak_status"].fn({"run_id": "r1", "status": "SUCCESS"})
+
+
+def test_r8_dag_start_date_tracks_config_with_safe_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-01")
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    assert captured["dag_kwargs"]["start_date"] == datetime(
+        2026, 12, 1, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
+    )
+    assert dag_mod._resolve_soak_start_date("") == datetime(
+        2026, 12, 5, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
+    )

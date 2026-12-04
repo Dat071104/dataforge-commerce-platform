@@ -20,6 +20,7 @@ x-airflow-common: &airflow-common
     DATAFORGE_WEATHER_REGION: us-central1
     DATAFORGE_AIRFLOW_IDENTITY_MODE: attached_service_account
     DATAFORGE_AIRFLOW_ATTACHED_SERVICE_ACCOUNT: ${DATAFORGE_AIRFLOW_SERVICE_ACCOUNT:-}
+    DATAFORGE_SOAK_START_DATE: ${DATAFORGE_SOAK_START_DATE:-2026-12-05}
   volumes:
     - ${DATAFORGE_AIRFLOW_LOGS_DIR:-/mnt/disks/dataforge-soak-data/airflow_logs}:/opt/airflow/logs
   secrets:
@@ -34,7 +35,7 @@ x-airflow-common: &airflow-common
 
 services:
   postgres:
-    image: postgres:16-alpine@sha256:16bc17c64a573ef34162af92985b33ed7b1eac33ba35c229
+    image: postgres:16-alpine@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
     environment:
       POSTGRES_DB: airflow
       POSTGRES_USER: airflow

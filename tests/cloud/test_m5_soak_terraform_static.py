@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
+import yaml
+from psycopg import sql
 
-from deploy.airflow_vm.m5_soak import bootstrap_soak, secret_command_soak
+from deploy.airflow_vm.m5_soak import bootstrap_soak, init_pg_dbs, secret_command_soak
 
 ROOT = Path(__file__).resolve().parents[2]
 SOAK_TF = ROOT / "cloud" / "terraform" / "soak"
@@ -117,6 +122,8 @@ def test_f4_f8_f10_f11_f12_soak_terraform_hardening() -> None:
     assert "roles/storage.objectViewer" in iam_tf
     assert '"run.jobs.run"' in iam_tf
     assert '"run.executions.get"' in iam_tf
+    assert '"run.executions.list"' not in iam_tf
+    assert '"run.operations.get"' not in iam_tf
     assert "var.enable_weather_overrides_for_drill" in iam_tf
 
     net_tf = (SOAK_TF / "network_vm.tf").read_text(encoding="utf-8")
@@ -212,3 +219,255 @@ def test_f2_soak_vm_overlay_startup_and_bootstrap_contracts(tmp_path: Path) -> N
             secret_command_soak._read_secret("source-db-password")
             == "mySecretSourcePass1234567890abcdef"
         )
+
+
+def test_r1_all_deploy_compose_images_valid_sha256_and_soak_pg_matches_w7() -> None:
+    compose_files = sorted(
+        p for p in (ROOT / "deploy").rglob("*compose*.y*ml") if p.is_file()
+    )
+    assert len(compose_files) >= 2
+    sha_pattern = re.compile(r".+@sha256:[0-9a-f]{64}$")
+
+    parsed_by_name: dict[str, dict[str, object]] = {}
+    for path in compose_files:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert isinstance(doc, dict)
+        parsed_by_name[path.name] = doc
+        services = doc.get("services")
+        assert isinstance(services, dict)
+        for svc_name, svc_cfg in services.items():
+            assert isinstance(svc_cfg, dict)
+            image = svc_cfg.get("image")
+            if not isinstance(image, str):
+                continue
+            if image.startswith("${AIRFLOW_IMAGE"):
+                continue
+            assert sha_pattern.fullmatch(image), (
+                f"{path}:{svc_name} has invalid digest pin: {image!r}"
+            )
+
+    w7_pg = parsed_by_name["compose.yaml"]["services"]["postgres"]["image"]  # type: ignore[index]
+    soak_pg = parsed_by_name["compose.soak.yaml"]["services"]["postgres"]["image"]  # type: ignore[index]
+    assert soak_pg == w7_pg
+    assert len(str(soak_pg).split("@sha256:", 1)[1]) == 64
+
+
+def test_r2_init_pg_dbs_uses_psycopg_sql_literals_without_server_placeholders() -> None:
+    pyproject_text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"psycopg[' in pyproject_text or '"psycopg>=' in pyproject_text
+
+    init_source = (SOAK_DEPLOY / "init_pg_dbs.py").read_text(encoding="utf-8")
+    assert "PASSWORD %s" not in init_source
+    assert "f\"host={host}" not in init_source
+
+    secret_plain = "Secr3t_Pass_Value_99!"
+    for exists in (False, True):
+        stmt = init_pg_dbs.build_role_ddl("commerce_app", secret_plain, exists=exists)
+        assert isinstance(stmt, sql.Composed)
+        rendered = stmt.as_string(None)
+        assert "$1" not in rendered
+        assert "%s" not in rendered
+        assert '"commerce_app"' in rendered
+        assert f"'{secret_plain}'" in rendered
+
+    stmt_quoted = init_pg_dbs.build_role_ddl("commerce_app", "ab'cd", exists=True)
+    rendered_quoted = stmt_quoted.as_string(None)
+    assert "'ab''cd'" in rendered_quoted
+
+
+def _find_bash_executable() -> str | None:
+    for candidate in (
+        shutil.which("bash"),
+        r"C:\Program Files\Git\bin\bash.exe",
+        "/bin/bash",
+        "/usr/bin/bash",
+    ):
+        if candidate and Path(candidate).is_file() and "system32" not in candidate.lower():
+            return candidate
+    return None
+
+
+def _write_lf_script(path: Path, content: str) -> None:
+    path.write_bytes(content.replace("\r\n", "\n").encode("utf-8"))
+    path.chmod(0o755)
+
+
+def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
+    tmp_path: Path,
+) -> None:
+    startup_path = SOAK_DEPLOY / "startup_soak.sh"
+    startup_text = startup_path.read_text(encoding="utf-8")
+    assert "mkfs.ext4 -F" not in startup_text
+    assert " -F " not in startup_text
+    assert "blkid -p" in startup_text
+    assert "wipefs -n" in startup_text
+    assert "blkid_rc -eq 2" in startup_text
+    assert "docker rm -f" in startup_text
+    assert "command -v docker" in startup_text
+
+    bash_exe = _find_bash_executable()
+    if bash_exe is None:
+        pytest.skip("bash executable unavailable on this host for startup_soak.sh runtime test")
+
+    shim_dir = tmp_path / "shims"
+    shim_dir.mkdir()
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    data_mount = tmp_path / "mnt_soak_data"
+    fstab_file = tmp_path / "fstab"
+
+    # Build POSIX-safe command shims that record calls and enforce guard logic.
+    _write_lf_script(
+        shim_dir / "blkid",
+        "#!/usr/bin/env bash\n"
+        "echo \"$*\" >> \"$TEST_STATE_DIR/blkid.log\"\n"
+        "exit \"${FAKE_BLKID_RC:-0}\"\n",
+    )
+    _write_lf_script(
+        shim_dir / "wipefs",
+        "#!/usr/bin/env bash\n"
+        "echo \"$*\" >> \"$TEST_STATE_DIR/wipefs.log\"\n"
+        "if [[ -n \"${FAKE_WIPEFS_OUT:-}\" ]]; then\n"
+        "  printf '%s\\n' \"$FAKE_WIPEFS_OUT\"\n"
+        "fi\n"
+        "exit \"${FAKE_WIPEFS_RC:-0}\"\n",
+    )
+    _write_lf_script(
+        shim_dir / "mkfs.ext4",
+        "#!/usr/bin/env bash\n"
+        "echo \"$*\" >> \"$TEST_STATE_DIR/mkfs.log\"\n"
+        "exit 0\n",
+    )
+    _write_lf_script(
+        shim_dir / "mountpoint",
+        "#!/usr/bin/env bash\n"
+        "if [[ -f \"$TEST_STATE_DIR/mounted\" ]]; then exit 0; fi\n"
+        "exit 1\n",
+    )
+    _write_lf_script(
+        shim_dir / "mount",
+        "#!/usr/bin/env bash\n"
+        "echo \"$*\" >> \"$TEST_STATE_DIR/mount.log\"\n"
+        "if [[ \"${FAKE_MOUNT_RC:-0}\" -ne 0 ]]; then exit \"$FAKE_MOUNT_RC\"; fi\n"
+        "touch \"$TEST_STATE_DIR/mounted\"\n"
+        "exit 0\n",
+    )
+    _write_lf_script(
+        shim_dir / "install",
+        "#!/usr/bin/env bash\n"
+        "last=\"${!#}\"\n"
+        "mkdir -p \"$last\"\n",
+    )
+    for noop_bin in ("docker", "docker-compose", "curl", "python3"):
+        _write_lf_script(
+            shim_dir / noop_bin,
+            "#!/usr/bin/env bash\n"
+            f"echo \"{noop_bin} $*\" >> \"$TEST_STATE_DIR/calls.log\"\n"
+            "exit 0\n",
+        )
+    _write_lf_script(
+        shim_dir / "apt-get",
+        "#!/usr/bin/env bash\n"
+        "echo \"apt-get $*\" >> \"$TEST_STATE_DIR/apt.log\"\n"
+        "exit 0\n",
+    )
+
+    def _run_guard(
+        *,
+        blkid_rc: int,
+        wipefs_out: str = "",
+        mount_rc: int = 0,
+        fn_call: str = 'ensure_data_disk_ready "/dev/disk/by-id/google-dataforge-soak-data" "$TEST_MOUNT" "$TEST_FSTAB"',
+    ) -> subprocess.CompletedProcess[str]:
+        for log_name in ("blkid.log", "wipefs.log", "mkfs.log", "mount.log", "mounted", "apt.log", "calls.log"):
+            (state_dir / log_name).unlink(missing_ok=True)
+        fstab_file.write_text("", encoding="utf-8")
+        if data_mount.exists():
+            shutil.rmtree(data_mount)
+        env = os.environ.copy()
+        env.update(
+            {
+                "DATAFORGE_SOAK_SOURCE_ONLY": "1",
+                "TEST_STATE_DIR": state_dir.as_posix(),
+                "TEST_MOUNT": data_mount.as_posix(),
+                "TEST_FSTAB": fstab_file.as_posix(),
+                "TEST_SHIM_DIR": str(shim_dir),
+                "TEST_SCRIPT": str(startup_path),
+                "FAKE_BLKID_RC": str(blkid_rc),
+                "FAKE_WIPEFS_OUT": wipefs_out,
+                "FAKE_WIPEFS_RC": "0",
+                "FAKE_MOUNT_RC": str(mount_rc),
+            }
+        )
+        bash_cmd = (
+            "if command -v cygpath >/dev/null 2>&1; then "
+            "  export PATH=\"$(cygpath -u \"$TEST_SHIM_DIR\"):$PATH\"; "
+            "  export TEST_STATE_DIR=\"$(cygpath -u \"$TEST_STATE_DIR\")\"; "
+            "  export TEST_MOUNT=\"$(cygpath -u \"$TEST_MOUNT\")\"; "
+            "  export TEST_FSTAB=\"$(cygpath -u \"$TEST_FSTAB\")\"; "
+            "  SCRIPT_U=\"$(cygpath -u \"$TEST_SCRIPT\")\"; "
+            "else "
+            "  export PATH=\"$TEST_SHIM_DIR:$PATH\"; "
+            "  SCRIPT_U=\"$TEST_SCRIPT\"; "
+            "fi; "
+            f"source \"$SCRIPT_U\"; {fn_call}"
+        )
+        return subprocess.run(
+            [bash_exe, "-c", bash_cmd],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # Case 1: blkid rc=2 and empty wipefs -> formats without -F and mounts by by-id path
+    res1 = _run_guard(blkid_rc=2, wipefs_out="")
+    assert res1.returncode == 0, res1.stderr + res1.stdout
+    mkfs_calls = (state_dir / "mkfs.log").read_text(encoding="utf-8").strip().splitlines()
+    assert len(mkfs_calls) == 1
+    assert "-F" not in mkfs_calls[0]
+    assert "/dev/disk/by-id/google-dataforge-soak-data" in mkfs_calls[0]
+    mount_calls = (state_dir / "mount.log").read_text(encoding="utf-8").strip()
+    assert "/dev/disk/by-id/google-dataforge-soak-data" in mount_calls
+    assert "/dev/disk/by-id/google-dataforge-soak-data" in fstab_file.read_text(encoding="utf-8")
+
+    # Case 2: blkid rc=0 -> already formatted, must NOT format
+    res2 = _run_guard(blkid_rc=0, wipefs_out="")
+    assert res2.returncode == 0, res2.stderr + res2.stdout
+    assert not (state_dir / "mkfs.log").exists()
+
+    # Case 3: blkid rc=2 but wipefs detects signature -> abort without formatting
+    res3 = _run_guard(
+        blkid_rc=2,
+        wipefs_out="/dev/sdb 0x438 ext4 1234",
+    )
+    assert res3.returncode != 0
+    assert not (state_dir / "mkfs.log").exists()
+    assert "wipefs" in (res3.stdout + res3.stderr).lower()
+
+    # Case 4: blkid probe error (e.g. rc=8 ambivalent) -> abort without formatting
+    res4 = _run_guard(blkid_rc=8, wipefs_out="")
+    assert res4.returncode != 0
+    assert not (state_dir / "mkfs.log").exists()
+
+    # Case 5: mount fails -> abort non-zero
+    res5 = _run_guard(blkid_rc=0, wipefs_out="", mount_rc=1)
+    assert res5.returncode != 0
+
+    # R4 & R5 checks: apt-get skipped when commands exist; docker rm -f precedes docker create
+    res_pkg = _run_guard(blkid_rc=0, fn_call="ensure_runtime_packages")
+    assert res_pkg.returncode == 0
+    assert not (state_dir / "apt.log").exists()
+
+    service_dest = tmp_path / "service_unit"
+    res_bundle = _run_guard(
+        blkid_rc=0,
+        fn_call=(
+            'extract_runtime_bundle "img@sha256:' + ("a" * 64) + '" '
+            f'"{(tmp_path / "install_dir").as_posix()}" "bundle-name" "{service_dest.as_posix()}"'
+        ),
+    )
+    assert res_bundle.returncode == 0, res_bundle.stderr + res_bundle.stdout
+    docker_calls = (state_dir / "calls.log").read_text(encoding="utf-8").splitlines()
+    assert docker_calls[0].startswith("docker rm -f bundle-name")
+    assert docker_calls[1].startswith("docker create --name bundle-name")
