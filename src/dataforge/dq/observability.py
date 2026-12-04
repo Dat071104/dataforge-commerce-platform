@@ -4,11 +4,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, cast
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -99,47 +102,100 @@ class JsonlEventSink:
 
 
 class CloudLoggingEventSink:
-    """Write one structured event per finding without exposing credentials."""
+    """Write structured events with reused credentials and batched entries:write (PM1-A1)."""
 
-    def __init__(self, project: str = PROJECT_ID, http: Any | None = None) -> None:
+    MAX_ENTRIES_PER_BATCH = 500
+    DEFAULT_MAX_ATTEMPTS = 3
+
+    def __init__(
+        self,
+        project: str = PROJECT_ID,
+        http: Any | None = None,
+        *,
+        credentials_factory: Callable[[], Any] | None = None,
+        sleep_fn: Callable[[float], None] | None = None,
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    ) -> None:
         if project != PROJECT_ID:
             raise ValueError("DQ event logs are restricted to the approved DataForge project")
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
         self.project = project
         self.http = http or requests
+        self._credentials_factory = credentials_factory
+        self._sleep = sleep_fn or time.sleep
+        self.max_attempts = max_attempts
+        self._credentials: Any | None = None
+        self.batches_written = 0
+        self.retry_count = 0
 
-    def write(self, event: DQEvent) -> None:
+    def _bearer_token(self) -> str:
         from google.auth import default
         from google.auth.transport.requests import Request
 
         try:
-            credentials, _ = default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-            cast(Any, credentials).refresh(Request())
+            if self._credentials is None:
+                if self._credentials_factory is not None:
+                    self._credentials = self._credentials_factory()
+                else:
+                    self._credentials, _ = default(
+                        scopes=["https://www.googleapis.com/auth/cloud-platform"]
+                    )
+            creds = cast(Any, self._credentials)
+            if not getattr(creds, "valid", False) or not getattr(creds, "token", None):
+                creds.refresh(Request())
+            token = getattr(creds, "token", None)
+            if not isinstance(token, str) or not token:
+                raise RuntimeError("missing token")
+            return token
         except Exception:
             raise RuntimeError("Cloud Logging credentials could not be refreshed") from None
-        payload = {
-            "entries": [
-                {
-                    "logName": f"projects/{self.project}/logs/dataforge-week9-dq",
-                    "resource": {
-                        "type": "global",
-                        "labels": {"project_id": self.project},
-                    },
-                    "severity": _logging_severity(event),
-                    "jsonPayload": event.as_log_payload(),
-                }
-            ]
+
+    def _entry_for(self, event: DQEvent) -> dict[str, Any]:
+        return {
+            "logName": f"projects/{self.project}/logs/dataforge-week9-dq",
+            "resource": {
+                "type": "global",
+                "labels": {"project_id": self.project},
+            },
+            "severity": _logging_severity(event),
+            "jsonPayload": event.as_log_payload(),
         }
-        try:
-            response = self.http.post(
-                "https://logging.googleapis.com/v2/entries:write",
-                headers={"Authorization": f"Bearer {credentials.token}"},
-                json=payload,
-                timeout=(5, 20),
-            )
-        except requests.RequestException:
-            raise RuntimeError("structured DQ log write failed") from None
-        if not 200 <= response.status_code < 300:
+
+    def _post_batch(self, batch_entries: list[dict[str, Any]]) -> None:
+        token = self._bearer_token()
+        payload = {"entries": batch_entries}
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                response = self.http.post(
+                    "https://logging.googleapis.com/v2/entries:write",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json=payload,
+                    timeout=(5, 20),
+                )
+            except requests.RequestException:
+                if attempt < self.max_attempts:
+                    self.retry_count += 1
+                    self._sleep(min(2.0 ** (attempt - 1), 4.0))
+                    continue
+                raise RuntimeError("structured DQ log write failed") from None
+            if 200 <= response.status_code < 300:
+                self.batches_written += 1
+                return
+            if response.status_code in {429, 500, 502, 503, 504} and attempt < self.max_attempts:
+                self.retry_count += 1
+                self._sleep(min(2.0 ** (attempt - 1), 4.0))
+                continue
             raise RuntimeError("structured DQ log write was rejected")
+
+    def write_batch(self, events: Sequence[DQEvent]) -> None:
+        """Persist all structured events using one reused credential and batched requests."""
+        entries = [self._entry_for(event) for event in events]
+        for index in range(0, len(entries), self.MAX_ENTRIES_PER_BATCH):
+            self._post_batch(entries[index : index + self.MAX_ENTRIES_PER_BATCH])
+
+    def write(self, event: DQEvent) -> None:
+        self.write_batch([event])
 
 
 class BigQueryMonitorSource:
@@ -554,6 +610,105 @@ def temperature_distribution_event(
     )
 
 
+SLO_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
+SLO_DEADLINE_HOUR_ICT = 10
+SLO_DEADLINE_MINUTE_ICT = 0
+WINDOW_START_HOUR_ICT = 8
+WINDOW_START_MINUTE_ICT = 15
+
+
+def evaluate_slo_freshness_event(
+    latest_landed_at: datetime | str | None,
+    *,
+    dataset: str,
+    run_date: date,
+    run_id: str,
+    now_utc: datetime | None = None,
+    project: str = PROJECT_ID,
+) -> DQEvent:
+    """Evaluate freshness against the declared 10:00 ICT publication SLO (RFC-001 A1)."""
+    require_isolated_dataset(dataset)
+    current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if current_utc.tzinfo is None:
+        raise ValueError("now_utc must be timezone-aware")
+    current_ict = current_utc.astimezone(SLO_TIMEZONE)
+    window_start_ict = datetime(
+        run_date.year,
+        run_date.month,
+        run_date.day,
+        WINDOW_START_HOUR_ICT,
+        WINDOW_START_MINUTE_ICT,
+        tzinfo=SLO_TIMEZONE,
+    )
+    deadline_ict = datetime(
+        run_date.year,
+        run_date.month,
+        run_date.day,
+        SLO_DEADLINE_HOUR_ICT,
+        SLO_DEADLINE_MINUTE_ICT,
+        tzinfo=SLO_TIMEZONE,
+    )
+
+    landed_dt: datetime | None
+    if isinstance(latest_landed_at, str):
+        landed_dt = datetime.fromisoformat(latest_landed_at.replace("Z", "+00:00"))
+    else:
+        landed_dt = latest_landed_at
+    if landed_dt is not None and landed_dt.tzinfo is None:
+        landed_dt = landed_dt.replace(tzinfo=timezone.utc)
+
+    age_hours = (
+        round((current_utc - landed_dt.astimezone(timezone.utc)).total_seconds() / 3600, 3)
+        if landed_dt is not None
+        else None
+    )
+    landed_ict = landed_dt.astimezone(SLO_TIMEZONE) if landed_dt is not None else None
+    past_deadline = current_ict >= deadline_ict
+
+    if landed_dt is None or landed_ict is None:
+        passed = not past_deadline
+    elif landed_ict >= window_start_ict:
+        passed = landed_ict <= deadline_ict
+    else:
+        passed = not past_deadline and (age_hours is not None and age_hours <= 24.0)
+
+    severity = "P2" if passed else "P1"
+    status = "PASS" if passed else "FAIL"
+    return DQEvent(
+        event_type="FRESHNESS_BREACH",
+        run_id=run_id,
+        check_id="G2.SOURCE.FRESHNESS",
+        severity=severity,
+        status=status,
+        dataset=dataset,
+        event_date=run_date.isoformat(),
+        runbook_url=f"{RUNBOOK_BASE_URL}/{_RUNBOOKS['FRESHNESS_BREACH']}",
+        failing_rows=0 if passed else 1,
+        observed={
+            "dataset": dataset,
+            "date": run_date.isoformat(),
+            "slo_deadline_ict": deadline_ict.isoformat(),
+            "window_start_ict": window_start_ict.isoformat(),
+            "evaluated_at_ict": current_ict.isoformat(),
+            "latest_landed_at": landed_dt.astimezone(timezone.utc).isoformat()
+            if landed_dt is not None
+            else None,
+            "age_hours": age_hours,
+        },
+        threshold={
+            "slo_deadline_ict": "10:00 Asia/Ho_Chi_Minh",
+            "warn_after_hours": 24,
+            "error_after_hours": 26,
+        },
+        published=True if passed else False,
+        failing_rows_query=(
+            f"SELECT MAX(landed_at) AS latest_landed_at, MAX(observation_date) AS latest_observation_date "
+            f"FROM `{project}.{dataset}.weather_landing` "
+            "WHERE observation_date >= DATE_SUB(CURRENT_DATE('Asia/Ho_Chi_Minh'), INTERVAL 60 DAY)"
+        ),
+    )
+
+
 def heartbeat_event(*, dataset: str, event_date: date, run_id: str) -> DQEvent:
     return DQEvent(
         event_type="DQ_HEARTBEAT",
@@ -680,14 +835,17 @@ def delivery_failure_event(event: DQEvent, error: Exception) -> DQEvent:
     )
 
 
-def deliver_alerts(events: list[DQEvent], sink: EventSink, router: Any) -> tuple[dict[str, int], int]:
+def deliver_alerts(events: list[DQEvent], sink: Any, router: Any) -> tuple[dict[str, int], int]:
     """Log every event first, then route each one independently.
 
     Monitoring email depends only on the structured log, so a Slack or Secret Manager
     failure must neither stop later events from being logged nor be silent.
     """
-    for event in events:
-        sink.write(event)
+    if hasattr(sink, "write_batch"):
+        sink.write_batch(events)
+    else:
+        for event in events:
+            sink.write(event)
     routes: dict[str, int] = {}
     failures = 0
     for event in events:
@@ -752,9 +910,8 @@ def main(argv: list[str] | None = None) -> int:
             routes, delivery_failures = deliver_alerts(events, sink, router)
             digest_events = digest_sink.events
         elif args.emit_logs:
-            sink = CloudLoggingEventSink()
-            for event in events:
-                sink.write(event)
+            cloud_sink = CloudLoggingEventSink()
+            cloud_sink.write_batch(events)
         else:
             for event in events:
                 print(json.dumps(event.as_log_payload(), sort_keys=True))

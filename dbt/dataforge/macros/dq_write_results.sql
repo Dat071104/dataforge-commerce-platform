@@ -40,7 +40,7 @@
                 {% else %}
                     {% set severity = 'P2' %}
                 {% endif %}
-                {% set threshold = 'warn_after=36h,error_after=72h' %}
+                {% set threshold = 'warn_after=24h,error_after=26h' %}
             {% endif %}
         {% endif %}
 
@@ -68,16 +68,26 @@
             {% if not result_date or result_date == '1970-01-01' %}
                 {% set result_date = run_started_at.strftime('%Y-%m-%d') %}
             {% endif %}
+            {% set ov_map = var('dq_check_overrides', {}) %}
+            {% set ov = ov_map.get(check_id) if ov_map else none %}
+            {% if ov is mapping and safe_severity == 'P1' %}
+                {% set safe_severity = 'P2' %}
+                {% if dq_status == 'FAIL' %}
+                    {% set dq_status = 'WARN' %}
+                {% endif %}
+            {% endif %}
             {% set safe_observed_status = status | replace("'", "''") %}
             {% set safe_dataset =
                 result_dataset | string | replace("'", "''")
             %}
             {% set safe_result_date = result_date | replace("'", "''") %}
-            {% set observed_sql =
-                "TO_JSON_STRING(STRUCT('" ~ safe_observed_status ~ "' AS status, "
-                ~ failures ~ " AS failures, '" ~ safe_dataset ~ "' AS dataset, '"
-                ~ safe_result_date ~ "' AS date))"
-            %}
+            {% set observed_sql = dq_a2_override_observed(
+                safe_observed_status,
+                failures,
+                safe_dataset,
+                safe_result_date,
+                ov if (ov is mapping and severity == 'P1') else none
+            ) %}
             {% do rows.append(
                 "STRUCT('" ~ run_id ~ "' AS run_id, '" ~ safe_check_id ~ "' AS check_id, '"
                 ~ safe_layer ~ "' AS layer, '" ~ safe_severity ~ "' AS severity, '"

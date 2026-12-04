@@ -2,7 +2,7 @@
 
 ## Symptom and impact
 
-`G2.SOURCE.FRESHNESS` owns F07. The dbt source-freshness thresholds are **warn after 36 hours (P2)** and **error after 72 hours (P1)**. The `max(landed_at)` monitor value is context only; it must not become a second freshness threshold. P1 routes to Slack and C9 Monitoring email when enabled; P2 routes to Slack.
+`G2.SOURCE.FRESHNESS` owns F07. The dbt source-freshness thresholds are aligned with the 10:00 ICT SLO (`sources.yml`: **warn after 24 hours (P2)** and **error after 26 hours (P1)**), and `evaluate_slo_freshness_event` evaluates the active **10:00 Asia/Ho_Chi_Minh** SLO publication cutoff. In M5 soak (`cloud/terraform/soak/monitoring.tf`), `m5-<U>-freshness-slo` and `m5-<U>-deadman` (26h / `93600s`) align with the daily `08:15-11:15 ICT` window and stay disabled (`enable_alert_policies=false`) outside `[T0, E]` to avoid off-hours false alerts.
 
 The W7 Airflow VM was intentionally torn down. Until an approved active schedule exists, keep the W9 freshness policy disabled (`enable_dq_freshness_alert=false`) and the dead-man policy disabled. The absence of new runs during an intentional stop is expected.
 

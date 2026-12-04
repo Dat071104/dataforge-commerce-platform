@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from .gate import GateReport, run_landing_gate
+from .idempotency import IdempotencyStore, record_landed_request_ids
 from .results import MemoryResultSink, ResultSink, make_result, require_isolated_dataset
 
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -76,6 +77,7 @@ def write_audit_publish(
     gate_report: GateReport,
     *,
     result_sink: ResultSink | None = None,
+    idempotency_store: IdempotencyStore | None = None,
 ) -> dict[str, object]:
     """Stage and audit a batch; quarantine blocking failures without changing Gold."""
     require_isolated_dataset(root.name)
@@ -125,8 +127,12 @@ def write_audit_publish(
         _write_json_atomic(quarantine_dir / "manifest.json", manifest)
         return {"action": "BLOCK", **manifest}
 
-    if before_hash is not None and before_hash == digest:
-        if result_sink is not None:
+    pre_g1_noop = any(
+        result.check_id == "G1.LANDING.IDEMPOTENCY_REPLAY" and result.status == "NOOP"
+        for result in gate_report.results
+    )
+    if pre_g1_noop or (before_hash is not None and before_hash == digest):
+        if not pre_g1_noop and result_sink is not None:
             result_sink.write(
                 [
                     make_result(
@@ -176,6 +182,8 @@ def write_audit_publish(
         "gold_sha256_before": before_hash,
         "gold_sha256_after": after_hash,
     }
+    if idempotency_store is not None:
+        record_landed_request_ids(candidate_frame, idempotency_store)
     _write_json_atomic(root / "manifests" / f"{run_id}.json", manifest)
     return {"action": "PUBLISH", **manifest}
 

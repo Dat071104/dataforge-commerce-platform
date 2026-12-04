@@ -7,13 +7,22 @@ import json
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from .data_diff import float_equal_with_null_parity
+from .idempotency import IdempotencyStore, check_landing_idempotency
+from .overrides import (
+    DEFAULT_OVERRIDES_PATH,
+    CheckOverride,
+    apply_check_override,
+    build_override_map,
+    load_check_overrides,
+)
 from .results import (
     DQResult,
     ResultSink,
@@ -127,6 +136,98 @@ def _result(
     )
 
 
+def _evaluate_stuck_value(
+    frame: Any,
+    *,
+    stuck_cfg: dict[str, Any],
+    run_id: str,
+    contract_version: str,
+) -> DQResult:
+    col = str(stuck_cfg["column"])
+    min_days = int(stuck_cfg.get("min_consecutive_days", 5))
+    tol = float(stuck_cfg.get("tolerance", 1e-6))
+    stuck_provinces: list[str] = []
+    if {"province_id", "observation_date", col}.issubset(frame.columns):
+        work = frame.sort_values(["province_id", "observation_date"])
+        for province, group in work.groupby("province_id", dropna=True):
+            vals = [v for v in group[col].tolist() if v is not None and str(v) != "nan"]
+            if len(vals) < min_days:
+                continue
+            run_len = 1
+            for prev, curr in zip(vals, vals[1:]):
+                if float_equal_with_null_parity(prev, curr, tolerance=tol):
+                    run_len += 1
+                    if run_len >= min_days:
+                        stuck_provinces.append(str(province))
+                        break
+                else:
+                    run_len = 1
+    stuck_provinces = sorted(set(stuck_provinces))
+    passed = not stuck_provinces
+    return _result(
+        run_id=run_id,
+        check_id=stuck_cfg["check_id"],
+        severity=stuck_cfg["severity"],
+        passed=passed,
+        status="PASS" if passed else "WARN",
+        observed={"stuck_provinces": stuck_provinces},
+        threshold={"min_consecutive_days": min_days, "column": col},
+        failing_rows=len(stuck_provinces),
+        contract_version=contract_version,
+    )
+
+
+def _evaluate_upstream_revision(
+    frame: Any,
+    baseline_frame: Any | None,
+    *,
+    rev_cfg: dict[str, Any],
+    run_id: str,
+    contract_version: str,
+) -> DQResult:
+    tol = float(rev_cfg.get("tolerance", 1e-6))
+    value_cols = [str(c) for c in rev_cfg.get("columns", ["precipitation_mm", "temp_max_c"])]
+    revisions: list[dict[str, str]] = []
+    required = {"province_id", "observation_date", "request_id", *value_cols}
+    if baseline_frame is not None and required.issubset(frame.columns) and required.issubset(baseline_frame.columns):
+        base_map: dict[tuple[str, str], Any] = {}
+        for _, row in baseline_frame.iterrows():
+            key = (str(row["province_id"]), str(row["observation_date"]))
+            base_map[key] = row
+        for _, row in frame.iterrows():
+            key = (str(row["province_id"]), str(row["observation_date"]))
+            prior = base_map.get(key)
+            if prior is None:
+                continue
+            if str(row["request_id"]) == str(prior["request_id"]):
+                continue
+            changed = [
+                col
+                for col in value_cols
+                if not float_equal_with_null_parity(prior[col], row[col], tolerance=tol)
+            ]
+            if changed:
+                revisions.append(
+                    {
+                        "province_id": key[0],
+                        "observation_date": key[1],
+                        "changed_columns": ",".join(changed),
+                    }
+                )
+    passed = not revisions
+    return _result(
+        run_id=run_id,
+        check_id=rev_cfg["check_id"],
+        severity=rev_cfg["severity"],
+        passed=passed,
+        status="PASS" if passed else "WARN",
+        observed={"revised_keys": revisions[:10], "revision_count": len(revisions)},
+        threshold={"compare_columns": value_cols, "tolerance": tol},
+        failing_rows=len(revisions),
+        contract_version=contract_version,
+    )
+
+
 def run_landing_gate(
     frame: Any,
     *,
@@ -136,6 +237,11 @@ def run_landing_gate(
     schema_fields: dict[str, object] | None = None,
     result_sink: ResultSink | None = None,
     config_path: Path = CONFIG_PATH,
+    overrides_path: Path | None = DEFAULT_OVERRIDES_PATH,
+    overrides: Sequence[CheckOverride | Mapping[str, Any]] | Mapping[str, CheckOverride] | None = None,
+    idempotency_store: IdempotencyStore | None = None,
+    published_baseline: Any | None = None,
+    now_utc: datetime | None = None,
 ) -> GateReport:
     """Run catalog-owned G1 checks with GX and persist a summary per check."""
     import great_expectations.expectations as gxe
@@ -148,6 +254,39 @@ def run_landing_gate(
     checks = config["checks"]
     contract_version = str(config["contract_version"])
     run_id = new_run_id()
+
+    if overrides is not None:
+        resolved_overrides = (
+            build_override_map(list(overrides.values()), now=now_utc)
+            if isinstance(overrides, Mapping)
+            else build_override_map(overrides, now=now_utc)
+        )
+    elif overrides_path is not None and overrides_path.is_file():
+        resolved_overrides = load_check_overrides(overrides_path, now=now_utc)
+    else:
+        resolved_overrides = {}
+
+    if idempotency_store is not None:
+        idempotency = check_landing_idempotency(
+            frame,
+            idempotency_store,
+            dataset=dataset,
+            observation_date=observation_date.isoformat(),
+            run_id=run_id,
+            contract_version=contract_version,
+            result_sink=result_sink or cloud_sink_from_env(),
+        )
+        if idempotency.action in {"NO_OP", "BLOCK"} and idempotency.result is not None:
+            return GateReport(
+                run_id=run_id,
+                layer="G1",
+                dataset=dataset,
+                observation_date=observation_date.isoformat(),
+                enforce=enforce,
+                results=(idempotency.result,),
+                blocked=idempotency.action == "BLOCK",
+            )
+
     results: list[DQResult] = []
     schema_fields = schema_fields or {}
     batch = _gx_batch(frame)
@@ -273,7 +412,7 @@ def run_landing_gate(
 
     def add_check(
         check_cfg: dict[str, Any],
-        outcome: tuple[bool, int, str],
+        outcome: tuple[bool, int, object],
         threshold: object,
     ) -> None:
         passed, count, observed = outcome
@@ -387,9 +526,12 @@ def run_landing_gate(
         )
         if not observed_dates:
             observed_dates = [observation_date.isoformat()]
+        expected_rows = int(dates_cfg["expected"])
         date_results = []
+        date_actuals: list[int] = []
         for date_value in observed_dates:
             day_frame = frame.loc[frame["observation_date"].astype(str) == date_value]
+            date_actuals.append(int(len(day_frame)))
             day_batch = _gx_batch(day_frame)
             date_results.append(
                 _expect(
@@ -397,7 +539,7 @@ def run_landing_gate(
                     _gx_expectation(
                         gxe,
                         "ExpectTableRowCountToEqual",
-                        value=dates_cfg["expected"],
+                        value=expected_rows,
                         result_format={"result_format": "SUMMARY"},
                     ),
                 )
@@ -407,12 +549,20 @@ def run_landing_gate(
             (
                 all(item[0] for item in date_results),
                 sum(item[1] for item in date_results),
-                json.dumps(
-                    {date_value: int(count) for date_value, (_, count, _) in zip(observed_dates, date_results)},
-                    sort_keys=True,
-                ),
+                {
+                    "dates": {
+                        date_value: {
+                            "actual": actual_count,
+                            "expected": expected_rows,
+                            "unexpected_count": int(count),
+                        }
+                        for date_value, actual_count, (_, count, _) in zip(
+                            observed_dates, date_actuals, date_results
+                        )
+                    }
+                },
             ),
-            {"rows_per_date": dates_cfg["expected"]},
+            {"rows_per_date": expected_rows, "expected": expected_rows},
         )
 
     future_cfg = checks["no_future_date"]
@@ -449,6 +599,32 @@ def run_landing_gate(
             ),
             {"maximum_celsius": unit_cfg["maximum_celsius"]},
         )
+
+    if "stuck_value" in checks:
+        results.append(
+            _evaluate_stuck_value(
+                frame,
+                stuck_cfg=checks["stuck_value"],
+                run_id=run_id,
+                contract_version=contract_version,
+            )
+        )
+    if "upstream_revision" in checks:
+        results.append(
+            _evaluate_upstream_revision(
+                frame,
+                published_baseline,
+                rev_cfg=checks["upstream_revision"],
+                run_id=run_id,
+                contract_version=contract_version,
+            )
+        )
+
+    if resolved_overrides:
+        results = [
+            apply_check_override(item, resolved_overrides, now=now_utc)
+            for item in results
+        ]
 
     blocking_failure = any(
         item.severity == "P1" and item.status == "FAIL" for item in results

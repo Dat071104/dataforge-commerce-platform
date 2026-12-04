@@ -70,8 +70,8 @@ _STAGE_C2_EXTRA_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"^google_cloud_run_v2_job\.weather\[0\]$",
         r"^google_project_iam_custom_role\.weather_job_runner\[0\]$",
         r"^google_cloud_run_v2_job_iam_member\.airflow_run_weather\[0\]$",
-        r'^google_logging_metric\.soak\["(dq_failure|heartbeat|cost)"\]$',
-        r"^google_monitoring_alert_policy\.(dq_p1|deadman|cost_warning)\[0\]$",
+        r'^google_logging_metric\.soak\["(dq_failure|heartbeat|cost|freshness)"\]$',
+        r"^google_monitoring_alert_policy\.(dq_p1|deadman|cost_warning|freshness)\[0\]$",
         r"^google_monitoring_dashboard\.soak_slo\[0\]$",
     )
 )

@@ -1,6 +1,6 @@
 # Week 9 failure modes
 
-Status (2026-11-21): implemented catalog. Every row below has a fixture; results and evidence levels are in [evidence/fault_matrix.md](evidence/fault_matrix.md) (all PASS or blocked as expected; F15 PASS on run `44882607355`). Added after the RFC pre-review: **F-A1** (Slack/webhook unavailable → events still logged, P1 `ALERTING.DELIVERY_FAILED` reaches email; unit fixture in `tests/week9/test_observability.py`). Known gaps (RFC §11): pipeline not running at all while the dead-man policy is disabled, upstream revision of archive values, cross-request duplicates, stuck/repeated values. Each check has one owning layer. Where two layers appear, they guard different boundaries or are the explicitly planned second-line defense.
+Status (updated M5.3): implemented catalog with stuck-value (`F16`) and upstream-revision (`F17`) fixtures added alongside `F-N0`. Added after the RFC pre-review: **F-A1** (Slack/webhook unavailable → events still logged, P1 `ALERTING.DELIVERY_FAILED` reaches email; unit fixture in `tests/week9/test_observability.py`). Remaining accepted risk until cloud re-enable / M5.4 activation: live scheduled dead-man evaluation (`enable_alert_policies=false` until `[T0, E]`, planned for stage c2/d) and `LEGAL_UNVERIFIED` human/legal A7 step. Each check has one owning layer. Where two layers appear, they guard different boundaries or are the explicitly planned second-line defense.
 
 | ID | Type | Injected fault | Layer / location | Expected detector check_id | Severity | Expected action |
 |---|---|---|---|---|---|---|
@@ -11,7 +11,7 @@ Status (2026-11-21): implemented catalog. Every row below has a fixture; results
 | F05a | Breaking schema drift | Required field renamed/removed or its type changed | API payload / landing | `G0.API.SCHEMA` and `G1.LANDING.SCHEMA` | P1 | Block before publish; quarantine; Gold hash unchanged |
 | F05b | Additive schema drift | A new nullable field appears | Landing | `G1.LANDING.SCHEMA_ADDITIVE` | P2 | Publish; warn; record schema change |
 | F06 | Volume | Only two of the three provinces arrive for a date | Landing | `G1.LANDING.ROWS_PER_DATE` | P1 | Block the whole date; quarantine; Gold hash unchanged |
-| F07 | Freshness | No new landing for more than 36 hours / 72 hours | Source / monitor | `G2.SOURCE.FRESHNESS` | P2 / P1 | Warn after 36h; alert and block a new publish after 72h |
+| F07 | Freshness | No new landing for >24h warn / >26h or past 10:00 ICT SLO deadline | Source / monitor | `G2.SOURCE.FRESHNESS` | P2 / P1 | Warn after 24h; P1 alert and block new publish after 26h or missed 10:00 ICT SLO |
 | F08 | Timeliness | `observation_date` is in the future | Landing | `G1.LANDING.NO_FUTURE_DATE` | P1 | Block; quarantine; Gold hash unchanged |
 | F09 | Idempotency | Replay the same `request_id` | Landing | `G1.LANDING.IDEMPOTENCY_REPLAY` | None | NO_OP; no new output; zero alert |
 | F10 | Consistency | `rain_day = TRUE` while precipitation is zero | Gold model | `G2.WEATHER.RAIN_PRECIP_CONSISTENCY` | P1 | Block; quarantine; Gold hash unchanged |
@@ -19,7 +19,9 @@ Status (2026-11-21): implemented catalog. Every row below has a fixture; results
 | F12 | Semantic drift | Fahrenheit-like values (80–100) are interpreted as Celsius | Landing | `G1.LANDING.TEMP_UNIT_RANGE` | P1 | Block; quarantine; Gold hash unchanged |
 | F13 | Privacy code fault | A raw PII column flows into a public mart | PR | `CI.PII.PUBLIC_MART_GUARD` | P1 | Fail the PR |
 | F14 | Contract code fault | A contracted Gold column is removed or its type changes | PR | `CI.CONTRACT_BREAKING` | P1 | Fail the PR |
-| F15 | Historical regression | Logic change shifts historical values | PR | `CI.DATA_DIFF_REVIEW` | P2 | Require review; do not silently approve the diff |
+| F15 | Historical regression | Logic change shifts historical values | PR | `CI.DATA_DIFF_REVIEW` | P1 (FAIL unless reviewed ack) | Fail `CI.DATA_DIFF_REVIEW` unless explicitly acknowledged by PR review |
+| F16 | Stuck sensor | Constant non-null `temp_max_c` repeated across >=5 consecutive days | Landing | `G1.LANDING.STUCK_VALUE` | P2 | Warn and publish (`WARN_PUBLISH`); escalate repeated occurrences |
+| F17 | Upstream revision | Historical `(province_id, observation_date)` revised under a new `request_id` | Landing | `G1.LANDING.UPSTREAM_REVISION` | P2 | Warn and publish (`WARN_PUBLISH`) with changed column summary |
 | F-T1 | Transient | One HTTP 503, followed by a successful retry | Ingest response | `G0.API.TRANSIENT_RETRY` | None | Succeed after retry; zero P1 alert |
 | F-N0 | Negative control | Clean data | Full gate path | `ALERTING.NEGATIVE_CONTROL` | None | Zero P1/P2 results and zero alerts |
 
