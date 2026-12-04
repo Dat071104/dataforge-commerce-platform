@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
+import sqlglot
 import yaml
 from jinja2 import Environment
 
@@ -99,6 +102,7 @@ def test_b_r5_scorecard_14_day_denominator_and_rendered_svg(tmp_path: Path) -> N
             "run_classification": "SCHEDULED",
             "slo_qualifying": True,
             "is_late_recovery": False,
+            "completeness_ok": True,
             "published_at": (d0_dl - timedelta(minutes=15)).isoformat(),
             "slo_deadline_utc": d0_dl.isoformat(),
             "enforced_safety_verdict": "PASS",
@@ -111,6 +115,7 @@ def test_b_r5_scorecard_14_day_denominator_and_rendered_svg(tmp_path: Path) -> N
             "run_classification": "SCHEDULED",
             "slo_qualifying": True,
             "is_late_recovery": True,
+            "completeness_ok": True,
             "published_at": (d1_dl + timedelta(minutes=30)).isoformat(),
             "slo_deadline_utc": d1_dl.isoformat(),
             "enforced_safety_verdict": "PASS",
@@ -123,6 +128,7 @@ def test_b_r5_scorecard_14_day_denominator_and_rendered_svg(tmp_path: Path) -> N
             "run_classification": "RECOVERY",
             "slo_qualifying": False,
             "is_late_recovery": True,
+            "completeness_ok": True,
             "published_at": (d1_dl + timedelta(minutes=45)).isoformat(),
             "slo_deadline_utc": d1_dl.isoformat(),
             "enforced_safety_verdict": "PASS",
@@ -168,13 +174,43 @@ def test_b_r5_scorecard_14_day_denominator_and_rendered_svg(tmp_path: Path) -> N
     assert render_slo_chart_svg(scorecard).startswith("<svg")
 
 
-def test_f1_hostile_var_and_non_soak_target_isolation(tmp_path: Path) -> None:
+def _resolve_dbt_cli_or_fail_or_skip(
+    *,
+    search_candidates: list[Path] | None = None,
+    which_fn: Any = None,
+) -> str:
+    exe_name = "dbt.exe" if sys.platform == "win32" else "dbt"
+    sub_dir = "Scripts" if sys.platform == "win32" else "bin"
+    candidates = (
+        search_candidates
+        if search_candidates is not None
+        else [
+            DBT_ROOT / ".venv" / sub_dir / exe_name,
+            Path(sys.executable).parent / exe_name,
+        ]
+    )
+    finder = which_fn or shutil.which
+    dbt_bin = next((str(p) for p in candidates if p.is_file()), finder("dbt") or "")
+    if not dbt_bin:
+        if os.environ.get("REQUIRE_DBT_CLI_TESTS") == "1":
+            pytest.fail(
+                "REQUIRE_DBT_CLI_TESTS=1 but dbt CLI is missing from designated dbtenv / PATH"
+            )
+        pytest.skip(
+            "dbt CLI not installed in this standard pytest environment; "
+            "enforced by 'DataForge Week 7 CI / dbt parse and immutable image build' "
+            "with REQUIRE_DBT_CLI_TESTS=1"
+        )
+    return dbt_bin
+
+
+def test_f1_hostile_var_and_non_soak_target_isolation() -> None:
     dbt_project_text = (DBT_ROOT / "dbt_project.yml").read_text(encoding="utf-8")
     sources_text = (DBT_ROOT / "models" / "soak" / "sources.yml").read_text(encoding="utf-8")
     assert "m5_soak_enabled" not in dbt_project_text
     assert "m5_soak_enabled" not in sources_text
 
-    # Hostile Jinja probe: enabled m5_soak node on dev/prod/m3_dev MUST raise compiler error
+    # Hostile Jinja probe: enabled m5_soak node on dev/prod/ci_verify/m3_dev MUST raise compiler error
     schema_macro = (DBT_ROOT / "macros" / "generate_schema_name.sql").read_text(encoding="utf-8")
     guard_macro = (DBT_ROOT / "macros" / "m3_target_guard.sql").read_text(encoding="utf-8")
     env = Environment()
@@ -220,15 +256,22 @@ def test_f1_hostile_var_and_non_soak_target_isolation(tmp_path: Path) -> None:
         ):
             guard_mod.m3_assert_isolated_target()
 
-    # Real `dbt parse` with hostile --vars '{"m5_soak_enabled": true}' on target=dev
-    exe_name = "dbt.exe" if sys.platform == "win32" else "dbt"
-    sub_dir = "Scripts" if sys.platform == "win32" else "bin"
-    candidates = [
-        DBT_ROOT / ".venv" / sub_dir / exe_name,
-        Path(sys.executable).parent / exe_name,
-    ]
-    dbt_bin = next((str(p) for p in candidates if p.is_file()), shutil.which("dbt") or "")
-    assert dbt_bin, "dbt CLI must be installed in dbt/dataforge/.venv or PATH"
+
+def test_r3_dbt_cli_requirement_fails_loudly_when_enforced_and_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("REQUIRE_DBT_CLI_TESTS", "1")
+    with pytest.raises(pytest.fail.Exception, match="REQUIRE_DBT_CLI_TESTS=1"):
+        _resolve_dbt_cli_or_fail_or_skip(
+            search_candidates=[tmp_path / "nonexistent_dbt"],
+            which_fn=lambda _cmd: None,
+        )
+
+
+@pytest.mark.dbt_cli
+def test_f1_hostile_var_dbt_cli_parse_isolation(tmp_path: Path) -> None:
+    """Mandatory dbt CLI hostile parse test run by Week 7 CI 'dbt parse and immutable image build'."""
+    dbt_bin = _resolve_dbt_cli_or_fail_or_skip()
 
     profiles_dir = tmp_path / "profiles"
     profiles_dir.mkdir()
@@ -321,136 +364,350 @@ def test_f2_soak_fail_closed_when_dq_results_enabled_true() -> None:
         assert sql_calls == [], f"no SQL should execute against dataforge_dq on {soak_target}"
 
 
+def _render_sqlite_parity_query(t0: date) -> tuple[str, list[str]]:
+    raw_sql = (DBT_ROOT / "models" / "soak" / "mart_ops_slo_daily.sql").read_text(
+        encoding="utf-8"
+    )
+    rendered = Environment().from_string(raw_sql).render(
+        config=lambda **kw: "",
+        source=lambda *args: "run_metadata",
+        var=lambda *args: t0.isoformat(),
+    )
+    query = sqlglot.parse_one(rendered, read="bigquery")
+    spine_sql = " UNION ALL ".join(
+        f"SELECT '{(t0 + timedelta(days=i)).isoformat()}' AS soak_date, "
+        f"'{(t0 + timedelta(days=i)).isoformat()} 03:00:00' AS authoritative_slo_deadline_utc"
+        for i in range(14)
+    )
+    query.args["with_"].expressions[0].set("this", sqlglot.parse_one(spine_sql, read="sqlite"))
+    columns = [expr.name for expr in query.args["with_"].expressions[1].this.expressions]
+    return query.sql(dialect="sqlite"), columns
+
+
+def _normalize_sql_value(value: object) -> object:
+    if isinstance(value, str) and len(value) > 10 and value[4] == "-" and value[10] in ("T", " "):
+        try:
+            return (
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+                .astimezone(timezone.utc)
+                .strftime("%Y-%m-%d %H:%M:%S")
+            )
+        except ValueError:
+            pass
+    return value
+
+
 def test_f4_f5_f9_shared_edge_case_slo_parity_and_14_row_unit_test_expectations() -> None:
     t0 = date(2026, 12, 5)
-    # 5 edge-case days tested identically against Python evaluator + SQL model invariants
-    _, dl0 = compute_slo_deadline(t0)
-    _, dl1 = compute_slo_deadline(t0 + timedelta(days=1))
-    _, dl2 = compute_slo_deadline(t0 + timedelta(days=2))
-    _, dl3 = compute_slo_deadline(t0 + timedelta(days=3))
-    _, dl4 = compute_slo_deadline(t0 + timedelta(days=4))
-    _, dl5 = compute_slo_deadline(t0 + timedelta(days=5))
+    valid_exp_json = json.dumps({"commerce_orders": 120, "weather_rows": 3})
+    valid_act_json = json.dumps({"commerce_orders": 120, "weather_rows": 3})
+    zero_weather_act_json = json.dumps({"commerce_orders": 120, "weather_rows": 0})
+    deadlines = [compute_slo_deadline(t0 + timedelta(days=i))[1] for i in range(14)]
 
-    rows = [
-        # D0: exact 10:00:00 ICT boundary + null stored deadline -> GOOD with deadline_mismatch=True
-        {
-            "run_id": "r0",
-            "logical_date": t0.isoformat(),
-            "run_classification": "SCHEDULED",
-            "slo_qualifying": True,
-            "is_late_recovery": False,
-            "published_at": dl0.isoformat(),
-            "slo_deadline_utc": None,
-            "completeness_ok": True,
-            "enforced_safety_verdict": "PASS",
-            "shadow_dq_verdict": "PASS",
-            "status": "SUCCESS",
-        },
-        # D1: shifted stored deadline (11:00 ICT) + 10:30 publish + stale is_late_recovery=False
-        {
-            "run_id": "r1",
-            "logical_date": (t0 + timedelta(days=1)).isoformat(),
-            "run_classification": "SCHEDULED",
-            "slo_qualifying": True,
-            "is_late_recovery": False,
-            "published_at": (dl1 + timedelta(minutes=30)).isoformat(),
-            "slo_deadline_utc": (dl1 + timedelta(hours=1)).isoformat(),
-            "completeness_ok": True,
-            "enforced_safety_verdict": "PASS",
-            "shadow_dq_verdict": "PASS",
-            "status": "SUCCESS",
-        },
-        # D2: shifted stored deadline (11:00 ICT) + early 09:50 publish -> rejected as inconsistent
-        {
-            "run_id": "r2",
-            "logical_date": (t0 + timedelta(days=2)).isoformat(),
-            "run_classification": "SCHEDULED",
-            "slo_qualifying": True,
-            "is_late_recovery": False,
-            "published_at": (dl2 - timedelta(minutes=10)).isoformat(),
-            "slo_deadline_utc": (dl2 + timedelta(hours=1)).isoformat(),
-            "completeness_ok": True,
-            "enforced_safety_verdict": "PASS",
-            "shadow_dq_verdict": "PASS",
-            "status": "SUCCESS",
-        },
-        # D3: published at 10:00:01 ICT -> BAD_LATE_RECOVERY
-        {
-            "run_id": "r3",
-            "logical_date": (t0 + timedelta(days=3)).isoformat(),
-            "run_classification": "SCHEDULED",
-            "slo_qualifying": True,
-            "is_late_recovery": False,
-            "published_at": (dl3 + timedelta(seconds=1)).isoformat(),
-            "slo_deadline_utc": dl3.isoformat(),
-            "completeness_ok": True,
-            "enforced_safety_verdict": "PASS",
-            "shadow_dq_verdict": "PASS",
-            "status": "SUCCESS",
-        },
-        # D4: actual weather_rows=0 makes completeness False even if status=SUCCESS -> BAD_GATE_OR_TIMEOUT
-        {
-            "run_id": "r4",
-            "logical_date": (t0 + timedelta(days=4)).isoformat(),
-            "run_classification": "SCHEDULED",
-            "slo_qualifying": True,
-            "is_late_recovery": False,
-            "published_at": (dl4 - timedelta(minutes=10)).isoformat(),
-            "slo_deadline_utc": dl4.isoformat(),
-            "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
-            "actual_controls": {"commerce_orders": 120, "weather_rows": 0},
-            "enforced_safety_verdict": "PASS",
-            "shadow_dq_verdict": "PASS",
-            "status": "SUCCESS",
-        },
-        # D5: completeness_ok explicitly False -> BAD_GATE_OR_TIMEOUT
-        {
-            "run_id": "r5",
-            "logical_date": (t0 + timedelta(days=5)).isoformat(),
-            "run_classification": "SCHEDULED",
-            "slo_qualifying": True,
-            "is_late_recovery": False,
-            "published_at": (dl5 - timedelta(minutes=10)).isoformat(),
-            "slo_deadline_utc": dl5.isoformat(),
-            "completeness_ok": False,
-            "enforced_safety_verdict": "PASS",
-            "shadow_dq_verdict": "PASS",
-            "status": "SUCCESS",
-        },
+    # ONE shared fixture table testing NULL completeness, contradictory controls (flag=True), normal, shifted/null deadlines, boundary & late cases against BOTH SQL and Python.
+    shared_fixture = [
+        # D0: Normal row at exact 10:00:00 ICT + null stored deadline -> GOOD in BOTH
+        (
+            "GOOD",
+            True,
+            {
+                "run_id": "r0",
+                "dag_run_id": "scheduled__d0",
+                "logical_date": t0.isoformat(),
+                "business_date": (t0 - timedelta(days=1)).isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": deadlines[0].isoformat(),
+                "slo_deadline_utc": None,
+                "completeness_ok": True,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": valid_act_json,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v0",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
+        # D1: Normal on-time row -> GOOD in BOTH
+        (
+            "GOOD",
+            False,
+            {
+                "run_id": "r1",
+                "dag_run_id": "scheduled__d1",
+                "logical_date": (t0 + timedelta(days=1)).isoformat(),
+                "business_date": t0.isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": (deadlines[1] - timedelta(minutes=20)).isoformat(),
+                "slo_deadline_utc": deadlines[1].isoformat(),
+                "completeness_ok": True,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": valid_act_json,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v1",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
+        # D2: NULL completeness_ok with matching controls -> BAD in BOTH (R1/F5 rule)
+        (
+            "BAD_GATE_OR_TIMEOUT",
+            False,
+            {
+                "run_id": "r2",
+                "dag_run_id": "scheduled__d2",
+                "logical_date": (t0 + timedelta(days=2)).isoformat(),
+                "business_date": (t0 + timedelta(days=1)).isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": (deadlines[2] - timedelta(minutes=15)).isoformat(),
+                "slo_deadline_utc": deadlines[2].isoformat(),
+                "completeness_ok": None,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": valid_act_json,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v2",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
+        # D3: completeness_ok=True BUT contradictory zero-weather controls -> BAD in BOTH (R1/F5 rule)
+        (
+            "BAD_GATE_OR_TIMEOUT",
+            False,
+            {
+                "run_id": "r3",
+                "dag_run_id": "scheduled__d3",
+                "logical_date": (t0 + timedelta(days=3)).isoformat(),
+                "business_date": (t0 + timedelta(days=2)).isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": (deadlines[3] - timedelta(minutes=15)).isoformat(),
+                "slo_deadline_utc": deadlines[3].isoformat(),
+                "completeness_ok": True,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": zero_weather_act_json,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v3",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
+        # D4: completeness_ok=True BUT missing actual controls while expected present -> BAD in BOTH
+        (
+            "BAD_GATE_OR_TIMEOUT",
+            False,
+            {
+                "run_id": "r4",
+                "dag_run_id": "scheduled__d4",
+                "logical_date": (t0 + timedelta(days=4)).isoformat(),
+                "business_date": (t0 + timedelta(days=3)).isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": (deadlines[4] - timedelta(minutes=15)).isoformat(),
+                "slo_deadline_utc": deadlines[4].isoformat(),
+                "completeness_ok": True,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": None,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v4",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
+        # D5: completeness_ok=False explicitly -> BAD_GATE_OR_TIMEOUT in BOTH
+        (
+            "BAD_GATE_OR_TIMEOUT",
+            False,
+            {
+                "run_id": "r5",
+                "dag_run_id": "scheduled__d5",
+                "logical_date": (t0 + timedelta(days=5)).isoformat(),
+                "business_date": (t0 + timedelta(days=4)).isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": (deadlines[5] - timedelta(minutes=10)).isoformat(),
+                "slo_deadline_utc": deadlines[5].isoformat(),
+                "completeness_ok": False,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": valid_act_json,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v5",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
+        # D6: Shifted stored deadline (11:00 ICT) + 10:30 publish + stale is_late_recovery=False -> BAD_LATE_RECOVERY
+        (
+            "BAD_LATE_RECOVERY",
+            True,
+            {
+                "run_id": "r6",
+                "dag_run_id": "scheduled__d6",
+                "logical_date": (t0 + timedelta(days=6)).isoformat(),
+                "business_date": (t0 + timedelta(days=5)).isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": (deadlines[6] + timedelta(minutes=30)).isoformat(),
+                "slo_deadline_utc": (deadlines[6] + timedelta(hours=1)).isoformat(),
+                "completeness_ok": True,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": valid_act_json,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v6",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
+        # D7: Shifted stored deadline (11:00 ICT) + early 09:50 publish -> rejected as inconsistent stored deadline
+        (
+            "BAD_GATE_OR_TIMEOUT",
+            True,
+            {
+                "run_id": "r7",
+                "dag_run_id": "scheduled__d7",
+                "logical_date": (t0 + timedelta(days=7)).isoformat(),
+                "business_date": (t0 + timedelta(days=6)).isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": (deadlines[7] - timedelta(minutes=10)).isoformat(),
+                "slo_deadline_utc": (deadlines[7] + timedelta(hours=1)).isoformat(),
+                "completeness_ok": True,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": valid_act_json,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v7",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
+        # D8: 10:00:01 ICT -> BAD_LATE_RECOVERY
+        (
+            "BAD_LATE_RECOVERY",
+            False,
+            {
+                "run_id": "r8",
+                "dag_run_id": "scheduled__d8",
+                "logical_date": (t0 + timedelta(days=8)).isoformat(),
+                "business_date": (t0 + timedelta(days=7)).isoformat(),
+                "run_classification": "SCHEDULED",
+                "slo_qualifying": True,
+                "is_late_recovery": False,
+                "published_at": (deadlines[8] + timedelta(seconds=1)).isoformat(),
+                "slo_deadline_utc": deadlines[8].isoformat(),
+                "completeness_ok": True,
+                "expected_controls_json": valid_exp_json,
+                "actual_controls_json": valid_act_json,
+                "enforced_safety_verdict": "PASS",
+                "shadow_dq_verdict": "PASS",
+                "publication_version": "v8",
+                "status": "SUCCESS",
+                "billed_bytes": 100,
+                "estimated_cost_usd": 0.01,
+            },
+        ),
     ]
-    assert evaluate_run_completeness({"weather_rows": 3}, {"weather_rows": 0}) is False
-    assert evaluate_run_completeness({"weather_rows": 3}, {"weather_rows": 3}) is True
 
-    scorecard = evaluate_soak_scorecard(t0, rows)
-    assert scorecard.days[0].scheduled_day_status == "GOOD"
-    assert scorecard.days[0].deadline_mismatch is True
-    assert scorecard.days[1].scheduled_day_status == "BAD_LATE_RECOVERY"
-    assert scorecard.days[1].deadline_mismatch is True
-    assert scorecard.days[2].scheduled_day_status == "BAD_GATE_OR_TIMEOUT"
-    assert scorecard.days[2].deadline_mismatch is True
-    assert scorecard.days[3].scheduled_day_status == "BAD_LATE_RECOVERY"
-    assert scorecard.days[3].deadline_mismatch is False
-    assert scorecard.days[4].scheduled_day_status == "BAD_GATE_OR_TIMEOUT"
-    assert scorecard.days[4].completeness_ok is False
-    assert scorecard.days[5].scheduled_day_status == "BAD_GATE_OR_TIMEOUT"
-    assert scorecard.days[6].scheduled_day_status == "MISSING_METADATA"
+    # Direct Python helper checks for null flag & decoded contradictory controls
+    assert evaluate_run_completeness({"weather_rows": 3}, {"weather_rows": 3}, explicit_flag=None) is False
+    assert evaluate_run_completeness({"weather_rows": 3}, {"weather_rows": 0}, explicit_flag=True) is False
+    assert evaluate_run_completeness({"weather_rows": 3}, {"weather_rows": 3}, explicit_flag=True) is True
 
-    model_sql = (DBT_ROOT / "models" / "soak" / "mart_ops_slo_daily.sql").read_text(encoding="utf-8")
-    for required_sql in (
-        "authoritative_slo_deadline_utc",
-        "TIME(10, 0, 0)",
-        "COALESCE(sp.completeness_ok, FALSE) AS completeness_ok",
-        "inconsistent_stored_deadline",
-        "deadline_mismatch",
-        "sp.published_at > s.authoritative_slo_deadline_utc",
-    ):
-        assert required_sql in model_sql
+    raw_rows = [row for _, _, row in shared_fixture]
+    py_scorecard = evaluate_soak_scorecard(t0, raw_rows)
 
+    sql_query, columns = _render_sqlite_parity_query(t0)
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.execute(f"CREATE TABLE run_metadata ({', '.join(columns)})")
+    for row in raw_rows:
+        db.execute(
+            f"INSERT INTO run_metadata VALUES ({', '.join('?' for _ in columns)})",
+            [_normalize_sql_value(row.get(col)) for col in columns],
+        )
+    sql_rows = [dict(r) for r in db.execute(sql_query)]
+    assert len(sql_rows) == 14
+
+    # Every day D0..D13 MUST match identically between transpiled production SQL and Python!
+    for day_idx in range(14):
+        py_day = py_scorecard.days[day_idx]
+        sql_day = sql_rows[day_idx]
+        assert bool(sql_day["is_good_slo_day"]) == py_day.is_good_slo_day, f"day {day_idx}"
+        assert sql_day["scheduled_day_status"] == py_day.scheduled_day_status, f"day {day_idx}"
+        assert bool(sql_day["deadline_mismatch"]) == py_day.deadline_mismatch, f"day {day_idx}"
+        if day_idx < len(shared_fixture):
+            expected_status, expected_mismatch, _ = shared_fixture[day_idx]
+            assert py_day.scheduled_day_status == expected_status
+            assert py_day.deadline_mismatch is expected_mismatch
+        else:
+            assert py_day.scheduled_day_status == "MISSING_METADATA"
+
+    # Verify decoded contradictory controls in Python also match serialized contradiction
+    py_decoded_contradiction = evaluate_soak_scorecard(
+        t0,
+        [
+            {
+                **shared_fixture[0][2],
+                "slo_deadline_utc": deadlines[0].isoformat(),
+                "expected_controls_json": None,
+                "actual_controls_json": None,
+                "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+                "actual_controls": {"commerce_orders": 120, "weather_rows": 0},
+                "completeness_ok": True,
+            }
+        ],
+    )
+    assert py_decoded_contradiction.days[0].scheduled_day_status == "BAD_GATE_OR_TIMEOUT"
+
+    # Execute actual 14-row _m5_soak_unit_tests.yml fixture against both transpiled SQL and Python
     unit_doc = yaml.safe_load(
         (DBT_ROOT / "models" / "soak" / "_m5_soak_unit_tests.yml").read_text(encoding="utf-8")
     )
+    unit_given = unit_doc["unit_tests"][0]["given"][0]["rows"]
     expect_rows = unit_doc["unit_tests"][0]["expect"]["rows"]
     assert len(expect_rows) == 14
+    db_unit = sqlite3.connect(":memory:")
+    db_unit.row_factory = sqlite3.Row
+    db_unit.execute(f"CREATE TABLE run_metadata ({', '.join(columns)})")
+    for row in unit_given:
+        db_unit.execute(
+            f"INSERT INTO run_metadata VALUES ({', '.join('?' for _ in columns)})",
+            [_normalize_sql_value(row.get(col)) for col in columns],
+        )
+    sql_unit_rows = [dict(r) for r in db_unit.execute(sql_query)]
+    assert len(sql_unit_rows) == 14
+    py_unit = evaluate_soak_scorecard(t0, unit_given)
+    for i, (exp, sql_r) in enumerate(zip(expect_rows, sql_unit_rows)):
+        assert bool(sql_r["is_good_slo_day"]) is exp["is_good_slo_day"], f"SQL row {i}"
+        assert sql_r["scheduled_day_status"] == exp["scheduled_day_status"], f"SQL row {i}"
+        assert sql_r["cumulative_bad_days"] == exp["cumulative_bad_days"], f"SQL row {i}"
+        assert py_unit.days[i].is_good_slo_day is exp["is_good_slo_day"], f"Py row {i}"
+        assert py_unit.days[i].scheduled_day_status == exp["scheduled_day_status"], f"Py row {i}"
     assert [r["cumulative_bad_days"] for r in expect_rows] == list(range(14))
     assert expect_rows[0]["scheduled_day_status"] == "GOOD"
     assert expect_rows[1]["scheduled_day_status"] == "BAD_LATE_RECOVERY"

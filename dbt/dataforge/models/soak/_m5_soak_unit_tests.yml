@@ -17,6 +17,8 @@ unit_tests:
             published_at: '2026-12-05 02:40:00+00:00'
             slo_deadline_utc: '2026-12-05 03:00:00+00:00'
             completeness_ok: true
+            expected_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            actual_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
             enforced_safety_verdict: PASS
             shadow_dq_verdict: WARN
             publication_version: v-d0
@@ -33,6 +35,8 @@ unit_tests:
             published_at: '2026-12-06 03:20:00+00:00'
             slo_deadline_utc: '2026-12-06 03:00:00+00:00'
             completeness_ok: true
+            expected_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            actual_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
             enforced_safety_verdict: PASS
             shadow_dq_verdict: PASS
             publication_version: v-d1
@@ -49,6 +53,8 @@ unit_tests:
             published_at: '2026-12-06 04:00:00+00:00'
             slo_deadline_utc: '2026-12-06 03:00:00+00:00'
             completeness_ok: true
+            expected_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            actual_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
             enforced_safety_verdict: PASS
             shadow_dq_verdict: PASS
             publication_version: v-d1r

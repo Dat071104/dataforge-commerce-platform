@@ -36,6 +36,8 @@ raw_runs AS (
         published_at,
         slo_deadline_utc,
         completeness_ok,
+        expected_controls_json,
+        actual_controls_json,
         enforced_safety_verdict,
         shadow_dq_verdict,
         publication_version,
@@ -57,6 +59,8 @@ scheduled_primary AS (
         slo_deadline_utc,
         slo_qualifying,
         is_late_recovery,
+        expected_controls_json,
+        actual_controls_json,
         publication_version,
         billed_bytes,
         estimated_cost_usd
@@ -89,7 +93,82 @@ evaluated_raw AS (
         sp.run_id AS scheduled_run_id,
         sp.published_at,
         sp.slo_deadline_utc AS stored_slo_deadline_utc,
-        COALESCE(sp.completeness_ok, FALSE) AS completeness_ok,
+        COALESCE(
+            sp.run_id IS NOT NULL
+            AND sp.completeness_ok = TRUE
+            AND NOT (
+                (
+                    sp.expected_controls_json IS NOT NULL
+                    AND TRIM(sp.expected_controls_json) != ''
+                )
+                AND (
+                    sp.actual_controls_json IS NULL
+                    OR TRIM(sp.actual_controls_json) = ''
+                    OR (
+                        JSON_VALUE(
+                            sp.expected_controls_json, '$.commerce_orders'
+                        ) IS NOT NULL
+                        AND (
+                            SAFE_CAST(
+                                JSON_VALUE(
+                                    sp.actual_controls_json,
+                                    '$.commerce_orders'
+                                ) AS INT64
+                            ) IS NULL
+                            OR SAFE_CAST(
+                                JSON_VALUE(
+                                    sp.actual_controls_json,
+                                    '$.commerce_orders'
+                                ) AS INT64
+                            ) < SAFE_CAST(
+                                JSON_VALUE(
+                                    sp.expected_controls_json,
+                                    '$.commerce_orders'
+                                ) AS INT64
+                            )
+                        )
+                    )
+                    OR (
+                        JSON_VALUE(
+                            sp.expected_controls_json, '$.weather_rows'
+                        ) IS NOT NULL
+                        AND (
+                            SAFE_CAST(
+                                JSON_VALUE(
+                                    sp.actual_controls_json, '$.weather_rows'
+                                ) AS INT64
+                            ) IS NULL
+                            OR SAFE_CAST(
+                                JSON_VALUE(
+                                    sp.actual_controls_json, '$.weather_rows'
+                                ) AS INT64
+                            ) < SAFE_CAST(
+                                JSON_VALUE(
+                                    sp.expected_controls_json, '$.weather_rows'
+                                ) AS INT64
+                            )
+                        )
+                    )
+                )
+            )
+            AND NOT (
+                sp.actual_controls_json IS NOT NULL
+                AND TRIM(sp.actual_controls_json) != ''
+                AND (
+                    SAFE_CAST(
+                        JSON_VALUE(
+                            sp.actual_controls_json, '$.commerce_orders'
+                        ) AS INT64
+                    ) <= 0
+                    OR SAFE_CAST(
+                        JSON_VALUE(
+                            sp.actual_controls_json, '$.weather_rows'
+                        ) AS INT64
+                    ) <= 0
+                )
+            ),
+            FALSE
+        ) AS completeness_ok,
         COALESCE(sp.status, 'MISSING') AS scheduled_run_status,
         COALESCE(
             sp.enforced_safety_verdict, 'MISSING'

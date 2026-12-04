@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -54,27 +55,62 @@ def _parse_optional_ts(raw: Any) -> datetime | None:
     return None
 
 
+def _decode_controls(
+    decoded: Any, raw_json: Any
+) -> tuple[bool, dict[str, Any] | None]:
+    if isinstance(decoded, dict):
+        return True, decoded
+    if decoded is not None:
+        return True, None
+    if isinstance(raw_json, str) and raw_json.strip():
+        try:
+            loaded = json.loads(raw_json)
+        except (ValueError, TypeError):
+            return True, None
+        return (True, loaded) if isinstance(loaded, dict) else (True, None)
+    if raw_json is not None and raw_json != "":
+        return True, None
+    return False, None
+
+
 def evaluate_run_completeness(
     expected_controls: Any = None,
     actual_controls: Any = None,
     *,
+    expected_controls_json: Any = None,
+    actual_controls_json: Any = None,
     explicit_flag: Any = None,
 ) -> bool:
-    """Return True iff explicit flag is not False and all expected domain controls met counts."""
-    if explicit_flag is False:
+    """Return True iff explicit_flag is strictly True and controls are non-contradictory."""
+    if explicit_flag is not True:
         return False
-    if isinstance(expected_controls, dict):
-        if not isinstance(actual_controls, dict):
+    has_exp, exp = _decode_controls(expected_controls, expected_controls_json)
+    has_act, act = _decode_controls(actual_controls, actual_controls_json)
+    if has_exp:
+        if exp is None or not has_act or act is None:
             return False
-        for key, expected_val in expected_controls.items():
+        for key, expected_val in exp.items():
+            raw_act = act.get(key)
+            if isinstance(expected_val, bool) or isinstance(raw_act, bool) or raw_act is None:
+                return False
             try:
                 exp_num = int(expected_val)
-                act_num = int(actual_controls.get(key, 0))
+                act_num = int(raw_act)
             except (TypeError, ValueError):
                 return False
             if act_num < exp_num:
                 return False
-    return bool(explicit_flag if explicit_flag is not None else True)
+    if has_act:
+        if act is None:
+            return False
+        for required_domain_key in ("commerce_orders", "weather_rows"):
+            if required_domain_key in act and act[required_domain_key] is not None:
+                try:
+                    if int(act[required_domain_key]) <= 0:
+                        return False
+                except (TypeError, ValueError):
+                    return False
+    return True
 
 
 def evaluate_soak_scorecard(
@@ -148,6 +184,8 @@ def evaluate_soak_scorecard(
         completeness_ok = evaluate_run_completeness(
             primary.get("expected_controls"),
             primary.get("actual_controls"),
+            expected_controls_json=primary.get("expected_controls_json"),
+            actual_controls_json=primary.get("actual_controls_json"),
             explicit_flag=primary.get("completeness_ok"),
         )
         safety = str(primary.get("enforced_safety_verdict") or "MISSING")

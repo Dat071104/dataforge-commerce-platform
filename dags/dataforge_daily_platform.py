@@ -20,7 +20,12 @@ from airflow.sdk import (
 )
 from airflow.timetables.trigger import CronTriggerTimetable
 
-from dataforge.soak.adapters import MockSoakBoundaries, require_authorized_live_boundaries
+from dataforge.soak.adapters import (
+    MockSoakBoundaries,
+    build_fallback_run_spec,
+    derive_upstream_terminal_outcome,
+    require_authorized_live_boundaries,
+)
 from dataforge.soak.platform import (
     DOMAINS,
     build_run_spec,
@@ -72,20 +77,44 @@ def _get_boundaries(payload: dict[str, Any]) -> MockSoakBoundaries:
     return MockSoakBoundaries()
 
 
+def _safe_current_context() -> dict[str, Any]:
+    try:
+        ctx = get_current_context()
+        return ctx if isinstance(ctx, dict) else {}
+    except Exception:
+        return {}
+
+
 def local_soak_failure_log(context: dict[str, Any]) -> None:
-    """Emit redacted local failure metadata without leaking payloads or secrets."""
+    """Emit redacted local failure metadata and record non-secret terminal event XCom."""
     ti = context.get("task_instance")
     dag_run = context.get("dag_run")
     exc = context.get("exception")
+    err_class = type(exc).__name__ if exc is not None else None
+    is_timeout = bool(err_class and "timeout" in err_class.lower())
+    task_id = getattr(ti, "task_id", None)
     payload = {
         "event_type": "SOAK_TASK_FAILED",
         "phase": "m5",
         "dag_id": getattr(dag_run, "dag_id", DAG_ID),
         "run_id": getattr(dag_run, "run_id", None),
-        "task_id": getattr(ti, "task_id", None),
+        "task_id": task_id,
         "try_number": getattr(ti, "try_number", None),
-        "error_class": type(exc).__name__ if exc is not None else None,
+        "error_class": err_class,
+        "timed_out": is_timeout,
     }
+    if ti is not None and callable(getattr(ti, "xcom_push", None)):
+        try:
+            ti.xcom_push(
+                key="soak_terminal_event",
+                value={
+                    "task_id": task_id,
+                    "error_class": err_class,
+                    "timed_out": is_timeout,
+                },
+            )
+        except Exception:
+            pass
     _LOGGER.error("DATAFORGE_SOAK_FAILURE %s", json.dumps(payload, sort_keys=True))
 
 
@@ -244,9 +273,23 @@ def dataforge_daily_platform() -> None:
         execution_timeout=timedelta(minutes=5),
     )
     def write_run_metadata(
-        spec_payload: dict[str, Any], publish_result: dict[str, Any] | None = None
+        spec_payload: dict[str, Any] | None = None,
+        publish_result: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return _get_boundaries(spec_payload).persist_run_metadata(spec_payload, publish_result)
+        ctx = _safe_current_context()
+        terminal_status, terminal_error, upstream_verdicts = derive_upstream_terminal_outcome(
+            ctx, spec_payload_missing=(spec_payload is None)
+        )
+        resolved_spec = (
+            dict(spec_payload)
+            if isinstance(spec_payload, dict)
+            else build_fallback_run_spec(ctx)
+        )
+        if terminal_status is not None:
+            resolved_spec["upstream_status"] = terminal_status
+            resolved_spec["upstream_error"] = terminal_error
+            resolved_spec["upstream_gate_verdicts"] = upstream_verdicts
+        return _get_boundaries(resolved_spec).persist_run_metadata(resolved_spec, publish_result)
 
     @task(
         task_id="notify_soak_status",
