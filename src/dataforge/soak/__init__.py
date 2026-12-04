@@ -31,6 +31,15 @@ from .platform import (
     run_local_dry_run,
     validate_soak_dataset,
 )
+from .slo_report import (
+    SLO_TARGET_GOOD_DAYS,
+    SOAK_WINDOW_DAYS,
+    SloDayEvaluation,
+    SloScorecard,
+    evaluate_soak_scorecard,
+    render_slo_chart_svg,
+    write_illustrative_slo_chart,
+)
 
 __all__ = [
     "ALLOWED_SOAK_DATASETS",
@@ -44,6 +53,10 @@ __all__ = [
     "DailyRunSpec",
     "RunClockDecision",
     "RunMetadataRecord",
+    "SLO_TARGET_GOOD_DAYS",
+    "SOAK_WINDOW_DAYS",
+    "SloDayEvaluation",
+    "SloScorecard",
     "SoakBoundaryError",
     "WapCheckpointState",
     "apply_wap_publication_or_noop",
@@ -52,12 +65,15 @@ __all__ = [
     "classify_soak_run",
     "compute_slo_deadline",
     "evaluate_pre_materialization_scalar",
+    "evaluate_soak_scorecard",
     "is_canonical_logical_date",
     "reconcile_typed_equality",
+    "render_slo_chart_svg",
     "require_authorized_live_boundaries",
     "resolve_domain_stage_tasks",
     "run_local_dry_run",
     "validate_soak_bucket",
     "validate_soak_dataset",
     "validate_weather_cloud_run_job",
+    "write_illustrative_slo_chart",
 ]

@@ -108,7 +108,7 @@ models:
 unit_tests:
   - name: mart_weather_calendar_windows_handle_gaps
     config:
-      enabled: "{{ target.name != 'm3_dev' }}"
+      enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] }}"
     description: >-
       Calendar windows must not stretch to include older observations when an
       observation date is missing. The fixture also has one complete 30-day
@@ -125,7 +125,7 @@ unit_tests:
 exposures:
   - name: weather_province_daily_demo
     config:
-      enabled: "{{ target.name != 'm3_dev' }}"
+      enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] }}"
     label: Province Daily Weather Demo
     type: dashboard
     maturity: low
