@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import date, timedelta
 from typing import Any
 
@@ -28,7 +29,18 @@ from dataforge.soak.platform import (
 
 DAG_ID = "dataforge_daily_platform"
 TIMEZONE = "Asia/Ho_Chi_Minh"
+DEFAULT_SOAK_START_DATE = "2026-12-05"
 _LOGGER = logging.getLogger("airflow.task")
+
+
+def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
+    """Resolve tz-aware DAG start_date from DATAFORGE_SOAK_START_DATE or safe default."""
+    candidate = (raw_value if raw_value is not None else os.environ.get("DATAFORGE_SOAK_START_DATE", "")).strip()
+    target = candidate or DEFAULT_SOAK_START_DATE
+    parsed = pendulum.parse(target, tz=TIMEZONE)
+    if not hasattr(parsed, "year"):
+        raise ValueError(f"Invalid DATAFORGE_SOAK_START_DATE: {target!r}")
+    return pendulum.datetime(int(parsed.year), int(parsed.month), int(parsed.day), 9, 0, tz=TIMEZONE)
 
 
 def _require_skeleton_dry_run(payload: dict[str, Any]) -> None:
@@ -72,7 +84,7 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
     dag_id=DAG_ID,
     description="M5 daily soak orchestrator skeleton across commerce and weather domains.",
     schedule=CronTriggerTimetable("0 9 * * *", timezone=TIMEZONE),
-    start_date=pendulum.datetime(2026, 12, 5, 9, 0, tz=TIMEZONE),
+    start_date=_resolve_soak_start_date(),
     catchup=False,
     max_active_runs=1,
     max_active_tasks=2,

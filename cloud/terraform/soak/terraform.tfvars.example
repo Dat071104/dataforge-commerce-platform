@@ -1,6 +1,8 @@
 # Sanitized example configuration for cloud/terraform/soak.
 # Copy to a private *.tfvars file outside version control before planning.
 # Supply real project/billing/channel IDs and write-only secret payloads privately.
+# Note: airflow_secret_payloads is ephemeral=true, so `terraform apply <plan>` needs
+# the ephemeral secret payloads supplied again via `-var-file` or TF_VAR_*.
 
 project_id   = "your-gcp-project-id"
 region       = "us-central1"

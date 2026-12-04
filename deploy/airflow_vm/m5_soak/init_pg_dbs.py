@@ -7,6 +7,21 @@ import os
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
+
+
+def build_role_ddl(role_name: str, password: str, *, exists: bool) -> sql.Composed:
+    """Compose CREATE/ALTER ROLE DDL with identifier + quoted literal (PG rejects $1 in DDL)."""
+    role_ident = sql.Identifier(role_name)
+    pw_literal = sql.Literal(password)
+    if not exists:
+        return sql.SQL(
+            "CREATE ROLE {role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {pw}"
+        ).format(role=role_ident, pw=pw_literal)
+    return sql.SQL("ALTER ROLE {role} WITH PASSWORD {pw}").format(
+        role=role_ident,
+        pw=pw_literal,
+    )
 
 
 def ensure_soak_source_database(
@@ -22,24 +37,28 @@ def ensure_soak_source_database(
     if not admin_password or not source_password:
         raise RuntimeError("Database secret payloads must be non-empty")
 
-    conninfo = (
-        f"host={host} port={port} dbname=postgres user=airflow "
-        f"password={admin_password} connect_timeout=10"
-    )
-    with psycopg.connect(conninfo, autocommit=True) as conn:
+    with psycopg.connect(
+        host=host,
+        port=port,
+        dbname="postgres",
+        user="airflow",
+        password=admin_password,
+        connect_timeout=10,
+        autocommit=True,
+    ) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'commerce_app'")
-            if cur.fetchone() is None:
-                cur.execute(
-                    "CREATE ROLE commerce_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %s",
-                    (source_password,),
-                )
-            else:
-                cur.execute("ALTER ROLE commerce_app WITH PASSWORD %s", (source_password,))
+            role_exists = cur.fetchone() is not None
+            cur.execute(build_role_ddl("commerce_app", source_password, exists=role_exists))
 
             cur.execute("SELECT 1 FROM pg_database WHERE datname = 'commerce_source'")
             if cur.fetchone() is None:
-                cur.execute("CREATE DATABASE commerce_source OWNER commerce_app")
+                cur.execute(
+                    sql.SQL("CREATE DATABASE {db} OWNER {owner}").format(
+                        db=sql.Identifier("commerce_source"),
+                        owner=sql.Identifier("commerce_app"),
+                    )
+                )
             cur.execute("REVOKE ALL ON DATABASE commerce_source FROM PUBLIC")
             cur.execute("REVOKE ALL ON DATABASE airflow FROM commerce_app")
 
