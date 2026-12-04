@@ -236,7 +236,10 @@ resource "google_compute_instance" "airflow" {
       dataforge-weather-cloud-enabled = tostring(var.weather_cloud_enabled)
       destroy_by                      = var.destroy_by
     },
-    var.soak_token != null ? { dataforge-soak-token = var.soak_token } : {},
+    var.soak_token != null ? {
+      dataforge-soak-token      = var.soak_token
+      dataforge-soak-start-date = var.schedule_start_time != null ? formatdate("YYYY-MM-DD", timeadd(var.schedule_start_time, "7h")) : "2026-12-05"
+    } : {},
   )
 
   metadata_startup_script = local.airflow_startup_script

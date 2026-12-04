@@ -5,21 +5,25 @@ from __future__ import annotations
 import importlib
 import sys
 import types
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+import yaml
 
 from dataforge.soak.platform import (
     DOMAINS,
     ORDERED_STAGES,
     PROTECTED_DATASETS,
     build_run_spec,
+    compute_slo_deadline,
     resolve_domain_stage_tasks,
     run_local_dry_run,
     validate_soak_dataset,
 )
+from deploy.airflow_vm.m5_soak import bootstrap_soak
 
 
 def _install_airflow_sdk_stub(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -67,7 +71,10 @@ def _install_airflow_sdk_stub(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]
     pendulum_mod = types.ModuleType("pendulum")
 
     sdk_mod.DeadlineAlert = lambda **kw: ("DeadlineAlert", kw)  # type: ignore[attr-defined]
-    sdk_mod.DeadlineReference = types.SimpleNamespace(DAGRUN_QUEUED_AT="DAGRUN_QUEUED_AT")  # type: ignore[attr-defined]
+    sdk_mod.DeadlineReference = types.SimpleNamespace(
+        DAGRUN_LOGICAL_DATE="DAGRUN_LOGICAL_DATE",
+        DAGRUN_QUEUED_AT="DAGRUN_QUEUED_AT",
+    )  # type: ignore[attr-defined]
     sdk_mod.Param = lambda default, **kw: ("Param", default, kw)  # type: ignore[attr-defined]
     sdk_mod.SyncCallback = lambda fn: ("SyncCallback", fn)  # type: ignore[attr-defined]
     sdk_mod.dag = fake_dag  # type: ignore[attr-defined]
@@ -165,6 +172,9 @@ def test_daily_platform_dag_skeleton_integrity_and_live_guard(
     assert dag_kwargs["default_args"]["retries"] == 1
     assert dag_kwargs["default_args"]["execution_timeout"] == timedelta(minutes=20)
     assert dag_kwargs["deadline"][0] == "DeadlineAlert"
+    deadline_cfg = dag_kwargs["deadline"][1]
+    assert deadline_cfg["reference"] == "DAGRUN_LOGICAL_DATE"
+    assert deadline_cfg["interval"] == timedelta(minutes=60)
 
     tasks = captured["tasks"]
     expected_tasks = {
@@ -214,3 +224,72 @@ def test_r8_dag_start_date_tracks_config_with_safe_default(
     assert dag_mod._resolve_soak_start_date("") == datetime(
         2026, 12, 5, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
     )
+
+
+def test_d2_d3_bootstrap_compose_env_start_date_and_fixed_1000_ict_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # D2: verify metadata -> bootstrap _compose_environment -> compose.soak.yaml -> DAG start_date
+    valid_img = (
+        "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:" + ("a" * 64)
+    )
+    meta = {
+        "project/project-id": "demo-project",
+        "instance/service-accounts/default/email": "dataforge-m5-airflow-m5token1@demo-project.iam.gserviceaccount.com",
+        "instance/attributes/dataforge-soak-token": "m5token1",
+        "instance/attributes/dataforge-airflow-image": valid_img,
+        "instance/attributes/dataforge-weather-cloud-enabled": "false",
+        "instance/attributes/dataforge-soak-start-date": "2026-12-01",
+    }
+    monkeypatch.setattr(
+        bootstrap_soak,
+        "_metadata",
+        lambda path, *, optional=False: meta.get(path),
+    )
+    proj, email, token, img, cloud, start_date = bootstrap_soak._validate_soak_vm_identity()
+    runtime_env = bootstrap_soak._compose_environment(
+        project_id=proj,
+        email=email,
+        image=img,
+        run_token=token,
+        cloud_enabled=cloud,
+        soak_start_date=start_date,
+    )
+    assert runtime_env["DATAFORGE_SOAK_START_DATE"] == "2026-12-01"
+
+    compose_path = Path(__file__).resolve().parents[1] / "deploy" / "airflow_vm" / "m5_soak" / "compose.soak.yaml"
+    compose_doc = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    for svc in ("airflow-scheduler", "airflow-dag-processor"):
+        raw_expr = compose_doc["services"][svc]["environment"]["DATAFORGE_SOAK_START_DATE"]
+        assert raw_expr == "${DATAFORGE_SOAK_START_DATE:-2026-12-05}"
+        interpolated = runtime_env.get("DATAFORGE_SOAK_START_DATE", "2026-12-05")
+        monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", interpolated)
+        captured = _install_airflow_sdk_stub(monkeypatch)
+        sys.modules.pop("dags.dataforge_daily_platform", None)
+        dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+        assert captured["dag_kwargs"]["start_date"] == datetime(
+            2026, 12, 1, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
+        )
+
+    # D3: fixed 10:00 ICT (03:00 UTC) SLO deadline for on-time, late-queued, and manual runs
+    ict = ZoneInfo("Asia/Ho_Chi_Minh")
+    logical_sched = datetime(2026, 12, 5, 9, 0, tzinfo=ict)
+    queued_ontime = datetime(2026, 12, 5, 9, 0, tzinfo=ict)
+    queued_late = datetime(2026, 12, 5, 9, 30, tzinfo=ict)
+    deadline_cfg = captured["dag_kwargs"]["deadline"][1]
+    assert deadline_cfg["reference"] == "DAGRUN_LOGICAL_DATE"
+    assert logical_sched + deadline_cfg["interval"] == datetime(2026, 12, 5, 10, 0, tzinfo=ict)
+
+    for queued in (queued_ontime, queued_late):
+        dl_ict, dl_utc = dag_mod.resolve_dag_deadline(logical_sched, queued)
+        assert dl_ict == datetime(2026, 12, 5, 10, 0, tzinfo=ict)
+        assert dl_utc == datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc)
+
+    manual_late = datetime(2026, 12, 5, 9, 30, tzinfo=ict)
+    dl_ict_manual, dl_utc_manual = compute_slo_deadline(manual_late)
+    assert dl_ict_manual == datetime(2026, 12, 5, 10, 0, tzinfo=ict)
+    assert dl_utc_manual == datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc)
+
+    dry = run_local_dry_run(date(2026, 12, 5))
+    assert dry["heartbeat_event"]["slo_deadline_ict"] == "2026-12-05T10:00:00+07:00"
+    assert dry["heartbeat_event"]["slo_deadline_utc"] == "2026-12-05T03:00:00Z"

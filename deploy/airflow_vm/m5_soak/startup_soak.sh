@@ -2,11 +2,26 @@
 set -Eeuo pipefail
 
 LOG_TAG=dataforge-m5-soak-startup
+_CLEANUP_BUNDLE_CONTAINER=""
+_CLEANUP_AUTH_DIR=""
 
 metadata() {
   curl --fail --silent --show-error \
     -H 'Metadata-Flavor: Google' \
     "http://metadata.google.internal/computeMetadata/v1/$1"
+}
+
+cleanup_bundle_container() {
+  if [[ -n "${_CLEANUP_BUNDLE_CONTAINER:-}" ]]; then
+    docker rm -f "${_CLEANUP_BUNDLE_CONTAINER}" >/dev/null 2>&1 || true
+  fi
+}
+
+cleanup_registry_auth() {
+  if [[ -n "${_CLEANUP_AUTH_DIR:-}" ]]; then
+    rm -rf -- "${_CLEANUP_AUTH_DIR}"
+  fi
+  unset DOCKER_CONFIG TOKEN TOKEN_JSON || true
 }
 
 ensure_runtime_packages() {
@@ -83,9 +98,7 @@ extract_runtime_bundle() {
   local service_target="${4:-/etc/systemd/system/dataforge-airflow-soak.service}"
 
   install -d -m 0755 "$install_dir"
-  cleanup_bundle_container() {
-    docker rm -f "$bundle_container" >/dev/null 2>&1 || true
-  }
+  _CLEANUP_BUNDLE_CONTAINER="$bundle_container"
   trap cleanup_bundle_container EXIT
   cleanup_bundle_container
 
@@ -97,6 +110,7 @@ extract_runtime_bundle() {
   docker cp "$bundle_container:/opt/dataforge/airflow_vm/fab_admin_bootstrap.py" "$install_dir/fab_admin_bootstrap.py"
   docker cp "$bundle_container:/opt/dataforge/airflow_vm/m5_soak/dataforge-airflow-soak.service" "$service_target"
   cleanup_bundle_container
+  _CLEANUP_BUNDLE_CONTAINER=""
   trap - EXIT
 }
 
@@ -142,10 +156,7 @@ main() {
 
   install -d -m 0700 "$auth_dir"
   export DOCKER_CONFIG="$auth_dir"
-  cleanup_registry_auth() {
-    rm -rf -- "$auth_dir"
-    unset DOCKER_CONFIG TOKEN TOKEN_JSON
-  }
+  _CLEANUP_AUTH_DIR="$auth_dir"
   trap cleanup_registry_auth EXIT
   TOKEN_JSON="$(metadata instance/service-accounts/default/token)"
   TOKEN="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<<"$TOKEN_JSON")"
@@ -158,6 +169,7 @@ main() {
   docker pull "$image"
   docker logout "https://${registry}" >/dev/null 2>&1 || true
   cleanup_registry_auth
+  _CLEANUP_AUTH_DIR=""
   trap - EXIT
 
   extract_runtime_bundle "$image" "$install_dir" "$bundle_container" /etc/systemd/system/dataforge-airflow-soak.service

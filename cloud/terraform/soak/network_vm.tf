@@ -162,6 +162,7 @@ resource "google_compute_instance" "soak_airflow" {
     dataforge-airflow-image         = var.airflow_image
     dataforge-weather-cloud-enabled = tostring(var.airflow_dag_enabled)
     dataforge-soak-token            = var.run_token
+    dataforge-soak-start-date       = local.soak_start_date
     soak-e-timestamp                = local.e_timestamp
     soak-r-timestamp                = local.r_timestamp
   }

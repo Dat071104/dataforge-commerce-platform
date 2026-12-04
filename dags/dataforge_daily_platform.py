@@ -23,6 +23,7 @@ from airflow.timetables.trigger import CronTriggerTimetable
 from dataforge.soak.platform import (
     DOMAINS,
     build_run_spec,
+    compute_slo_deadline,
     resolve_domain_stage_tasks,
     run_local_dry_run,
 )
@@ -30,7 +31,17 @@ from dataforge.soak.platform import (
 DAG_ID = "dataforge_daily_platform"
 TIMEZONE = "Asia/Ho_Chi_Minh"
 DEFAULT_SOAK_START_DATE = "2026-12-05"
+SLO_DEADLINE_INTERVAL = timedelta(minutes=60)
 _LOGGER = logging.getLogger("airflow.task")
+
+
+def resolve_dag_deadline(
+    logical_date: Any,
+    queued_at: Any | None = None,
+) -> tuple[Any, Any]:
+    """Return fixed 10:00 ICT (and UTC) SLO deadline on the run's logical date regardless of queue delay."""
+    _ = queued_at
+    return compute_slo_deadline(logical_date)
 
 
 def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
@@ -90,8 +101,8 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
     max_active_tasks=2,
     dagrun_timeout=timedelta(hours=2),
     deadline=DeadlineAlert(
-        reference=DeadlineReference.DAGRUN_QUEUED_AT,
-        interval=timedelta(minutes=60),
+        reference=DeadlineReference.DAGRUN_LOGICAL_DATE,
+        interval=SLO_DEADLINE_INTERVAL,
         callback=SyncCallback(local_soak_deadline_log),
     ),
     is_paused_upon_creation=True,
@@ -136,6 +147,12 @@ def dataforge_daily_platform() -> None:
             "dag_run_id": spec.dag_run_id,
             "logical_date": spec.logical_date.isoformat(),
             "business_date": spec.business_date.isoformat(),
+            "slo_deadline_ict": spec.slo_deadline_ict.isoformat()
+            if spec.slo_deadline_ict
+            else None,
+            "slo_deadline_utc": spec.slo_deadline_utc.isoformat().replace("+00:00", "Z")
+            if spec.slo_deadline_utc
+            else None,
             "dq_mode": spec.dq_mode,
             "dry_run": spec.dry_run,
         }

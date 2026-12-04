@@ -1,7 +1,8 @@
 locals {
-  e_timestamp = coalesce(var.e_timestamp, timeadd(var.t0_timestamp, "336h"))
-  r_timestamp = coalesce(var.r_timestamp, timeadd(var.t0_timestamp, "504h"))
-  ttl_label   = coalesce(var.ttl_label, substr(local.r_timestamp, 0, 10))
+  e_timestamp     = coalesce(var.e_timestamp, timeadd(var.t0_timestamp, "336h"))
+  r_timestamp     = coalesce(var.r_timestamp, timeadd(var.t0_timestamp, "504h"))
+  ttl_label       = coalesce(var.ttl_label, substr(local.r_timestamp, 0, 10))
+  soak_start_date = formatdate("YYYY-MM-DD", timeadd(var.t0_timestamp, "7h"))
 
   budget_period_start_date = substr(var.t0_timestamp, 0, 10)
   budget_period_end_date   = substr(local.r_timestamp, 0, 10)
