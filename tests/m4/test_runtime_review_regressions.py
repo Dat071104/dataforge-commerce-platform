@@ -152,6 +152,11 @@ def run(root, name, before, source, days, mutate_source=False, target_drift_afte
                 if match:
                     data = [r for r in data if r.business_date.isoformat() == match.group(1)]
                 return [dataclasses.asdict(r) for r in data]
+            if "'NO_OP'" in sql and f"INSERT INTO `{tables[2]}`" in sql:
+                assert "FROM UNNEST([1]) AS completion_row" in sql
+                day = re.search("SELECT '[^']+',DATE '([^']+)'", sql).group(1)
+                checkpoint_rows.append({"date": day, "recorded_hash": rows_hash(target)})
+                return []
             if sql.startswith("BEGIN TRANSACTION;") and "AS 'published loss'" in sql:
                 day = re.search("business_date=DATE '([^']+)'", sql).group(1)
                 if mutate_source:
@@ -252,6 +257,13 @@ def test_runtime_bootstrap_leaves_unmanaged_source_dates_unmaterialized(tmp_path
     assert result["error"] is None and result["status"] == "COMPLETE"
     assert len(result["target"]) == 1
     assert result["provenance"]["completed_managed_dates"] == ["2024-01-01"]
+
+
+def test_runtime_noop_completion_has_single_row_from_source(tmp_path):
+    result = run(tmp_path, "noop_completion", [row(1, "1.00")], [row(1, "1.00")], [1])
+    assert result["error"] is None and result["status"] == "COMPLETE"
+    assert not any("committed-partition" in item for item in result["mutations"])
+    assert result["checkpoints"][0]["date"] == "2024-01-01"
 
 
 def test_runtime_backward_move_rejected_before_partition_or_checkpoint(tmp_path, monkeypatch):

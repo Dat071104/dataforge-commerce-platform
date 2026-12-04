@@ -372,6 +372,7 @@ def execute_plan(
               INSERT INTO `{checkpoints}`
                 SELECT '{run_identity}',DATE '{day}','{partition["hash"]}',
                   {partition["rows"]},'NO_OP'
+                FROM UNNEST([1]) AS completion_row
                 WHERE NOT EXISTS(SELECT 1 FROM `{checkpoints}`
                   WHERE run_identity='{run_identity}' AND partition_date=DATE '{day}');
               UPDATE `{lock}` SET lease=TIMESTAMP_ADD(CURRENT_TIMESTAMP(),INTERVAL {lease_seconds} SECOND)
