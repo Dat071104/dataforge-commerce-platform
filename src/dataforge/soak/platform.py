@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -343,3 +345,19 @@ def run_local_dry_run(
             json.dumps(asdict(metadata), sort_keys=True).encode("utf-8")
         ).hexdigest(),
     }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Small offline M5.2 dry-run CLI exercising task boundaries without cloud or PG."""
+    parser = argparse.ArgumentParser(description="Run offline M5.2 soak dry-run simulation.")
+    parser.add_argument("--logical-date", type=date.fromisoformat, default=date(2026, 12, 5))
+    parser.add_argument("--dq-mode", choices=("warn", "block"), default="warn")
+    parser.add_argument("--dry-run", action="store_true", default=True)
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    receipt = run_local_dry_run(args.logical_date, dq_mode=args.dq_mode)
+    print(json.dumps(receipt, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

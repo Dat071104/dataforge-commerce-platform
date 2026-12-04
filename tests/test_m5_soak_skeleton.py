@@ -204,11 +204,11 @@ def test_daily_platform_dag_skeleton_integrity_and_live_guard(
     assert tasks["write_run_metadata"].upstreams == ["resolve_soak_run", "wap_publish"]
     assert tasks["notify_soak_status"].upstreams == ["write_run_metadata"]
 
-    with pytest.raises(NotImplementedError, match="M5.1 DAG skeleton"):
+    with pytest.raises(NotImplementedError, match="authorized_vm"):
         tasks["dbt_candidate_build"].fn({"run_id": "r1", "dry_run": False}, [])
-    with pytest.raises(NotImplementedError, match="M5.1 DAG skeleton"):
+    with pytest.raises(NotImplementedError, match="authorized_vm"):
         tasks["wap_publish"].fn({"run_id": "r1", "dry_run": False})
-    with pytest.raises(NotImplementedError, match="M5.1 DAG skeleton"):
+    with pytest.raises(NotImplementedError, match="authorized_vm"):
         tasks["notify_soak_status"].fn({"run_id": "r1", "status": "SUCCESS"})
 
 
