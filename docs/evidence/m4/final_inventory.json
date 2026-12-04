@@ -1,6 +1,6 @@
 {
   "status": "SCOPED_INVENTORY_AND_PROVENANCE_VERIFIED",
-  "timestamp": "2026-12-03T18:36:04.283252+00:00",
+  "timestamp": "2026-12-04T02:48:54.777741+00:00",
   "protected_m3_relations_unchanged": 87,
   "protected_m3_objects_unchanged": 371,
   "m3_bucket_configuration_unchanged": true,
@@ -24,6 +24,36 @@
       "name": "m4_backfill_checkpoint"
     },
     {
+      "created": "2026-12-03T19:35:33.228000+00:00",
+      "expires": "2027-01-02T00:00:00+00:00",
+      "rows": 33,
+      "logical_bytes": 6765,
+      "labels": {
+        "phase": "m4",
+        "managed_by": "codex",
+        "purpose": "backfill",
+        "team": "dataforge",
+        "ttl": "2027-01-02"
+      },
+      "role": "intentionally retained accepted lab input/output or durable operation state until M5 handoff/deadline",
+      "name": "m4_backfill_checkpoint_fix1"
+    },
+    {
+      "created": "2026-12-04T02:38:25.986000+00:00",
+      "expires": "2027-01-02T00:00:00+00:00",
+      "rows": 5,
+      "logical_bytes": 925,
+      "labels": {
+        "phase": "m4",
+        "managed_by": "codex",
+        "purpose": "backfill",
+        "team": "dataforge",
+        "ttl": "2027-01-02"
+      },
+      "role": "intentionally retained accepted lab input/output or durable operation state until M5 handoff/deadline",
+      "name": "m4_backfill_checkpoint_fix2"
+    },
+    {
       "created": "2026-12-03T17:51:42.479000+00:00",
       "expires": "2027-01-02T00:00:00+00:00",
       "rows": 3026,
@@ -37,6 +67,36 @@
       },
       "role": "intentionally retained accepted lab input/output or durable operation state until M5 handoff/deadline",
       "name": "m4_backfill_payments"
+    },
+    {
+      "created": "2026-12-03T19:35:31.598000+00:00",
+      "expires": "2027-01-02T00:00:00+00:00",
+      "rows": 3026,
+      "logical_bytes": 178317,
+      "labels": {
+        "phase": "m4",
+        "managed_by": "codex",
+        "purpose": "backfill",
+        "team": "dataforge",
+        "ttl": "2027-01-02"
+      },
+      "role": "intentionally retained accepted lab input/output or durable operation state until M5 handoff/deadline",
+      "name": "m4_backfill_payments_fix1"
+    },
+    {
+      "created": "2026-12-04T02:38:24.175000+00:00",
+      "expires": "2027-01-02T00:00:00+00:00",
+      "rows": 182,
+      "logical_bytes": 10721,
+      "labels": {
+        "phase": "m4",
+        "managed_by": "codex",
+        "purpose": "backfill",
+        "team": "dataforge",
+        "ttl": "2027-01-02"
+      },
+      "role": "intentionally retained accepted lab input/output or durable operation state until M5 handoff/deadline",
+      "name": "m4_backfill_payments_fix2"
     },
     {
       "created": "2026-12-03T18:17:09.764000+00:00",
@@ -82,6 +142,36 @@
       },
       "role": "intentionally retained accepted lab input/output or durable operation state until M5 handoff/deadline",
       "name": "m4_backfill_writer"
+    },
+    {
+      "created": "2026-12-03T19:35:32.432000+00:00",
+      "expires": "2027-01-02T00:00:00+00:00",
+      "rows": 1,
+      "logical_bytes": 16,
+      "labels": {
+        "phase": "m4",
+        "managed_by": "codex",
+        "purpose": "backfill",
+        "team": "dataforge",
+        "ttl": "2027-01-02"
+      },
+      "role": "intentionally retained accepted lab input/output or durable operation state until M5 handoff/deadline",
+      "name": "m4_backfill_writer_fix1"
+    },
+    {
+      "created": "2026-12-04T02:38:25.196000+00:00",
+      "expires": "2027-01-02T00:00:00+00:00",
+      "rows": 1,
+      "logical_bytes": 16,
+      "labels": {
+        "phase": "m4",
+        "managed_by": "codex",
+        "purpose": "backfill",
+        "team": "dataforge",
+        "ttl": "2027-01-02"
+      },
+      "role": "intentionally retained accepted lab input/output or durable operation state until M5 handoff/deadline",
+      "name": "m4_backfill_writer_fix2"
     },
     {
       "created": "2026-12-03T16:14:55.500000+00:00",
@@ -183,5 +273,6 @@
     }
   ],
   "external": "Observed separate pose workload; untouched, excluded from M4 cost. Project not claimed empty.",
-  "retention": "Every accepted M4 relation expires 2027-01-02T00:00:00Z. Transport age30 eligibility may be later; exact-name cleanup by January2 required; seven-day soft delete is separate."
+  "retention": "Every accepted M4 relation expires 2027-01-02T00:00:00Z. Transport age30 eligibility may be later; exact-name cleanup by January2 required; seven-day soft delete is separate.",
+  "fix1_note": "Exact fix1 and fix2 BQ target/checkpoint/writer identities retained under original Jan2deadline; no new VM or transport. Original/fix1 outputs remain historical; fix2 minimal actual interleaving, corrected publication and NO_OP recheck verified."
 }

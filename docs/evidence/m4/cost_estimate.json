@@ -1,7 +1,7 @@
 {
   "status": "ESTIMATE_NOT_INVOICE",
   "pricing_checked": "2026-12-04",
-  "usage_cutoff": "2026-12-03T18:37:57.708471+00:00",
+  "usage_cutoff": "2026-12-04T03:03:38.120052+00:00",
   "vm_usage_hours": 2.5232084522222222,
   "vm_hourly_usd": 0.388472,
   "vm_estimate_usd": 0.9801958338516711,
@@ -10,12 +10,12 @@
   "disk_estimate_usd": 0.1175194429456309,
   "ipv4_hour_usd": 0.005,
   "ipv4_estimate_usd": 0.012616042261111111,
-  "bq_non_script_parent_billed_bytes": 5934940160,
+  "bq_non_script_parent_billed_bytes": 13841203200,
   "bq_usd_per_tib": 6.25,
-  "bq_estimate_usd": 0.033736228942871094,
-  "bq_job_count_including_script_parents_and_children": 866,
-  "remaining_bq_storage_forecast_usd": 0.0004528705829550465,
-  "remaining_gcs_with_soft_delete_forecast_usd": 3.476697366650353e-05,
+  "bq_estimate_usd": 0.07867813110351562,
+  "bq_job_count_including_script_parents_and_children": 2033,
+  "remaining_bq_storage_forecast_usd": 0.0004514294506304267,
+  "remaining_gcs_with_soft_delete_forecast_usd": 3.442993280721624e-05,
   "minimum_gcs_create_operations": 4,
   "minimum_gcs_create_estimate_usd": 2e-05,
   "sources": {
@@ -33,5 +33,12 @@
     "forecast storage is distinct from incurred measured query/compute components",
     "invoice credits/tax/discounts owner verification pending"
   ],
-  "measured_component_estimate_usd": 1.144087548001284
+  "measured_component_estimate_usd": 1.1890294501619285,
+  "previous_cutoff_before_fix1": {
+    "usage_cutoff": "2026-12-03T18:37:57.708471+00:00",
+    "bq_non_script_parent_billed_bytes": 5934940160,
+    "bq_estimate_usd": 0.033736228942871094,
+    "measured_component_estimate_usd": 1.144087548001284
+  },
+  "fix1_note": "BQ-only fix1 thirty-day replay/fencing rerun and minimal fix2 real interleaving/publication/NO_OP recheck included. No new VM/transport. Current accepted-table storage forecast recomputed including fix1/fix2; historical byte-hours and unclassified request/transfer remain outside measured components."
 }
