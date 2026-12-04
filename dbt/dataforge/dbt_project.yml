@@ -23,6 +23,8 @@ vars:
   m3_lookback_days: 3
   m3_docs_enabled: false
   m3_legacy_compare: false
+  m5_soak_enabled: false
+  soak_t0_date: "2026-12-05"
 
 on-run-start:
   - "{{ m3_assert_isolated_target() }}"
@@ -70,53 +72,53 @@ models:
     legacy:
       staging:
         stg_week5_orders:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "staging"]
         stg_week5_payment_events:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "staging"]
         stg_week5_pipeline_checkpoints:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "staging"]
         stg_week5_run_events:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "staging"]
       intermediate:
         int_week5_active_orders:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "intermediate"]
         int_week5_current_payments:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "intermediate"]
         int_week5_delivered_sales_proxy_by_order:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "intermediate"]
         int_week5_payment_control_by_order:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "intermediate"]
         int_week5_successful_collections_by_order:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "intermediate"]
         int_week7_batch_control:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "intermediate"]
       marts:
         fct_week7_build_receipt:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "marts"]
         fct_week7_order_reconciliation:
-          +enabled: "{{ target.name != 'm3_dev' or (var('m3_legacy_compare', false) | as_bool) }}"
+          +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] or (target.name == 'm3_dev' and (var('m3_legacy_compare', false) | as_bool)) }}"
           +materialized: view
           +tags: ["week7", "marts"]
     comparison:
@@ -124,7 +126,7 @@ models:
       +materialized: table
       +tags: ["m3", "comparison"]
     weather:
-      +enabled: "{{ target.name != 'm3_dev' }}"
+      +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] }}"
       staging:
         +materialized: view
         +tags: ["weather_mini3", "staging"]
@@ -142,14 +144,18 @@ models:
         +materialized: view
         +tags: ["weather_mini3", "gold"]
     pii:
-      +enabled: "{{ target.name != 'm3_dev' }}"
+      +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] }}"
+    soak:
+      +enabled: "{{ target.name in ['soak', 'soak_offline'] or (var('m5_soak_enabled', false) | as_bool) }}"
+      +materialized: table
+      +tags: ["m5_soak"]
 
 snapshots:
   dataforge:
     week5_orders_history:
-      +enabled: "{{ target.name != 'm3_dev' }}"
+      +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] }}"
     week7_scd2_proof_history:
-      +enabled: "{{ target.name != 'm3_dev' }}"
+      +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] }}"
       +target_schema: dbt_scd2_proof_history
       +tags: ["week7", "scd2_proof"]
     m3:
@@ -158,6 +164,8 @@ snapshots:
 
 tests:
   dataforge:
-    +enabled: "{{ target.name != 'm3_dev' }}"
+    +enabled: "{{ target.name not in ['m3_dev', 'soak', 'soak_offline'] }}"
     m3:
       +enabled: "{{ target.name == 'm3_dev' }}"
+    soak:
+      +enabled: "{{ target.name in ['soak', 'soak_offline'] }}"

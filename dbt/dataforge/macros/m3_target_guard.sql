@@ -6,6 +6,10 @@
     (target.name is defined and target.name == 'm3_dev')
     or target.schema == 'm3_dev'
 ) -%}
+{%- set is_soak = (
+    (target.name is defined and target.name in ['soak', 'soak_offline'])
+    or target.schema == 'm_soak'
+) -%}
 {%- if is_m3 -%}
 {%- set expected_project = env_var('DBT_DATAFORGE_PROJECT_ID', '') -%}
 {%- if target.database != expected_project -%}
@@ -38,6 +42,20 @@
 {%- endif -%}
 {%- endfor -%}
 {%- endif -%}
+{%- elif is_soak and execute -%}
+{%- for node in graph.nodes.values() -%}
+{%- if node.config.enabled | default(true)
+    and node.resource_type in ['model', 'snapshot'] -%}
+{%- set node_schema = node.schema | default(target.schema, true) -%}
+{%- if node_schema not in [
+    'm_soak_raw', 'm_soak_core', 'm_soak_marts', 'm_soak_dq'
+] -%}
+{{ exceptions.raise_compiler_error(
+    'soak isolation breach: ' ~ node.unique_id ~ ' -> ' ~ node_schema
+) }}
+{%- endif -%}
+{%- endif -%}
+{%- endfor -%}
 {%- elif execute -%}
 {%- for node in graph.nodes.values() -%}
 {%- set enabled = node.config.enabled | default(true) -%}

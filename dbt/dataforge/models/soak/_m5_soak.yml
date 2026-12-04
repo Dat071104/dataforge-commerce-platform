@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: mart_ops_slo_daily
+    description: >-
+      Fixed 14-day soak SLO scorecard (D0..D13) preserving missing days, distinguishing
+      enforced safety vs shadow DQ verdicts, drills, and non-rewritable late recoveries.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: soak_date
+        data_type: date
+        description: Scheduled ICT date in the 14-day soak spine (D0..D13).
+      - name: scheduled_run_id
+        data_type: string
+        description: Run ID of the canonical scheduled execution for soak_date, if present.
+      - name: scheduled_run_status
+        data_type: string
+        description: Canonical scheduled run status or MISSING when absent.
+      - name: enforced_safety_verdict
+        data_type: string
+        description: PASS, FAIL, or MISSING for mandatory blocking safety invariants.
+      - name: shadow_dq_verdict
+        data_type: string
+        description: PASS, WARN, FAIL, or MISSING for advisory/shadow DQ checks.
+      - name: published_at
+        data_type: timestamp
+        description: UTC timestamp of atomic WAP publication, or null.
+      - name: slo_deadline_utc
+        data_type: timestamp
+        description: Fixed 10:00 ICT publication SLO deadline in UTC.
+      - name: late_recovery_count
+        data_type: int64
+        description: Count of late recovery attempts on soak_date (never rewrites GOOD status).
+      - name: drill_runs_count
+        data_type: int64
+        description: Count of planned M5.4 fault drill executions on soak_date.
+      - name: diagnostic_runs_count
+        data_type: int64
+        description: Count of manual off-SLO diagnostic runs on soak_date.
+      - name: is_good_slo_day
+        data_type: bool
+        description: True only when canonical scheduled run met safety + 10:00 ICT freshness SLO.
+      - name: scheduled_day_status
+        data_type: string
+        description: GOOD, BAD_LATE_RECOVERY, BAD_GATE_OR_TIMEOUT, or MISSING_METADATA.
+      - name: scheduled_billed_bytes
+        data_type: int64
+        description: Billed bytes from canonical scheduled execution.
+      - name: scheduled_estimated_cost_usd
+        data_type: float64
+        description: Estimated cost in USD from canonical scheduled execution.
+      - name: cumulative_bad_days
+        data_type: int64
+        description: Cumulative error-budget consumption across the 14-day spine (budget = 1).
