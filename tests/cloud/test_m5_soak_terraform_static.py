@@ -1425,7 +1425,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "exec > >(tee /dev/console) 2>&1" in text
     assert ">/dev/console" not in text
     assert "export DOCKER_BUILDKIT=1" in text
-    assert "docker version" in text and "docker info" in text
+    assert "docker version" in text and "docker buildx version" in text and "docker info" in text
     assert "docker_pull_airflow_base" in text and "docker_pull_weather_base" in text
     assert "docker_build_with_fallback" in text
     assert "https://mirror.gcr.io" in text and "/etc/docker/daemon.json" in text
@@ -1437,11 +1437,13 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert re.search(r'^DOCKER_CE_VERSION="5:28\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
     assert re.search(r'^DOCKER_CE_CLI_VERSION="5:28\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
     assert re.search(r'^CONTAINERD_IO_VERSION="1\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
+    assert re.search(r'^DOCKER_BUILDX_PLUGIN_VERSION="0\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
     assert ":latest" not in text
     assert '"docker-ce=${DOCKER_CE_VERSION}"' in text
     assert '"docker-ce-cli=${DOCKER_CE_CLI_VERSION}"' in text
     assert '"containerd.io=${CONTAINERD_IO_VERSION}"' in text
-    assert not re.search(r'apt-get\s+install[^\n]*\b(docker-ce|docker-ce-cli|containerd\.io)(?!=)', text)
+    assert '"docker-buildx-plugin=${DOCKER_BUILDX_PLUGIN_VERSION}"' in text
+    assert not re.search(r'apt-get\s+install[^\n]*\b(docker-ce|docker-ce-cli|containerd\.io|docker-buildx-plugin)(?!=)', text)
     assert "for legacy_pkg in docker.io containerd runc;" in text
     assert 'apt-get remove --yes "${legacy_pkgs[@]}"' in text
     assert text.index("verify_and_install_docker_apt_key") < text.index("write_docker_apt_source_list")
@@ -1449,6 +1451,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "--show-keys --with-colons" in key_fn_body
     assert key_fn_body.index("if primary_fprs != [expected]:") < key_fn_body.index("--dearmor")
     ensure_fn_body = text.split("ensure_build_packages() {", 1)[1].split("\n}\n", 1)[0]
+    assert 'is_pkg_version_installed "docker-buildx-plugin" "$DOCKER_BUILDX_PLUGIN_VERSION"' in ensure_fn_body
     assert 'apt-get remove --yes "${legacy_pkgs[@]}"' in ensure_fn_body
     assert ensure_fn_body.index('apt-get remove --yes "${legacy_pkgs[@]}"') < ensure_fn_body.index('"docker-ce=${DOCKER_CE_VERSION}"')
     for timed_cmd in (
@@ -1509,6 +1512,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
             '  docker-ce) printf "install ok installed\\t5:28.5.2-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             '  docker-ce-cli) printf "install ok installed\\t5:28.5.2-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             '  containerd.io) printf "install ok installed\\t1.7.29-1~debian.12~bookworm\\n"; exit 0 ;;\n'
+            '  docker-buildx-plugin) printf "install ok installed\\t0.29.1-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             "  *) exit 1 ;;\n"
             "esac\n"
         ),
@@ -2069,6 +2073,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "docker-ce=5:28.5.2-1~debian.12~bookworm" in up_calls[install_idx]
     assert "docker-ce-cli=5:28.5.2-1~debian.12~bookworm" in up_calls[install_idx]
     assert "containerd.io=1.7.29-1~debian.12~bookworm" in up_calls[install_idx]
+    assert "docker-buildx-plugin=0.29.1-1~debian.12~bookworm" in up_calls[install_idx]
     assert (tmp_path / "up_ok" / "keyrings" / "docker.gpg").is_file()
     docker_list_txt = (tmp_path / "up_ok" / "sources.list.d" / "docker.list").read_text(encoding="utf-8")
     assert "https://download.docker.com/linux/debian bookworm stable" in docker_list_txt
