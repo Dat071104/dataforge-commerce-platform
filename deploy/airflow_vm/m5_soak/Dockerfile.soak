@@ -16,6 +16,7 @@ RUN /opt/dataforge/dbtenv/bin/pip install --no-cache-dir -r /tmp/requirements-db
 
 COPY --chown=airflow:root dags/dataforge_daily_platform.py /opt/airflow/dags/dataforge_daily_platform.py
 COPY --chown=airflow:root src/ /opt/dataforge/src/
+COPY --chown=airflow:root labs/operational_source/001_init.sql /opt/dataforge/labs/operational_source/001_init.sql
 COPY --chown=airflow:root dbt/dataforge/ /opt/dataforge/dbt/dataforge/
 COPY --chown=airflow:root deploy/airflow_vm/ /opt/dataforge/airflow_vm/
 COPY --chown=airflow:root LICENSE /opt/dataforge/LICENSE

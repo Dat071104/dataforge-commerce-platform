@@ -7,7 +7,6 @@ import base64
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -231,9 +230,10 @@ def _compose_environment(
     run_token: str,
     cloud_enabled: str,
     soak_start_date: str = DEFAULT_SOAK_START_DATE,
+    r_timestamp: str | None = None,
 ) -> dict[str, str]:
     validated_start_date = validate_soak_start_date(soak_start_date)
-    return {
+    env = {
         "AIRFLOW_IMAGE": image,
         "DATAFORGE_GCP_PROJECT_ID": project_id,
         "DATAFORGE_AIRFLOW_SERVICE_ACCOUNT": email,
@@ -247,13 +247,15 @@ def _compose_environment(
         "PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
         "HOME": os.environ.get("HOME", "/root"),
     }
+    if r_timestamp:
+        env["DATAFORGE_SOAK_R_TIMESTAMP"] = r_timestamp.strip()
+    return env
 
 
 def _compose_argv(args: list[str]) -> list[str]:
-    docker_compose = shutil.which("docker-compose")
-    base = [docker_compose] if docker_compose else ["docker", "compose"]
     return [
-        *base,
+        "docker",
+        "compose",
         "--file",
         str(COMPOSE_FILE),
         "--project-directory",
@@ -324,6 +326,7 @@ def _start() -> None:
     _validate_secrets(secret_values)
     _verify_filesystems()
     _write_secret_files(secret_values)
+    r_timestamp = _metadata("instance/attributes/soak-r-timestamp", optional=True)
     runtime_env = _compose_environment(
         project_id=project_id,
         email=email,
@@ -331,6 +334,7 @@ def _start() -> None:
         run_token=run_token,
         cloud_enabled=cloud_enabled,
         soak_start_date=soak_start_date,
+        r_timestamp=r_timestamp,
     )
     try:
         _run_compose(["up", "--detach", "--remove-orphans", "--no-build", "postgres"], runtime_env)
