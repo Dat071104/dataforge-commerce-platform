@@ -44,6 +44,9 @@ where = ["src"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+  "dbt_cli: mandatory hostile-parse tests requiring the locked dbt CLI (enforced via REQUIRE_DBT_CLI_TESTS=1)",
+]
 
 [tool.ruff]
 line-length = 100

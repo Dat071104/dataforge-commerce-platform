@@ -666,12 +666,15 @@ def run_landing_gate(
             for item in results
         ]
 
-    blocking_failure = any(
-        (item.severity == "P1" and item.status == "FAIL")
-        or (item.status == "FAIL" and is_non_overridable_check_id(item.check_id))
+    has_non_overridable_failure = len(frame) == 0 or any(
+        item.status == "FAIL" and is_non_overridable_check_id(item.check_id)
         for item in results
     )
-    blocked = enforce == "block" and blocking_failure
+    blocking_failure = any(
+        (item.severity == "P1" and item.status == "FAIL")
+        for item in results
+    ) or has_non_overridable_failure
+    blocked = True if has_non_overridable_failure else (enforce == "block" and blocking_failure)
     has_warning = any(item.status in {"FAIL", "WARN"} for item in results)
     publish_action = "BLOCK" if blocked else ("PUBLISH_WITH_WARNING" if has_warning else "PUBLISH")
     results = [
@@ -721,6 +724,53 @@ def _align_bigquery_dtypes(frame: Any, fields: dict[str, Any]) -> Any:
     return aligned
 
 
+def _record_bigquery_job_usage(
+    job: Any,
+    usage_path: str | None,
+    *,
+    reset: bool = False,
+) -> None:
+    """Record a bounded BigQuery job ID and billed byte count to ``DATAFORGE_W9_COST_USAGE_FILE``."""
+    if not usage_path:
+        return
+    job_id = getattr(job, "job_id", None)
+    bytes_billed = getattr(job, "total_bytes_billed", None)
+    if (
+        not isinstance(job_id, str)
+        or re.fullmatch(r"[A-Za-z0-9_-]{1,256}", job_id) is None
+        or isinstance(bytes_billed, bool)
+        or not isinstance(bytes_billed, int)
+        or bytes_billed < 0
+    ):
+        raise RuntimeError("G1 BigQuery usage metadata is unavailable for the run-cost guard")
+    destination = Path(usage_path)
+    records_by_job: dict[str, int] = {}
+    if not reset and destination.is_file():
+        existing = json.loads(destination.read_text(encoding="utf-8"))
+        if isinstance(existing, dict):
+            existing_records = existing.get("records")
+            if isinstance(existing_records, list):
+                for item in existing_records:
+                    if isinstance(item, dict) and isinstance(item.get("job_id"), str):
+                        prev_id = item["job_id"]
+                        prev_bytes = int(item["bytes_billed"])
+                        records_by_job[prev_id] = max(records_by_job.get(prev_id, 0), prev_bytes)
+            elif isinstance(existing.get("job_id"), str):
+                records_by_job[existing["job_id"]] = int(existing["bytes_billed"])
+    records_by_job[job_id] = max(records_by_job.get(job_id, 0), bytes_billed)
+    records = [
+        {"job_id": jid, "bytes_billed": records_by_job[jid]}
+        for jid in sorted(records_by_job)
+    ]
+    usage = {
+        "job_id": job_id,
+        "bytes_billed": sum(records_by_job.values()),
+        "records": records,
+    }
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(usage, sort_keys=True), encoding="utf-8")
+
+
 def _read_bigquery_frame(
     project: str, dataset: str, observation_date: date
 ) -> tuple[Any, dict[str, Any]]:
@@ -746,22 +796,7 @@ def _read_bigquery_frame(
     )
     job = client.query(query, job_config=job_config, location="us-central1")
     frame = _align_bigquery_dtypes(job.to_dataframe(create_bqstorage_client=False), fields)
-    usage_path = os.environ.get("DATAFORGE_W9_COST_USAGE_FILE")
-    if usage_path:
-        job_id = getattr(job, "job_id", None)
-        bytes_billed = getattr(job, "total_bytes_billed", None)
-        if (
-            not isinstance(job_id, str)
-            or re.fullmatch(r"[A-Za-z0-9_-]{1,256}", job_id) is None
-            or isinstance(bytes_billed, bool)
-            or not isinstance(bytes_billed, int)
-            or bytes_billed < 0
-        ):
-            raise RuntimeError("G1 BigQuery usage metadata is unavailable for the run-cost guard")
-        usage = {"job_id": job_id, "bytes_billed": bytes_billed}
-        destination = Path(usage_path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(json.dumps(usage, sort_keys=True), encoding="utf-8")
+    _record_bigquery_job_usage(job, os.environ.get("DATAFORGE_W9_COST_USAGE_FILE"), reset=True)
     return frame, fields
 
 
@@ -773,6 +808,7 @@ def _read_bigquery_history_and_baseline(
     *,
     history_days: int = 14,
     baseline_dataset: str | None = None,
+    usage_path: str | None = None,
 ) -> tuple[Any | None, Any | None]:
     """Load bounded multi-date lookback and optional prior baseline for A6 detectors."""
     from google.cloud import bigquery
@@ -780,6 +816,7 @@ def _read_bigquery_history_and_baseline(
     require_isolated_dataset(dataset)
     if project != "dataforge-p7-lab-d0f725":
         raise ValueError("DQ gate reads are restricted to the approved DataForge project")
+    resolved_usage_path = usage_path if usage_path is not None else os.environ.get("DATAFORGE_W9_COST_USAGE_FILE")
     client = bigquery.Client(project=project)
     history_frame: Any | None = None
     if history_days > 1:
@@ -796,12 +833,12 @@ def _read_bigquery_history_and_baseline(
             maximum_bytes_billed=1024**3,
             labels={"application": "dataforge", "phase": "week9", "action": "dq-gate-history"},
         )
+        hist_job = client.query(hist_sql, job_config=hist_cfg, location="us-central1")
         history_frame = _align_bigquery_dtypes(
-            client.query(hist_sql, job_config=hist_cfg, location="us-central1").to_dataframe(
-                create_bqstorage_client=False
-            ),
+            hist_job.to_dataframe(create_bqstorage_client=False),
             fields,
         )
+        _record_bigquery_job_usage(hist_job, resolved_usage_path)
     baseline_frame: Any | None = None
     if baseline_dataset:
         if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", baseline_dataset) is None:
@@ -818,12 +855,12 @@ def _read_bigquery_history_and_baseline(
             maximum_bytes_billed=1024**3,
             labels={"application": "dataforge", "phase": "week9", "action": "dq-gate-baseline"},
         )
+        base_job = client.query(base_sql, job_config=base_cfg, location="us-central1")
         baseline_frame = _align_bigquery_dtypes(
-            client.query(base_sql, job_config=base_cfg, location="us-central1").to_dataframe(
-                create_bqstorage_client=False
-            ),
+            base_job.to_dataframe(create_bqstorage_client=False),
             fields,
         )
+        _record_bigquery_job_usage(base_job, resolved_usage_path)
     return history_frame, baseline_frame
 
 

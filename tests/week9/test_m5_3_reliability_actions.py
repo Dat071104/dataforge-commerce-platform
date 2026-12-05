@@ -58,7 +58,7 @@ from dataforge.dq.overrides import (
 from dataforge.dq.overrides import (
     main as overrides_cli_main,
 )
-from dataforge.dq.results import MemoryResultSink, make_result
+from dataforge.dq.results import BigQueryResultSink, MemoryResultSink, make_result
 from dataforge.dq.wap import initialize_published, write_audit_publish
 from scripts import w9_pr_lifecycle, week9_fault_inject
 from scripts.week9_pii_guard import scan_manifest
@@ -467,13 +467,53 @@ def test_a3_tolerant_data_diff_respects_tolerance_and_null_parity(check_id: str)
     dup_ci_fail = compare_weather_mart_rows([base], [base, {**base}])
     assert dup_ci_fail.status == "FAIL"
     assert dup_ci_fail.passed is False
-    # NaN fails closed in both Python & SQL (matching BigQuery IEEE-754 FLOAT64 behavior).
-    nan_diff = compare_weather_mart_rows(
-        [{**base, "temp_max_c": float("nan")}],
-        [{**base, "temp_max_c": float("nan")}],
+    # D2: pandas FLOAT64 SQL NULLs arrive as NaN; NaN == NaN satisfies NULL parity while NaN != 0.0 fails.
+    nan_match = compare_weather_mart_rows(
+        [{**base, "precipitation_mm": float("nan")}],
+        [{**base, "precipitation_mm": float("nan")}],
     )
-    assert nan_diff.status == "FAIL"
-    assert nan_diff.passed is False
+    assert nan_match.status == "PASS"
+    assert nan_match.passed is True
+    nan_zero_mismatch = compare_weather_mart_rows(
+        [{**base, "precipitation_mm": float("nan")}],
+        [{**base, "precipitation_mm": 0.0}],
+    )
+    assert nan_zero_mismatch.status == "FAIL"
+    assert nan_zero_mismatch.passed is False
+
+    # D2 regression: re-fetching rows whose FLOAT64 precipitation_mm is NULL (NaN in pandas)
+    # under a new request_id must NOT trigger a false G1.LANDING.UPSTREAM_REVISION warning.
+    nan_baseline = pd.DataFrame(
+        [
+            {
+                "province_id": "HCM",
+                "observation_date": date(2026, 11, 5),
+                "request_id": "req-baseline-1",
+                "precipitation_mm": float("nan"),
+                "temp_max_c": 31.5,
+            }
+        ]
+    )
+    nan_refetch = pd.DataFrame(
+        [
+            {
+                "province_id": "HCM",
+                "observation_date": date(2026, 11, 5),
+                "request_id": "req-refetch-2",
+                "precipitation_mm": float("nan"),
+                "temp_max_c": 31.5,
+            }
+        ]
+    )
+    rev_check = gate_module._evaluate_upstream_revision(
+        nan_refetch,
+        nan_baseline,
+        rev_cfg={"check_id": "G1.LANDING.UPSTREAM_REVISION", "severity": "P2", "tolerance": 1e-6},
+        run_id="r-d2",
+        contract_version="1.0.0",
+    )
+    assert rev_check.status == "PASS"
+    assert rev_check.failing_rows == 0
 
     sql = build_tolerant_mart_diff_sql(
         project_id="dataforge-p7-lab-d0f725",
@@ -1074,3 +1114,251 @@ def test_af7_slack_notifier_never_fires_real_requests_in_ci_fixtures(check_id: s
     wf = (ROOT / ".github" / "workflows" / "week9-dataops.yml").read_text(encoding="utf-8")
     assert "send_alerts" not in wf
     _ = (SlackWebhookNotifier, SimpleNamespace)
+
+
+def test_d7_merged_dq_write_results_enforces_both_soak_refusal_and_pr_dataset_routing() -> None:
+    """Merged dq_write_results.sql preserves m5.2 soak refusal AND m5.3 PR dataset routing."""
+    a2_macro = (ROOT / "dbt" / "dataforge" / "macros" / "dq_a2_override.sql").read_text(encoding="utf-8")
+    dq_macro = (ROOT / "dbt" / "dataforge" / "macros" / "dq_write_results.sql").read_text(encoding="utf-8")
+    jinja_env = Environment(extensions=["jinja2.ext.do"])
+    fake_node = SimpleNamespace(
+        resource_type="test",
+        config=SimpleNamespace(
+            meta={"check_id": "G2.WEATHER.TEMP_MAX_RANGE", "layer": "G2", "w9_severity": "P1"}
+        ),
+    )
+    fake_result = SimpleNamespace(node=fake_node, status="pass", failures=0)
+
+    # 1. m5.2 soak target MUST fail closed before any SQL runs.
+    soak_sql: list[str] = []
+    soak_mod = jinja_env.from_string(a2_macro + "\n" + dq_macro).make_module(
+        {
+            "target": SimpleNamespace(name="soak", schema="m_soak", database="demo-project", type="bigquery"),
+            "env_var": lambda k, d="": "true" if k == "DATAFORGE_DQ_RESULTS_ENABLED" else d,
+            "execute": True,
+            "invocation_id": "inv-soak",
+            "run_started_at": NOW_FIXED,
+            "var": lambda _k, default=None: default,
+            "fromjson": json.loads,
+            "run_query": soak_sql.append,
+            "modules": SimpleNamespace(datetime=datetime_mod),
+            "exceptions": SimpleNamespace(
+                raise_compiler_error=lambda msg: (_ for _ in ()).throw(RuntimeError(msg))
+            ),
+        }
+    )
+    with pytest.raises(RuntimeError, match="retained dataforge_dq writes forbidden"):
+        soak_mod.dq_write_run_results([fake_result])
+    assert soak_sql == []
+
+    # 2. m5.3 W9 PR build routes strictly to dbt_ci_pr_<N>.dq_results (never dataforge_dq).
+    pr_sql: list[str] = []
+    pr_mod = jinja_env.from_string(a2_macro + "\n" + dq_macro).make_module(
+        {
+            "target": SimpleNamespace(
+                name="w9_ci", schema="dbt_ci_pr_78", database="dataforge-p7-lab-d0f725", type="bigquery"
+            ),
+            "env_var": lambda k, d="": (
+                "true"
+                if k == "DATAFORGE_DQ_RESULTS_ENABLED"
+                else ("dbt_ci_pr_78" if k == "DATAFORGE_DQ_DATASET" else d)
+            ),
+            "execute": True,
+            "invocation_id": "inv-pr-78",
+            "run_started_at": NOW_FIXED,
+            "var": lambda _k, default=None: default,
+            "fromjson": json.loads,
+            "run_query": pr_sql.append,
+            "modules": SimpleNamespace(datetime=datetime_mod),
+            "exceptions": SimpleNamespace(
+                raise_compiler_error=lambda msg: (_ for _ in ()).throw(RuntimeError(msg))
+            ),
+        }
+    )
+    pr_mod.dq_write_run_results([fake_result])
+    assert len(pr_sql) == 2
+    assert all("dbt_ci_pr_78.dq_results" in stmt for stmt in pr_sql)
+    assert not any("dataforge_dq.dq_results" in stmt for stmt in pr_sql)
+
+
+def test_d9_warn_mode_blocks_non_overridable_schema_drift_and_matches_wap(
+    clean_frame: pd.DataFrame,
+    tmp_path: Path,
+) -> None:
+    """In enforce='warn', failing SCHEMA/GRAIN/NON_EMPTY still blocks gate and WAP publication."""
+    broken = clean_frame.drop(columns=["temp_max_c"])
+    sink = MemoryResultSink()
+    report = run_landing_gate(
+        broken,
+        dataset="w9_drill",
+        observation_date=date(2026, 12, 5),
+        enforce="warn",
+        result_sink=sink,
+    )
+    assert report.blocked is True
+    schema_res = next(r for r in report.results if r.check_id == "G1.LANDING.SCHEMA")
+    assert schema_res.status == "FAIL"
+    observed = json.loads(schema_res.observed)
+    assert observed["publish_action"] == "BLOCK"
+    assert observed["published"] is False
+
+    root = tmp_path / "w9_drill"
+    before_hash = initialize_published(root, clean_frame)
+    pub = write_audit_publish(root, "d9-warn-schema", broken, report, result_sink=sink)
+    assert pub["action"] == "BLOCK"
+    assert pub["gold_sha256_after"] == before_hash
+
+
+def test_d3_d4_d5_d10_and_nits_workflow_cost_load_job_dispatch_and_deadline_parity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # D4: fetch_workflow_runs polls both pull_request_target and workflow_dispatch, matching by head_sha.
+    endpoints_called: list[str] = []
+
+    def fake_gh_api(endpoint: str) -> dict[str, object]:
+        endpoints_called.append(endpoint)
+        if "event=workflow_dispatch&status=in_progress" in endpoint:
+            return {
+                "workflow_runs": [
+                    {
+                        "id": 9901,
+                        "status": "in_progress",
+                        "head_sha": "abc123head",
+                        "pull_requests": [],
+                    }
+                ]
+            }
+        return {"workflow_runs": []}
+
+    monkeypatch.setattr(w9_pr_lifecycle, "_gh_api_json", fake_gh_api)
+    runs = w9_pr_lifecycle.fetch_workflow_runs("Dat071104/dataforge-commerce-platform")
+    assert any("event=workflow_dispatch" in ep for ep in endpoints_called)
+    assert any("event=pull_request_target" in ep for ep in endpoints_called)
+    assert w9_pr_lifecycle.find_in_flight_same_pr_runs(
+        runs, pr_number=79, head_sha="abc123head"
+    ) == [9901]
+
+    # D5: BigQueryResultSink.write uses atomic load_table_from_json (no streaming insert_rows_json).
+    load_calls: list[tuple[list[dict[str, object]], str, object]] = []
+
+    class _FakeLoadJob:
+        errors = None
+
+        def result(self) -> None:
+            return None
+
+    class _FakeBQClient:
+        def insert_rows_json(self, *_a: object, **_kw: object) -> list[object]:
+            raise AssertionError("streaming insert_rows_json must not be called")
+
+        def load_table_from_json(
+            self, rows: list[dict[str, object]], table_id: str, *, job_config: object
+        ) -> _FakeLoadJob:
+            load_calls.append((rows, table_id, job_config))
+            return _FakeLoadJob()
+
+    sink = BigQueryResultSink("dataforge-p7-lab-d0f725", client=_FakeBQClient(), dataset="dbt_ci_pr_78")
+    row = make_result(
+        run_id="r-d5",
+        check_id="G1.LANDING.SCHEMA",
+        layer="G1",
+        severity="P1",
+        status="PASS",
+        observed={},
+        threshold={},
+        failing_rows=0,
+        contract_version="1.0.0",
+    )
+    sink.write([row])
+    assert len(load_calls) == 1
+    assert load_calls[0][1] == "dataforge-p7-lab-d0f725.dbt_ci_pr_78.dq_results"
+
+    # D3: _read_bigquery_frame + _read_bigquery_history_and_baseline record all paid job IDs.
+    usage_file = tmp_path / "g1-query-usage.json"
+
+    class _FakeJob:
+        def __init__(self, job_id: str, total_bytes_billed: int) -> None:
+            self.job_id = job_id
+            self.total_bytes_billed = total_bytes_billed
+
+        def to_dataframe(self, **_kw: object) -> pd.DataFrame:
+            return pd.DataFrame(
+                [
+                    {
+                        "province_id": "HCM",
+                        "observation_date": date(2026, 12, 5),
+                        "request_id": "req-1",
+                        "precipitation_mm": 0.0,
+                        "temp_max_c": 31.0,
+                        "landed_at": pd.Timestamp("2026-12-05T02:00:00Z"),
+                    }
+                ]
+            )
+
+    jobs = iter(
+        [
+            _FakeJob("job_main_1", 10_000),
+            _FakeJob("job_hist_2", 20_000),
+            _FakeJob("job_base_3", 30_000),
+        ]
+    )
+
+    class _FakeReadClient:
+        def __init__(self, project: str) -> None:
+            del project
+
+        def get_table(self, _table_id: str) -> object:
+            return SimpleNamespace(schema=[SimpleNamespace(name="province_id", field_type="STRING")])
+
+        def query(self, *_a: object, **_kw: object) -> _FakeJob:
+            return next(jobs)
+
+    import google.cloud.bigquery as bq_mod
+
+    monkeypatch.setattr(bq_mod, "Client", _FakeReadClient)
+    monkeypatch.setenv("DATAFORGE_W9_COST_USAGE_FILE", str(usage_file))
+    _, fields = gate_module._read_bigquery_frame(
+        "dataforge-p7-lab-d0f725", "dbt_ci_pr_78", date(2026, 12, 5)
+    )
+    gate_module._read_bigquery_history_and_baseline(
+        "dataforge-p7-lab-d0f725",
+        "dbt_ci_pr_78",
+        date(2026, 12, 5),
+        fields,
+        history_days=14,
+        baseline_dataset="weather_mini3",
+    )
+    recorded_usage = json.loads(usage_file.read_text(encoding="utf-8"))
+    assert recorded_usage["bytes_billed"] == 60_000
+    assert [item["job_id"] for item in recorded_usage["records"]] == [
+        "job_base_3",
+        "job_hist_2",
+        "job_main_1",
+    ]
+
+    # D10 & Nits: workflow uses pinned toolbox image for overrides, base ref never falls back to PR github.ref,
+    # and F11 display query avoids non-existent MAX(published_at) + matches soak.platform deadline cleanly.
+    wf = (ROOT / ".github" / "workflows" / "week9-dataops.yml").read_text(encoding="utf-8")
+    assert "--volume \"$GITHUB_WORKSPACE/_trusted:/trusted:ro\"" in wf
+    assert "python -m dataforge.dq.overrides \\\n              --path /trusted/quality/gx/check_overrides.yml" in wf
+    assert "github.event.pull_request.base.sha || github.ref" not in wf
+    assert "github.event.pull_request.base.sha || 'refs/heads/main'" in wf
+    assert 'g1_usage["records"]' in wf
+
+    from dataforge.dq import observability as obs_mod
+    from dataforge.soak.platform import compute_slo_deadline
+
+    freshness = obs_mod.evaluate_slo_freshness_event(
+        datetime(2026, 12, 5, 2, 30, tzinfo=timezone.utc),
+        dataset="w9_drill",
+        run_date=date(2026, 12, 5),
+        run_id="r-nit",
+        now_utc=datetime(2026, 12, 5, 3, 5, tzinfo=timezone.utc),
+    )
+    assert "MAX(published_at)" not in freshness.failing_rows_query
+    expected_dl_ict, _ = compute_slo_deadline(date(2026, 12, 5))
+    assert freshness.observed["slo_deadline_ict"] == expected_dl_ict.isoformat()
+    assert "dataforge.soak.platform" not in (
+        ROOT / "src" / "dataforge" / "dq" / "observability.py"
+    ).read_text(encoding="utf-8")

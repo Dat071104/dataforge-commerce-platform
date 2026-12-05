@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -14,6 +16,8 @@ from dataforge.generator_v2.hr import raise_not_implemented
 DOMAINS: tuple[str, ...] = ("commerce", "weather")
 HR_EXTENSION_HOOK = "hr"
 SOAK_TIMEZONE = "Asia/Ho_Chi_Minh"
+CANONICAL_SCHEDULE_HOUR_ICT = 9
+CANONICAL_SCHEDULE_MINUTE_ICT = 0
 SOAK_SLO_HOUR_ICT = 10
 SOAK_SLO_MINUTE_ICT = 0
 
@@ -97,6 +101,84 @@ def compute_slo_deadline(logical_date: date | datetime) -> tuple[datetime, datet
 
 
 @dataclass(frozen=True)
+class RunClockDecision:
+    """Canonical schedule & SLO eligibility outcome for one DAGRun clock evaluation."""
+
+    canonical_logical_date: bool
+    run_classification: str
+    slo_qualifying: bool
+    is_late_recovery: bool
+    slo_deadline_ict: datetime | None
+    slo_deadline_utc: datetime | None
+
+
+def is_canonical_logical_date(logical_date: datetime | None) -> bool:
+    """Return True iff logical_date is tz-aware and hits exact 09:00:00 Asia/Ho_Chi_Minh."""
+    if logical_date is None or logical_date.tzinfo is None:
+        return False
+    localized = logical_date.astimezone(ZoneInfo(SOAK_TIMEZONE))
+    return (
+        localized.hour == CANONICAL_SCHEDULE_HOUR_ICT
+        and localized.minute == CANONICAL_SCHEDULE_MINUTE_ICT
+        and localized.second == 0
+        and localized.microsecond == 0
+    )
+
+
+def classify_soak_run(
+    *,
+    logical_date: datetime | None,
+    run_type: str = "scheduled",
+    is_recovery: bool = False,
+    allow_off_slo_diagnostic: bool = False,
+    published_at: datetime | None = None,
+) -> RunClockDecision:
+    """Enforce canonical 09:00 ICT logical_date for SLO runs; reject or quarantine off-SLO manual runs."""
+    normalized_type = run_type.strip().lower() or "manual"
+    canonical = is_canonical_logical_date(logical_date)
+    if logical_date is None or not canonical:
+        if not allow_off_slo_diagnostic:
+            raise ValueError(
+                "Soak DAG requires canonical 09:00:00 Asia/Ho_Chi_Minh logical_date "
+                f"(got logical_date={logical_date!r}, run_type={normalized_type!r}); "
+                "set allow_off_slo_diagnostic=True for non-SLO diagnostic runs"
+            )
+        return RunClockDecision(
+            canonical_logical_date=False,
+            run_classification="OFF_SLO_DIAGNOSTIC",
+            slo_qualifying=False,
+            is_late_recovery=False,
+            slo_deadline_ict=None,
+            slo_deadline_utc=None,
+        )
+
+    assert logical_date is not None
+    deadline_ict, deadline_utc = compute_slo_deadline(logical_date)
+    late_recovery = bool(
+        is_recovery
+        or (published_at is not None and published_at.astimezone(timezone.utc) > deadline_utc)
+    )
+    if normalized_type != "scheduled" and is_recovery:
+        classification = "RECOVERY"
+        qualifying = False
+    elif normalized_type != "scheduled":
+        classification = "MANUAL_CANONICAL"
+        qualifying = False
+    else:
+        classification = "SCHEDULED"
+        qualifying = True
+
+    return RunClockDecision(
+        canonical_logical_date=True,
+        run_classification=classification,
+        slo_qualifying=qualifying and not late_recovery,
+        is_late_recovery=late_recovery,
+        slo_deadline_ict=deadline_ict,
+        slo_deadline_utc=deadline_utc,
+    )
+
+
+@dataclass(frozen=True)
 class RunMetadataRecord:
     """Durable metadata row contract for m_soak_dq.run_metadata."""
 
@@ -153,6 +235,11 @@ def resolve_domain_stage_tasks(domains: tuple[str, ...] = DOMAINS) -> dict[str, 
     return mapping
 
 
+def derive_run_id(dag_run_id: str, logical_date: date) -> str:
+    """Derive deterministic M5 run_id consistently across resolver and fallback builders."""
+    return hashlib.sha256(f"m5:{dag_run_id}:{logical_date.isoformat()}".encode()).hexdigest()[:24]
+
+
 def build_run_spec(
     *,
     logical_date: date,
@@ -174,7 +261,7 @@ def build_run_spec(
     if resolved_business > logical_date:
         raise ValueError("business_date cannot exceed logical_date")
     resolve_domain_stage_tasks(domains)
-    run_id = hashlib.sha256(f"m5:{dag_run_id}:{logical_date.isoformat()}".encode()).hexdigest()[:24]
+    run_id = derive_run_id(dag_run_id, logical_date)
     as_of = datetime(
         logical_date.year, logical_date.month, logical_date.day, 2, 0, 0, tzinfo=timezone.utc
     )
@@ -263,3 +350,19 @@ def run_local_dry_run(
             json.dumps(asdict(metadata), sort_keys=True).encode("utf-8")
         ).hexdigest(),
     }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Small offline M5.2 dry-run CLI exercising task boundaries without cloud or PG."""
+    parser = argparse.ArgumentParser(description="Run offline M5.2 soak dry-run simulation.")
+    parser.add_argument("--logical-date", type=date.fromisoformat, default=date(2026, 12, 5))
+    parser.add_argument("--dq-mode", choices=("warn", "block"), default="warn")
+    parser.add_argument("--dry-run", action="store_true", default=True)
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    receipt = run_local_dry_run(args.logical_date, dq_mode=args.dq_mode)
+    print(json.dumps(receipt, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

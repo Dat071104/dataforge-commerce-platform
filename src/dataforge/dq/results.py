@@ -90,34 +90,36 @@ class BigQueryResultSink:
             return
         from google.cloud import bigquery
 
-        table = bigquery.Table(
-            self.table_id,
-            schema=[
-                bigquery.SchemaField("run_id", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("check_id", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("layer", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("severity", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("status", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("observed", "STRING"),
-                bigquery.SchemaField("threshold", "STRING"),
-                bigquery.SchemaField("failing_rows", "INT64", mode="REQUIRED"),
-                bigquery.SchemaField("contract_version", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("ts", "TIMESTAMP", mode="REQUIRED"),
-            ],
+        schema = [
+            bigquery.SchemaField("run_id", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("check_id", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("layer", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("severity", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("status", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("observed", "STRING"),
+            bigquery.SchemaField("threshold", "STRING"),
+            bigquery.SchemaField("failing_rows", "INT64", mode="REQUIRED"),
+            bigquery.SchemaField("contract_version", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("ts", "TIMESTAMP", mode="REQUIRED"),
+        ]
+        job_config = bigquery.LoadJobConfig(
+            schema=schema,
+            write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
+            time_partitioning=bigquery.TimePartitioning(
+                type_=bigquery.TimePartitioningType.DAY,
+                field="ts",
+            ),
+            clustering_fields=["check_id", "layer", "severity"],
+            labels={"application": "dataforge", "phase": "week9", "action": "dq-results"},
         )
-        table.time_partitioning = bigquery.TimePartitioning(
-            type_=bigquery.TimePartitioningType.DAY,
-            field="ts",
-        )
-        table.clustering_fields = ["check_id", "layer", "severity"]
-        self.client.create_table(table, exists_ok=True)
-        errors = self.client.insert_rows_json(
-            self.table_id,
+        load_job = self.client.load_table_from_json(
             [result.as_row() for result in results],
-            row_ids=[f"{row.run_id}:{row.check_id}" for row in results],
+            self.table_id,
+            job_config=job_config,
         )
-        if errors:
-            raise RuntimeError("DQ result rows could not be persisted to dataforge_dq.dq_results")
+        load_job.result()
+        if getattr(load_job, "errors", None):
+            raise RuntimeError("DQ result rows could not be persisted to BigQuery dq_results")
 
 
 def new_run_id() -> str:

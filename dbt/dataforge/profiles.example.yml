@@ -112,3 +112,25 @@ dataforge:
       maximum_bytes_billed: 53687091200
       job_execution_timeout_seconds: 900
       job_retries: 1
+
+    # Offline parse-only soak target (no credentials required).
+    soak_offline:
+      type: bigquery
+      method: oauth
+      project: dataforge-offline-project
+      dataset: m_soak
+      location: us-central1
+      threads: 1
+
+    # Isolated M5 soak target routing models to m_soak_* datasets only.
+    soak:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('DBT_DATAFORGE_PROJECT_ID') }}"
+      dataset: m_soak
+      location: "{{ env_var('DBT_DATAFORGE_LOCATION', 'us-central1') }}"
+      threads: 2
+      priority: interactive
+      maximum_bytes_billed: 53687091200
+      job_execution_timeout_seconds: 900
+      job_retries: 1
