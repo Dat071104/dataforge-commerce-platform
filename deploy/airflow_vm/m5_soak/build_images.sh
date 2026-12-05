@@ -1,0 +1,334 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+LOG_TAG="dataforge-m5-c1-build"
+_CLEANUP_AUTH_DIR=""
+_CLEANUP_WORK_DIR=""
+_CLEANUP_REGISTRY="us-central1-docker.pkg.dev"
+
+metadata() {
+  curl --fail --silent --show-error \
+    -H 'Metadata-Flavor: Google' \
+    "http://metadata.google.internal/computeMetadata/v1/$1"
+}
+
+fetch_access_token() {
+  local token_json=""
+  token_json="$(metadata instance/service-accounts/default/token)"
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])' <<<"$token_json"
+}
+
+cleanup_and_shutdown() {
+  local rc=$?
+  set +e
+  docker logout "https://${_CLEANUP_REGISTRY}" >/dev/null 2>&1 || true
+  if [[ -n "${_CLEANUP_AUTH_DIR:-}" ]]; then
+    rm -rf -- "${_CLEANUP_AUTH_DIR}"
+  fi
+  if [[ -n "${_CLEANUP_WORK_DIR:-}" ]]; then
+    rm -rf -- "${_CLEANUP_WORK_DIR}"
+  fi
+  unset DOCKER_CONFIG TOKEN TOKEN_JSON || true
+  echo "M5 Stage (c1) build VM exiting with rc=${rc}; powering off now."
+  shutdown -h now || true
+}
+
+ensure_build_packages() {
+  if command -v docker >/dev/null 2>&1 \
+    && command -v git >/dev/null 2>&1 \
+    && command -v mkfs.ext4 >/dev/null 2>&1 \
+    && command -v blkid >/dev/null 2>&1 \
+    && command -v wipefs >/dev/null 2>&1 \
+    && command -v curl >/dev/null 2>&1 \
+    && command -v python3 >/dev/null 2>&1 \
+    && command -v sha256sum >/dev/null 2>&1; then
+    return 0
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update
+  apt-get install --yes --no-install-recommends \
+    docker.io git python3 curl ca-certificates e2fsprogs util-linux
+}
+
+ensure_data_disk_ready() {
+  local data_device="$1"
+  local data_mount="$2"
+  local fstab_file="${3:-/etc/fstab}"
+
+  local blkid_rc=0
+  blkid -p "$data_device" >/dev/null 2>&1 || blkid_rc=$?
+  if [[ $blkid_rc -eq 0 ]]; then
+    :
+  elif [[ $blkid_rc -eq 2 ]]; then
+    local wipefs_rc=0
+    local wipefs_out=""
+    wipefs_out="$(wipefs -n "$data_device" 2>&1)" || wipefs_rc=$?
+    if [[ $wipefs_rc -ne 0 ]]; then
+      echo "Build rejected: wipefs probe failed for ${data_device} (rc=${wipefs_rc})."
+      return 1
+    fi
+    if [[ -n "${wipefs_out//[[:space:]]/}" ]]; then
+      echo "Build rejected: wipefs detected existing signatures on ${data_device} despite blkid rc=2."
+      return 1
+    fi
+    mkfs.ext4 -m 1 -L dataforge-soak-data "$data_device"
+  else
+    echo "Build rejected: blkid -p failed for ${data_device} (rc=${blkid_rc})."
+    return 1
+  fi
+
+  install -d -m 0755 "$data_mount"
+  if ! mountpoint -q "$data_mount"; then
+    if ! mount -o discard,defaults "$data_device" "$data_mount"; then
+      echo "Build rejected: failed to mount ${data_device} on ${data_mount}."
+      return 1
+    fi
+  fi
+  if ! mountpoint -q "$data_mount"; then
+    echo "Build rejected: ${data_mount} is not an active mountpoint."
+    return 1
+  fi
+  if ! grep -Fq "$data_mount" "$fstab_file"; then
+    echo "${data_device} ${data_mount} ext4 discard,defaults,nofail 0 2" >> "$fstab_file"
+  fi
+
+  local pgdata_dir="${data_mount}/pgdata"
+  if [[ -d "$pgdata_dir" ]] && [[ -n "$(ls -A "$pgdata_dir" 2>/dev/null)" ]] && [[ ! -f "${pgdata_dir}/PG_VERSION" ]]; then
+    echo "Build rejected: ${pgdata_dir} is non-empty without PG_VERSION."
+    return 1
+  fi
+
+  install -d -m 0700 -o 70 -g 70 "$pgdata_dir"
+  install -d -m 0775 -o 50000 -g 0 "${data_mount}/airflow_logs"
+}
+
+gcs_download() {
+  local gcs_uri="$1"
+  local dest_file="$2"
+  local token=""
+  local api_url=""
+  token="$(fetch_access_token)"
+  api_url="$(
+    python3 - "$gcs_uri" <<'PY'
+import sys
+import urllib.parse
+
+uri = sys.argv[1]
+if not uri.startswith("gs://"):
+    raise SystemExit(1)
+bucket, obj = uri[5:].split("/", 1)
+print(
+    f"https://storage.googleapis.com/storage/v1/b/{urllib.parse.quote(bucket, safe='')}"
+    f"/o/{urllib.parse.quote(obj, safe='')}?alt=media"
+)
+PY
+  )"
+  curl --fail --silent --show-error \
+    -H "Authorization: Bearer ${token}" \
+    -o "$dest_file" \
+    "$api_url"
+}
+
+gcs_upload_json() {
+  local gcs_uri="$1"
+  local src_file="$2"
+  local token=""
+  local api_url=""
+  token="$(fetch_access_token)"
+  api_url="$(
+    python3 - "$gcs_uri" <<'PY'
+import sys
+import urllib.parse
+
+uri = sys.argv[1]
+if not uri.startswith("gs://"):
+    raise SystemExit(1)
+bucket, obj = uri[5:].split("/", 1)
+print(
+    f"https://storage.googleapis.com/upload/storage/v1/b/{urllib.parse.quote(bucket, safe='')}"
+    f"/o?uploadType=media&name={urllib.parse.quote(obj, safe='')}"
+)
+PY
+  )"
+  curl --fail --silent --show-error \
+    -X POST \
+    -H "Authorization: Bearer ${token}" \
+    -H "Content-Type: application/json" \
+    --data-binary "@${src_file}" \
+    "$api_url" >/dev/null
+}
+
+verify_sha256() {
+  local target_file="$1"
+  local expected="$2"
+  local actual=""
+  actual="$(sha256sum "$target_file" | awk '{print $1}')"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "Build rejected: SHA-256 mismatch for ${target_file} (expected=${expected}, actual=${actual})."
+    return 1
+  fi
+}
+
+resolve_repo_digest() {
+  local tagged_image="$1"
+  local expected_prefix="$2"
+  local digests_json=""
+  digests_json="$(docker inspect --format '{{json .RepoDigests}}' "$tagged_image")"
+  python3 - "$digests_json" "$expected_prefix" <<'PY'
+import json
+import re
+import sys
+
+digests = json.loads(sys.argv[1])
+prefix = sys.argv[2]
+pattern = re.compile(rf"^{re.escape(prefix)}@sha256:[0-9a-f]{{64}}$")
+for ref in digests or []:
+    if isinstance(ref, str) and pattern.fullmatch(ref):
+        print(ref)
+        raise SystemExit(0)
+raise SystemExit(f"missing matching digest for {prefix} in RepoDigests={digests!r}")
+PY
+}
+
+main() {
+  exec > >(logger -t "${LOG_TAG}") 2>&1
+
+  local data_mount="/mnt/disks/dataforge-soak-data"
+  local data_device="/dev/disk/by-id/google-dataforge-soak-data"
+  local registry="us-central1-docker.pkg.dev"
+  local auth_dir="/run/dataforge-m5-c1-docker-auth"
+
+  _CLEANUP_REGISTRY="$registry"
+  trap cleanup_and_shutdown EXIT
+
+  local project_id sa_email soak_token vm_mode
+  local bundle_uri bundle_sha256 commit_sha receipt_uri
+  project_id="$(metadata project/project-id)"
+  sa_email="$(metadata instance/service-accounts/default/email)"
+  soak_token="$(metadata instance/attributes/dataforge-soak-token)"
+  vm_mode="$(metadata instance/attributes/dataforge-vm-mode)"
+  bundle_uri="$(metadata instance/attributes/dataforge-build-bundle-uri)"
+  bundle_sha256="$(metadata instance/attributes/dataforge-build-bundle-sha256)"
+  commit_sha="$(metadata instance/attributes/dataforge-build-commit)"
+  receipt_uri="$(metadata instance/attributes/dataforge-build-receipt-uri)"
+
+  if [[ ! "$project_id" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]; then
+    echo "Build rejected: invalid GCP project metadata."
+    exit 1
+  fi
+  if [[ ! "$soak_token" =~ ^[a-z0-9]{8}$ ]]; then
+    echo "Build rejected: invalid dataforge-soak-token metadata."
+    exit 1
+  fi
+  if [[ "$vm_mode" != "build" ]]; then
+    echo "Build rejected: build_images.sh only runs when dataforge-vm-mode=build."
+    exit 1
+  fi
+  if [[ "$sa_email" != "dataforge-m5-airflow-${soak_token}@${project_id}.iam.gserviceaccount.com" ]]; then
+    echo "Build rejected: unexpected attached service account identity."
+    exit 1
+  fi
+  local expected_bucket="gs://${project_id}-dataforge-m5-${soak_token}/"
+  if [[ "$bundle_uri" != "${expected_bucket}"* ]] || [[ ! "$bundle_uri" =~ \.bundle$ ]]; then
+    echo "Build rejected: bundle URI must stay inside ${expected_bucket}*.bundle."
+    exit 1
+  fi
+  if [[ "$receipt_uri" != "${expected_bucket}"* ]] || [[ ! "$receipt_uri" =~ \.json$ ]]; then
+    echo "Build rejected: receipt URI must stay inside ${expected_bucket}*.json."
+    exit 1
+  fi
+  if [[ ! "$bundle_sha256" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Build rejected: invalid bundle sha256 or commit sha metadata."
+    exit 1
+  fi
+  if [[ ! -b "$data_device" ]]; then
+    echo "Build rejected: persistent data disk ${data_device} is not attached."
+    exit 1
+  fi
+
+  ensure_build_packages
+  systemctl enable --now docker
+  ensure_data_disk_ready "$data_device" "$data_mount" /etc/fstab
+
+  local work_dir="${data_mount}/c1_build_${commit_sha:0:12}"
+  rm -rf -- "$work_dir"
+  install -d -m 0700 "$work_dir"
+  _CLEANUP_WORK_DIR="$work_dir"
+
+  local bundle_file="${work_dir}/repo.bundle"
+  local repo_dir="${work_dir}/repo"
+  gcs_download "$bundle_uri" "$bundle_file"
+  verify_sha256 "$bundle_file" "$bundle_sha256"
+
+  git clone --quiet "$bundle_file" "$repo_dir"
+  git -C "$repo_dir" checkout --detach --quiet "$commit_sha"
+  local checked_commit=""
+  checked_commit="$(git -C "$repo_dir" rev-parse HEAD)"
+  if [[ "$checked_commit" != "$commit_sha" ]]; then
+    echo "Build rejected: checked out HEAD (${checked_commit}) != expected (${commit_sha})."
+    exit 1
+  fi
+
+  install -d -m 0700 "$auth_dir"
+  export DOCKER_CONFIG="$auth_dir"
+  _CLEANUP_AUTH_DIR="$auth_dir"
+  local token=""
+  token="$(fetch_access_token)"
+  printf '%s' "$token" | docker login \
+    --username oauth2accesstoken \
+    --password-stdin \
+    "https://${registry}" >/dev/null
+  unset token
+
+  local repo_prefix="${registry}/${project_id}/dataforge-m5-${soak_token}"
+  local short_sha="${commit_sha:0:12}"
+  local airflow_tag="${repo_prefix}/airflow:build-${short_sha}"
+  local weather_tag="${repo_prefix}/weather:build-${short_sha}"
+
+  docker build \
+    --file "${repo_dir}/deploy/airflow_vm/m5_soak/Dockerfile.soak" \
+    --tag "$airflow_tag" \
+    "$repo_dir"
+  docker push "$airflow_tag"
+  local airflow_digest_ref=""
+  airflow_digest_ref="$(resolve_repo_digest "$airflow_tag" "${repo_prefix}/airflow")"
+
+  docker build \
+    --file "${repo_dir}/cloud/jobs/week7_weather/Dockerfile" \
+    --tag "$weather_tag" \
+    "$repo_dir"
+  docker push "$weather_tag"
+  local weather_digest_ref=""
+  weather_digest_ref="$(resolve_repo_digest "$weather_tag" "${repo_prefix}/weather")"
+
+  local receipt_file="${work_dir}/build_receipt.json"
+  python3 - "$receipt_file" \
+    "$commit_sha" "$bundle_uri" "$bundle_sha256" "$airflow_digest_ref" "$weather_digest_ref" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+out_path, commit_sha, bundle_uri, bundle_sha256, airflow_ref, weather_ref = sys.argv[1:7]
+payload = {
+    "status": "BUILD_SUCCEEDED",
+    "vm_mode": "build",
+    "commit_sha": commit_sha,
+    "bundle_gcs_uri": bundle_uri,
+    "bundle_sha256": bundle_sha256,
+    "airflow_image": airflow_ref,
+    "weather_image": weather_ref,
+    "airflow_digest": airflow_ref.split("@", 1)[1],
+    "weather_digest": weather_ref.split("@", 1)[1],
+    "built_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+}
+Path(out_path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+PY
+
+  gcs_upload_json "$receipt_uri" "$receipt_file"
+  echo "M5 Stage (c1) images built & pushed by digest; receipt written to ${receipt_uri}."
+}
+
+if [[ "${DATAFORGE_SOAK_SOURCE_ONLY:-0}" != "1" ]]; then
+  main "$@"
+fi
