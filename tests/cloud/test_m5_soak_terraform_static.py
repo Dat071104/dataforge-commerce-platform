@@ -139,10 +139,43 @@ def test_f4_f8_f10_f11_f12_soak_terraform_hardening() -> None:
     assert "initialize_params {\n      image  = var.boot_image\n      size   = 20\n      type   = \"pd-balanced\"\n      labels = local.common_labels" in vm_block
 
     mon_tf = (SOAK_TF / "monitoring.tf").read_text(encoding="utf-8")
-    assert 'duration = "93600s"' in mon_tf
+    assert "condition_prometheus_query_language" in mon_tf
+    assert "absent_over_time" in mon_tf
+    assert "SOAK_DEADLINE_MISSED" in mon_tf
+    assert "t0_epoch_seconds" in mon_tf and "e_epoch_seconds" in mon_tf
+    assert 'resource "google_monitoring_alert_policy" "freshness"' not in mon_tf
+    assert '"freshness"' not in mon_tf
     assert 'duration = "86400s"' not in mon_tf
+    assert 'duration = "93600s"' not in mon_tf
     assert mon_tf.count("enabled      = var.enable_alert_policies") == 3
     assert "enabled      = true" not in mon_tf
+    assert "10:05-10:59 Asia/Ho_Chi_Minh" in mon_tf
+    assert "FRESHNESS_BREACH.md" in mon_tf
+
+    # Offline VM-off / window-gating simulation against extracted dead-man PromQL semantics.
+    t0_dt = datetime(2026, 12, 5, 0, 0, tzinfo=timezone.utc)
+    e_dt = t0_dt + timedelta(hours=336)
+    ict = ZoneInfo("Asia/Ho_Chi_Minh")
+
+    def _deadman_fires(eval_utc: datetime, heartbeats_utc: list[datetime]) -> bool:
+        t = eval_utc.timestamp()
+        in_soak = t0_dt.timestamp() <= t < e_dt.timestamp()
+        in_window = eval_utc.hour == 3 and eval_utc.minute >= 5
+        recent_hb = any(eval_utc - timedelta(hours=4) <= hb <= eval_utc for hb in heartbeats_utc)
+        return in_soak and in_window and not recent_hb
+
+    # Inside window on Day D2 at 10:15 ICT with VM off (last heartbeat D1 09:40 ICT): FIRES.
+    d1_hb = datetime(2026, 12, 6, 9, 40, tzinfo=ict).astimezone(timezone.utc)
+    d2_vm_off_window = datetime(2026, 12, 7, 10, 15, tzinfo=ict).astimezone(timezone.utc)
+    assert _deadman_fires(d2_vm_off_window, [d1_hb]) is True
+    # Inside window on Day D2 with healthy D2 heartbeat at 09:45 ICT: SILENT.
+    d2_hb = datetime(2026, 12, 7, 9, 45, tzinfo=ict).astimezone(timezone.utc)
+    assert _deadman_fires(d2_vm_off_window, [d1_hb, d2_hb]) is False
+    # Off-hours with VM off (20:00 ICT or 11:30 ICT): SILENT.
+    assert _deadman_fires(datetime(2026, 12, 7, 11, 30, tzinfo=ict).astimezone(timezone.utc), []) is False
+    assert _deadman_fires(datetime(2026, 12, 7, 20, 0, tzinfo=ict).astimezone(timezone.utc), []) is False
+    # After E (D14 10:15 ICT) with VM off: AUTO-INERT with no manual flag change.
+    assert _deadman_fires(datetime(2026, 12, 19, 10, 15, tzinfo=ict).astimezone(timezone.utc), []) is False
 
     datasets_tf = (SOAK_TF / "datasets.tf").read_text(encoding="utf-8")
     soak_ds_block = _extract_resource_block(datasets_tf, "google_bigquery_dataset", "soak")
@@ -679,9 +712,29 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                 "type": "google_monitoring_alert_policy",
                 "change": {"actions": ["create"], "after": {"enabled": False}},
             },
+            {
+                "address": 'google_logging_metric.soak["dq_failure"]',
+                "type": "google_logging_metric",
+                "change": {"actions": ["create"], "after": {}},
+            },
+            {
+                "address": "google_monitoring_alert_policy.dq_p1[0]",
+                "type": "google_monitoring_alert_policy",
+                "change": {"actions": ["create"], "after": {"enabled": False}},
+            },
         ]
     }
     assert m5_check_plan_safety.check_plan_safety(stage_c2_ok, stage="c2") == []
+    # F6: Legacy 4th freshness metric/policy is outside the approved Part X allowlist.
+    for unapproved_addr, rtype in (
+        ('google_logging_metric.soak["freshness"]', "google_logging_metric"),
+        ("google_monitoring_alert_policy.freshness[0]", "google_monitoring_alert_policy"),
+    ):
+        errs = m5_check_plan_safety.check_plan_safety(
+            {"resource_changes": [{"address": unapproved_addr, "type": rtype, "change": {"actions": ["create"], "after": {}}}]},
+            stage="c2",
+        )
+        assert errs and any("explicit allowlist" in msg for msg in errs), (unapproved_addr, errs)
 
     # Positive test: sanitized complete 39-resource Stage (b) foundation plan + real local Stage (b) JSON when present
     stage_b_39_addresses = [

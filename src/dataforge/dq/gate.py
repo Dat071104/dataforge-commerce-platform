@@ -7,13 +7,29 @@ import json
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
+from .data_diff import float_equal_with_null_parity
+from .idempotency import (
+    IdempotencyStore,
+    JsonlIdempotencyStore,
+    check_landing_idempotency,
+    record_landed_request_ids,
+)
+from .overrides import (
+    DEFAULT_OVERRIDES_PATH,
+    CheckOverride,
+    apply_check_override,
+    build_override_map,
+    is_non_overridable_check_id,
+    load_check_overrides,
+    reject_non_overridable_check,
+)
 from .results import (
     DQResult,
     ResultSink,
@@ -127,6 +143,98 @@ def _result(
     )
 
 
+def _evaluate_stuck_value(
+    frame: Any,
+    *,
+    stuck_cfg: dict[str, Any],
+    run_id: str,
+    contract_version: str,
+) -> DQResult:
+    col = str(stuck_cfg["column"])
+    min_days = int(stuck_cfg.get("min_consecutive_days", 5))
+    tol = float(stuck_cfg.get("tolerance", 1e-6))
+    stuck_provinces: list[str] = []
+    if {"province_id", "observation_date", col}.issubset(frame.columns):
+        work = frame.sort_values(["province_id", "observation_date"])
+        for province, group in work.groupby("province_id", dropna=True):
+            vals = [v for v in group[col].tolist() if v is not None and str(v) != "nan"]
+            if len(vals) < min_days:
+                continue
+            run_len = 1
+            for prev, curr in zip(vals, vals[1:]):
+                if float_equal_with_null_parity(prev, curr, tolerance=tol):
+                    run_len += 1
+                    if run_len >= min_days:
+                        stuck_provinces.append(str(province))
+                        break
+                else:
+                    run_len = 1
+    stuck_provinces = sorted(set(stuck_provinces))
+    passed = not stuck_provinces
+    return _result(
+        run_id=run_id,
+        check_id=stuck_cfg["check_id"],
+        severity=stuck_cfg["severity"],
+        passed=passed,
+        status="PASS" if passed else "WARN",
+        observed={"stuck_provinces": stuck_provinces},
+        threshold={"min_consecutive_days": min_days, "column": col},
+        failing_rows=len(stuck_provinces),
+        contract_version=contract_version,
+    )
+
+
+def _evaluate_upstream_revision(
+    frame: Any,
+    baseline_frame: Any | None,
+    *,
+    rev_cfg: dict[str, Any],
+    run_id: str,
+    contract_version: str,
+) -> DQResult:
+    tol = float(rev_cfg.get("tolerance", 1e-6))
+    value_cols = [str(c) for c in rev_cfg.get("columns", ["precipitation_mm", "temp_max_c"])]
+    revisions: list[dict[str, str]] = []
+    required = {"province_id", "observation_date", "request_id", *value_cols}
+    if baseline_frame is not None and required.issubset(frame.columns) and required.issubset(baseline_frame.columns):
+        base_map: dict[tuple[str, str], Any] = {}
+        for _, row in baseline_frame.iterrows():
+            key = (str(row["province_id"]), str(row["observation_date"]))
+            base_map[key] = row
+        for _, row in frame.iterrows():
+            key = (str(row["province_id"]), str(row["observation_date"]))
+            prior = base_map.get(key)
+            if prior is None:
+                continue
+            if str(row["request_id"]) == str(prior["request_id"]):
+                continue
+            changed = [
+                col
+                for col in value_cols
+                if not float_equal_with_null_parity(prior[col], row[col], tolerance=tol)
+            ]
+            if changed:
+                revisions.append(
+                    {
+                        "province_id": key[0],
+                        "observation_date": key[1],
+                        "changed_columns": ",".join(changed),
+                    }
+                )
+    passed = not revisions
+    return _result(
+        run_id=run_id,
+        check_id=rev_cfg["check_id"],
+        severity=rev_cfg["severity"],
+        passed=passed,
+        status="PASS" if passed else "WARN",
+        observed={"revised_keys": revisions[:10], "revision_count": len(revisions)},
+        threshold={"compare_columns": value_cols, "tolerance": tol},
+        failing_rows=len(revisions),
+        contract_version=contract_version,
+    )
+
+
 def run_landing_gate(
     frame: Any,
     *,
@@ -136,6 +244,12 @@ def run_landing_gate(
     schema_fields: dict[str, object] | None = None,
     result_sink: ResultSink | None = None,
     config_path: Path = CONFIG_PATH,
+    overrides_path: Path | None = DEFAULT_OVERRIDES_PATH,
+    overrides: Sequence[CheckOverride | Mapping[str, Any]] | Mapping[str, CheckOverride] | None = None,
+    idempotency_store: IdempotencyStore | None = None,
+    published_baseline: Any | None = None,
+    history_frame: Any | None = None,
+    now_utc: datetime | None = None,
 ) -> GateReport:
     """Run catalog-owned G1 checks with GX and persist a summary per check."""
     import great_expectations.expectations as gxe
@@ -148,6 +262,71 @@ def run_landing_gate(
     checks = config["checks"]
     contract_version = str(config["contract_version"])
     run_id = new_run_id()
+
+    if overrides is not None:
+        resolved_overrides = (
+            build_override_map(list(overrides.values()), now=now_utc)
+            if isinstance(overrides, Mapping)
+            else build_override_map(overrides, now=now_utc)
+        )
+    elif overrides_path is not None and overrides_path.is_file():
+        resolved_overrides = load_check_overrides(overrides_path, now=now_utc)
+    else:
+        resolved_overrides = {}
+
+    for override_check_id in resolved_overrides:
+        reject_non_overridable_check(override_check_id)
+
+    if len(frame) == 0:
+        empty_result = add_result_context(
+            make_result(
+                run_id=run_id,
+                check_id="SAFETY_EMPTY_SOURCE",
+                layer="G1",
+                severity="P1",
+                status="FAIL",
+                observed={"row_count": 0},
+                threshold={"min_rows": 1},
+                failing_rows=1,
+                contract_version=contract_version,
+            ),
+            dataset=dataset,
+            event_date=observation_date.isoformat(),
+            publish_action="BLOCK",
+        )
+        sink = result_sink or cloud_sink_from_env()
+        sink.write([empty_result])
+        return GateReport(
+            run_id=run_id,
+            layer="G1",
+            dataset=dataset,
+            observation_date=observation_date.isoformat(),
+            enforce=enforce,
+            results=(empty_result,),
+            blocked=True,
+        )
+
+    if idempotency_store is not None:
+        idempotency = check_landing_idempotency(
+            frame,
+            idempotency_store,
+            dataset=dataset,
+            observation_date=observation_date.isoformat(),
+            run_id=run_id,
+            contract_version=contract_version,
+            result_sink=result_sink or cloud_sink_from_env(),
+        )
+        if idempotency.action in {"NO_OP", "BLOCK"} and idempotency.result is not None:
+            return GateReport(
+                run_id=run_id,
+                layer="G1",
+                dataset=dataset,
+                observation_date=observation_date.isoformat(),
+                enforce=enforce,
+                results=(idempotency.result,),
+                blocked=idempotency.action == "BLOCK",
+            )
+
     results: list[DQResult] = []
     schema_fields = schema_fields or {}
     batch = _gx_batch(frame)
@@ -273,7 +452,7 @@ def run_landing_gate(
 
     def add_check(
         check_cfg: dict[str, Any],
-        outcome: tuple[bool, int, str],
+        outcome: tuple[bool, int, object],
         threshold: object,
     ) -> None:
         passed, count, observed = outcome
@@ -387,9 +566,12 @@ def run_landing_gate(
         )
         if not observed_dates:
             observed_dates = [observation_date.isoformat()]
+        expected_rows = int(dates_cfg["expected"])
         date_results = []
+        date_actuals: list[int] = []
         for date_value in observed_dates:
             day_frame = frame.loc[frame["observation_date"].astype(str) == date_value]
+            date_actuals.append(int(len(day_frame)))
             day_batch = _gx_batch(day_frame)
             date_results.append(
                 _expect(
@@ -397,7 +579,7 @@ def run_landing_gate(
                     _gx_expectation(
                         gxe,
                         "ExpectTableRowCountToEqual",
-                        value=dates_cfg["expected"],
+                        value=expected_rows,
                         result_format={"result_format": "SUMMARY"},
                     ),
                 )
@@ -407,12 +589,20 @@ def run_landing_gate(
             (
                 all(item[0] for item in date_results),
                 sum(item[1] for item in date_results),
-                json.dumps(
-                    {date_value: int(count) for date_value, (_, count, _) in zip(observed_dates, date_results)},
-                    sort_keys=True,
-                ),
+                {
+                    "dates": {
+                        date_value: {
+                            "actual": actual_count,
+                            "expected": expected_rows,
+                            "unexpected_count": int(count),
+                        }
+                        for date_value, actual_count, (_, count, _) in zip(
+                            observed_dates, date_actuals, date_results
+                        )
+                    }
+                },
             ),
-            {"rows_per_date": dates_cfg["expected"]},
+            {"rows_per_date": expected_rows, "expected": expected_rows},
         )
 
     future_cfg = checks["no_future_date"]
@@ -450,10 +640,41 @@ def run_landing_gate(
             {"maximum_celsius": unit_cfg["maximum_celsius"]},
         )
 
-    blocking_failure = any(
-        item.severity == "P1" and item.status == "FAIL" for item in results
+    if "stuck_value" in checks:
+        results.append(
+            _evaluate_stuck_value(
+                history_frame if history_frame is not None else frame,
+                stuck_cfg=checks["stuck_value"],
+                run_id=run_id,
+                contract_version=contract_version,
+            )
+        )
+    if "upstream_revision" in checks:
+        results.append(
+            _evaluate_upstream_revision(
+                frame,
+                published_baseline,
+                rev_cfg=checks["upstream_revision"],
+                run_id=run_id,
+                contract_version=contract_version,
+            )
+        )
+
+    if resolved_overrides:
+        results = [
+            apply_check_override(item, resolved_overrides, now=now_utc)
+            for item in results
+        ]
+
+    has_non_overridable_failure = len(frame) == 0 or any(
+        item.status == "FAIL" and is_non_overridable_check_id(item.check_id)
+        for item in results
     )
-    blocked = enforce == "block" and blocking_failure
+    blocking_failure = any(
+        (item.severity == "P1" and item.status == "FAIL")
+        for item in results
+    ) or has_non_overridable_failure
+    blocked = True if has_non_overridable_failure else (enforce == "block" and blocking_failure)
     has_warning = any(item.status in {"FAIL", "WARN"} for item in results)
     publish_action = "BLOCK" if blocked else ("PUBLISH_WITH_WARNING" if has_warning else "PUBLISH")
     results = [
@@ -503,6 +724,53 @@ def _align_bigquery_dtypes(frame: Any, fields: dict[str, Any]) -> Any:
     return aligned
 
 
+def _record_bigquery_job_usage(
+    job: Any,
+    usage_path: str | None,
+    *,
+    reset: bool = False,
+) -> None:
+    """Record a bounded BigQuery job ID and billed byte count to ``DATAFORGE_W9_COST_USAGE_FILE``."""
+    if not usage_path:
+        return
+    job_id = getattr(job, "job_id", None)
+    bytes_billed = getattr(job, "total_bytes_billed", None)
+    if (
+        not isinstance(job_id, str)
+        or re.fullmatch(r"[A-Za-z0-9_-]{1,256}", job_id) is None
+        or isinstance(bytes_billed, bool)
+        or not isinstance(bytes_billed, int)
+        or bytes_billed < 0
+    ):
+        raise RuntimeError("G1 BigQuery usage metadata is unavailable for the run-cost guard")
+    destination = Path(usage_path)
+    records_by_job: dict[str, int] = {}
+    if not reset and destination.is_file():
+        existing = json.loads(destination.read_text(encoding="utf-8"))
+        if isinstance(existing, dict):
+            existing_records = existing.get("records")
+            if isinstance(existing_records, list):
+                for item in existing_records:
+                    if isinstance(item, dict) and isinstance(item.get("job_id"), str):
+                        prev_id = item["job_id"]
+                        prev_bytes = int(item["bytes_billed"])
+                        records_by_job[prev_id] = max(records_by_job.get(prev_id, 0), prev_bytes)
+            elif isinstance(existing.get("job_id"), str):
+                records_by_job[existing["job_id"]] = int(existing["bytes_billed"])
+    records_by_job[job_id] = max(records_by_job.get(job_id, 0), bytes_billed)
+    records = [
+        {"job_id": jid, "bytes_billed": records_by_job[jid]}
+        for jid in sorted(records_by_job)
+    ]
+    usage = {
+        "job_id": job_id,
+        "bytes_billed": sum(records_by_job.values()),
+        "records": records,
+    }
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(usage, sort_keys=True), encoding="utf-8")
+
+
 def _read_bigquery_frame(
     project: str, dataset: str, observation_date: date
 ) -> tuple[Any, dict[str, Any]]:
@@ -528,23 +796,72 @@ def _read_bigquery_frame(
     )
     job = client.query(query, job_config=job_config, location="us-central1")
     frame = _align_bigquery_dtypes(job.to_dataframe(create_bqstorage_client=False), fields)
-    usage_path = os.environ.get("DATAFORGE_W9_COST_USAGE_FILE")
-    if usage_path:
-        job_id = getattr(job, "job_id", None)
-        bytes_billed = getattr(job, "total_bytes_billed", None)
-        if (
-            not isinstance(job_id, str)
-            or re.fullmatch(r"[A-Za-z0-9_-]{1,256}", job_id) is None
-            or isinstance(bytes_billed, bool)
-            or not isinstance(bytes_billed, int)
-            or bytes_billed < 0
-        ):
-            raise RuntimeError("G1 BigQuery usage metadata is unavailable for the run-cost guard")
-        usage = {"job_id": job_id, "bytes_billed": bytes_billed}
-        destination = Path(usage_path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(json.dumps(usage, sort_keys=True), encoding="utf-8")
+    _record_bigquery_job_usage(job, os.environ.get("DATAFORGE_W9_COST_USAGE_FILE"), reset=True)
     return frame, fields
+
+
+def _read_bigquery_history_and_baseline(
+    project: str,
+    dataset: str,
+    observation_date: date,
+    fields: dict[str, Any],
+    *,
+    history_days: int = 14,
+    baseline_dataset: str | None = None,
+    usage_path: str | None = None,
+) -> tuple[Any | None, Any | None]:
+    """Load bounded multi-date lookback and optional prior baseline for A6 detectors."""
+    from google.cloud import bigquery
+
+    require_isolated_dataset(dataset)
+    if project != "dataforge-p7-lab-d0f725":
+        raise ValueError("DQ gate reads are restricted to the approved DataForge project")
+    resolved_usage_path = usage_path if usage_path is not None else os.environ.get("DATAFORGE_W9_COST_USAGE_FILE")
+    client = bigquery.Client(project=project)
+    history_frame: Any | None = None
+    if history_days > 1:
+        start_date = observation_date - timedelta(days=history_days - 1)
+        hist_sql = (
+            f"SELECT * FROM `{project}.{dataset}.weather_landing` "
+            "WHERE observation_date BETWEEN @start_date AND @end_date"
+        )
+        hist_cfg = bigquery.QueryJobConfig(
+            query_parameters=[
+                bigquery.ScalarQueryParameter("start_date", "DATE", start_date),
+                bigquery.ScalarQueryParameter("end_date", "DATE", observation_date),
+            ],
+            maximum_bytes_billed=1024**3,
+            labels={"application": "dataforge", "phase": "week9", "action": "dq-gate-history"},
+        )
+        hist_job = client.query(hist_sql, job_config=hist_cfg, location="us-central1")
+        history_frame = _align_bigquery_dtypes(
+            hist_job.to_dataframe(create_bqstorage_client=False),
+            fields,
+        )
+        _record_bigquery_job_usage(hist_job, resolved_usage_path)
+    baseline_frame: Any | None = None
+    if baseline_dataset:
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", baseline_dataset) is None:
+            raise ValueError("invalid baseline_dataset identifier")
+        base_sql = (
+            f"SELECT * FROM `{project}.{baseline_dataset}.weather_landing` "
+            "WHERE observation_date BETWEEN DATE_SUB(@observation_date, INTERVAL 30 DAY) "
+            "AND @observation_date"
+        )
+        base_cfg = bigquery.QueryJobConfig(
+            query_parameters=[
+                bigquery.ScalarQueryParameter("observation_date", "DATE", observation_date),
+            ],
+            maximum_bytes_billed=1024**3,
+            labels={"application": "dataforge", "phase": "week9", "action": "dq-gate-baseline"},
+        )
+        base_job = client.query(base_sql, job_config=base_cfg, location="us-central1")
+        baseline_frame = _align_bigquery_dtypes(
+            base_job.to_dataframe(create_bqstorage_client=False),
+            fields,
+        )
+        _record_bigquery_job_usage(base_job, resolved_usage_path)
+    return history_frame, baseline_frame
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -554,6 +871,14 @@ def main(argv: list[str] | None = None) -> int:
     gate.add_argument("--layer", choices=["landing"], required=True)
     gate.add_argument("--dataset", required=True)
     gate.add_argument("--date", required=True, dest="observation_date")
+    gate.add_argument(
+        "--idempotency-store",
+        type=Path,
+        default=None,
+        help="optional path to JSONL request_id idempotency ledger",
+    )
+    gate.add_argument("--history-days", type=int, default=14)
+    gate.add_argument("--baseline-dataset", default=None)
     args = parser.parse_args(argv)
     try:
         parsed_date = date.fromisoformat(args.observation_date)
@@ -562,6 +887,19 @@ def main(argv: list[str] | None = None) -> int:
         require_isolated_dataset(args.dataset)
         project = os.environ.get("DATAFORGE_PROJECT_ID", "dataforge-p7-lab-d0f725")
         frame, schema_fields = _read_bigquery_frame(project, args.dataset, parsed_date)
+        store_path_raw = args.idempotency_store or os.environ.get("DATAFORGE_IDEMPOTENCY_STORE_PATH")
+        idempotency_store: JsonlIdempotencyStore | None = (
+            JsonlIdempotencyStore(Path(store_path_raw)) if store_path_raw else None
+        )
+        baseline_ds = args.baseline_dataset or os.environ.get("DATAFORGE_BASELINE_DATASET")
+        history_frame, baseline_frame = _read_bigquery_history_and_baseline(
+            project,
+            args.dataset,
+            parsed_date,
+            schema_fields,
+            history_days=args.history_days,
+            baseline_dataset=baseline_ds,
+        )
         report = run_landing_gate(
             frame,
             dataset=args.dataset,
@@ -569,7 +907,13 @@ def main(argv: list[str] | None = None) -> int:
             # Fail closed: a missing DQ_ENFORCE must not publish P1 failures (RFC-001 review #3).
             enforce=os.environ.get("DQ_ENFORCE", "block"),
             schema_fields=schema_fields,
+            idempotency_store=idempotency_store,
+            published_baseline=baseline_frame,
+            history_frame=history_frame,
         )
+        is_noop = len(report.results) == 1 and report.results[0].status == "NOOP"
+        if idempotency_store is not None and not report.blocked and not is_noop:
+            record_landed_request_ids(frame, idempotency_store)
     except Exception as exc:
         print(json.dumps({"status": "ERROR", "error": str(exc)}, sort_keys=True), file=sys.stderr)
         return 2

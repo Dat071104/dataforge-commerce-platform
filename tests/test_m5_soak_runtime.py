@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 import yaml
 
+from dataforge.dq.observability import CloudLoggingEventSink
 from dataforge.soak import platform
 from dataforge.soak.adapters import (
     DryRunRecorder,
@@ -584,3 +585,116 @@ def test_n7_callback_reread_fallback_and_live_publish_preservation() -> None:
     assert preserved["published"] is True
     assert preserved["published_at"] == "2026-12-08T02:35:00Z"
     assert preserved["publication_version"] == "v20261208-001"
+
+
+def test_d1_soak_structured_logging_matches_all_monitoring_filters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DAG & runtime emit JSON payloads matching monitoring.tf metrics (heartbeat, dq_failure, cost)."""
+    from dataforge.soak.adapters import build_soak_log_payload, emit_soak_structured_log
+
+    class _FakeCreds:
+        valid = True
+        token = "fake-token"
+
+        def refresh(self, _req: object) -> None:
+            return None
+
+    class _CaptureHTTP:
+        def __init__(self) -> None:
+            self.entries: list[dict[str, object]] = []
+
+        def post(self, url: str, *, headers: dict[str, str], json: dict[str, object], timeout: tuple[int, int]) -> object:
+            del url, headers, timeout
+            self.entries.extend(json["entries"])  # type: ignore[arg-type]
+            return SimpleNamespace(status_code=200)
+
+    http = _CaptureHTTP()
+    sink = CloudLoggingEventSink(
+        project="demo-project",
+        log_name="dataforge-m5-m5token1",
+        http=http,
+        credentials_factory=lambda: _FakeCreds(),
+    )
+    mon_tf = (
+        Path(__file__).resolve().parents[1] / "cloud" / "terraform" / "soak" / "monitoring.tf"
+    ).read_text(encoding="utf-8")
+    assert 'logName="projects/${var.project_id}/logs/dataforge-m5-${var.run_token}"' in mon_tf
+    assert 'AND jsonPayload.phase="m5"' in mon_tf
+
+    # Exercise live emission path in unit test using mock CloudLoggingEventSink HTTP client.
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    tasks = captured["tasks"]
+
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
+    monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", "demo-project")
+    monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", "m5token1")
+    monkeypatch.setattr(
+        "dataforge.dq.observability.CloudLoggingEventSink",
+        lambda project, log_name: CloudLoggingEventSink(
+            project=project,
+            log_name=log_name,
+            http=http,
+            credentials_factory=lambda: _FakeCreds(),
+        ),
+    )
+
+    dag_run = SimpleNamespace(dag_id="dataforge_daily_platform", run_id="scheduled__2026-12-05T02:00:00")
+    dag_mod.local_soak_deadline_log(context={"dag_run": dag_run})
+    dag_mod.local_soak_failure_log(
+        {
+            "dag_run": dag_run,
+            "task_instance": SimpleNamespace(task_id="dq_gates_shadow", try_number=1),
+            "exception": RuntimeError("G1 P1 blocked"),
+        }
+    )
+
+    recorder = DryRunRecorder()
+    monkeypatch.setattr(dag_mod, "_get_boundaries", lambda _payload: MockSoakBoundaries(recorder))
+    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: None)
+    tasks["notify_soak_status"].fn(
+        {
+            "run_id": "run-d1-ok",
+            "status": "DRY_RUN_SKELETON",
+            "dry_run": False,
+            "estimated_cost_usd": 1.5,
+            "billed_bytes": 123456,
+        }
+    )
+
+    with pytest.raises(SoakBoundaryError, match="FAILED"):
+        tasks["notify_soak_status"].fn(
+            {
+                "run_id": "run-d1-fail",
+                "status": "FAILED",
+                "error": "G1 schema failure",
+                "dry_run": False,
+            }
+        )
+
+    # Also verify direct emit helper enforces event_type allowlist & phase="m5".
+    emit_soak_structured_log(
+        build_soak_log_payload(event_type="SOAK_COST_EVENT", severity="WARNING", run_id="direct-cost"),
+        cloud_sink=sink,
+    )
+
+    assert len(http.entries) >= 6
+    assert all(e["logName"] == "projects/demo-project/logs/dataforge-m5-m5token1" for e in http.entries)
+    payloads = [e["jsonPayload"] for e in http.entries]
+    assert all(isinstance(p, dict) and p.get("phase") == "m5" for p in payloads)
+
+    # 1. monitoring.tf dq_failure + dq_p1 (SOAK_DEADLINE_MISSED AND DQ_GATE_FAILED w/ severity=P1)
+    assert any(
+        p["event_type"] == "SOAK_DEADLINE_MISSED" and p["severity"] == "P1"
+        for p in payloads
+    )
+    assert any(
+        p["event_type"] == "DQ_GATE_FAILED" and p["severity"] == "P1"
+        for p in payloads
+    )
+    # 2. monitoring.tf heartbeat
+    assert any(p["event_type"] == "SOAK_HEARTBEAT" for p in payloads)
+    # 3. monitoring.tf cost
+    assert any(p["event_type"] == "SOAK_COST_EVENT" and p["severity"] == "WARNING" for p in payloads)
