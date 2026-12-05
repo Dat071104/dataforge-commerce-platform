@@ -1,0 +1,167 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:datacontract:dataforge:soak:run_metadata:v1
+name: m5_run_metadata
+version: 1.0.0
+status: active
+domain: ops
+dataProduct: dataforge-m5-soak-observability
+description:
+  purpose: Durable per-run execution and SLO telemetry table in m_soak_dq.run_metadata.
+  usage: Backs m_soak_marts.mart_ops_slo_daily, shadow vs enforced gate auditing, and cost tracking.
+  limitations: Missing scheduled runs produce no row here and are surfaced by mart_ops_slo_daily spine join.
+team:
+  name: DataForge Platform Operations
+customProperties:
+  - property: producer
+    value: dags/dataforge_daily_platform.py
+  - property: destination
+    value: m_soak_dq.run_metadata
+  - property: consumers
+    value: dbt/dataforge/models/soak/mart_ops_slo_daily.sql
+schema:
+  - name: run_metadata
+    physicalType: table
+    description: One durable telemetry row per orchestrated DAG run execution attempt.
+    properties:
+      - name: run_id
+        logicalType: string
+        physicalType: STRING
+        primaryKey: true
+        required: true
+        description: Deterministic SHA-256 prefix run key bound to dag_run_id and logical_date.
+      - name: dag_run_id
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Airflow DagRun identifier.
+      - name: logical_date
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: Canonical ICT logical run date (YYYY-MM-DD).
+      - name: business_date
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: Frozen business date (logical_date - 1 day for daily window).
+      - name: run_classification
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Execution class (SCHEDULED, RECOVERY, MANUAL_CANONICAL, OFF_SLO_DIAGNOSTIC, DRILL).
+      - name: slo_qualifying
+        logicalType: boolean
+        physicalType: BOOL
+        required: true
+        description: True only when eligible for the 14-day scheduled SLO numerator.
+      - name: is_late_recovery
+        logicalType: boolean
+        physicalType: BOOL
+        required: true
+        description: True if run is a recovery attempt or completed after 10:00 ICT.
+      - name: started_at
+        logicalType: timestamp
+        physicalType: TIMESTAMP
+        required: true
+        description: UTC timestamp when pipeline execution started.
+      - name: ended_at
+        logicalType: timestamp
+        physicalType: TIMESTAMP
+        required: true
+        description: UTC timestamp when pipeline execution ended.
+      - name: published_at
+        logicalType: timestamp
+        physicalType: TIMESTAMP
+        required: false
+        description: UTC timestamp when atomic WAP publication committed; null if unpublished.
+      - name: slo_deadline_utc
+        logicalType: timestamp
+        physicalType: TIMESTAMP
+        required: false
+        description: Absolute 10:00 ICT publication deadline expressed in UTC (03:00Z).
+      - name: completeness_ok
+        logicalType: boolean
+        physicalType: BOOL
+        required: true
+        description: True iff expected domain dates and control row counts succeeded.
+      - name: layer_counts_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON object recording raw, core, marts, and dq row counts.
+      - name: expected_controls_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON object recording expected domain control values.
+      - name: actual_controls_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON object recording actual domain control values.
+      - name: gate_verdicts_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON object mapping named check IDs to verdicts.
+      - name: job_ids_json
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Serialized JSON array listing executed BigQuery and Cloud Run job IDs.
+      - name: enforced_safety_verdict
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: PASS or FAIL for mandatory safety invariants.
+      - name: shadow_dq_verdict
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: PASS, WARN, or FAIL for shadow/advisory DQ rules.
+      - name: publication_version
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Published snapshot version tag or dry-run marker.
+      - name: status
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Run outcome status (SUCCESS, FAILED, TIMEOUT, DRY_RUN_SKELETON).
+      - name: error
+        logicalType: string
+        physicalType: STRING
+        required: false
+        description: Sanitized failure summary without secret material; null on success.
+      - name: billed_bytes
+        logicalType: integer
+        physicalType: INT64
+        required: true
+        description: Total BigQuery billed bytes attributed to this run.
+      - name: slot_ms
+        logicalType: integer
+        physicalType: INT64
+        required: true
+        description: Total BigQuery slot milliseconds consumed by this run.
+      - name: head_sha
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Git commit SHA executing on the soak runtime.
+      - name: image_digest
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Digest-pinned runtime container reference.
+      - name: contract_version
+        logicalType: string
+        physicalType: STRING
+        required: true
+        description: Run metadata contract semantic version.
+      - name: estimated_cost_usd
+        logicalType: number
+        physicalType: FLOAT64
+        required: true
+        description: Estimated run BigQuery + Cloud Run cost in USD.

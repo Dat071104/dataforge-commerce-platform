@@ -1,0 +1,62 @@
+version: 2
+
+sources:
+  - name: soak_dq
+    description: Durable M5 soak DQ and operational telemetry dataset (m_soak_dq).
+    schema: m_soak_dq
+    config:
+      enabled: "{{ target.name in ['soak', 'soak_offline'] }}"
+    tables:
+      - name: run_metadata
+        description: Per-run telemetry written at the end of every M5 soak DAG execution.
+        columns:
+          - name: run_id
+            description: Deterministic SHA-256 prefix run key.
+          - name: dag_run_id
+            description: Airflow DagRun identifier.
+          - name: logical_date
+            description: Canonical ICT logical run date.
+          - name: business_date
+            description: Frozen business date evaluated by the run.
+          - name: run_classification
+            description: SCHEDULED, RECOVERY, MANUAL_CANONICAL, OFF_SLO_DIAGNOSTIC, or DRILL.
+          - name: slo_qualifying
+            description: True only when run counts toward the 14-day scheduled SLO numerator.
+          - name: is_late_recovery
+            description: True when run is a recovery or completed after 10:00 ICT.
+          - name: started_at
+            description: Run start UTC timestamp.
+          - name: ended_at
+            description: Run completion UTC timestamp.
+          - name: published_at
+            description: Atomic WAP publication UTC timestamp (null if unpublished).
+          - name: slo_deadline_utc
+            description: Absolute 10:00 ICT deadline in UTC (03:00Z).
+          - name: completeness_ok
+            description: True when all expected domain counts and controls passed.
+          - name: layer_counts_json
+            description: JSON map of row counts per layer (raw, core, marts, dq).
+          - name: expected_controls_json
+            description: JSON map of expected domain controls.
+          - name: actual_controls_json
+            description: JSON map of observed domain controls.
+          - name: gate_verdicts_json
+            description: JSON map of named check-level gate verdicts.
+          - name: job_ids_json
+            description: JSON array of BigQuery and Cloud Run job IDs.
+          - name: enforced_safety_verdict
+            description: PASS or FAIL for blocking safety invariants.
+          - name: shadow_dq_verdict
+            description: PASS, WARN, or FAIL for advisory/shadow DQ checks.
+          - name: publication_version
+            description: Published Gold version or dry-run marker.
+          - name: status
+            description: SUCCESS, FAILED, TIMEOUT, or DRY_RUN_SKELETON.
+          - name: error
+            description: Sanitized failure summary.
+          - name: billed_bytes
+            description: Total BigQuery billed bytes.
+          - name: slot_ms
+            description: Total BigQuery slot ms.
+          - name: estimated_cost_usd
+            description: Estimated BigQuery and Cloud Run cost in USD.

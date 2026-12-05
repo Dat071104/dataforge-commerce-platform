@@ -533,6 +533,59 @@ def test_d2_terraform_and_bootstrap_propagate_soak_start_date() -> None:
         bootstrap_soak.validate_soak_start_date("2026-02-30")
 
 
+def test_r7_soak_dockerfile_packages_m5_dag_src_dbt_and_keeps_w7_base() -> None:
+    w7_dockerfile = (ROOT / "deploy" / "airflow_vm" / "Dockerfile").read_text(encoding="utf-8")
+    soak_dockerfile = (SOAK_DEPLOY / "Dockerfile.soak").read_text(encoding="utf-8")
+    w7_from = next(line for line in w7_dockerfile.splitlines() if line.startswith("FROM "))
+    soak_from = next(line for line in soak_dockerfile.splitlines() if line.startswith("FROM "))
+    assert soak_from == w7_from
+
+    for required in (
+        "dags/dataforge_daily_platform.py",
+        "src/ /opt/dataforge/src/",
+        "dbt/dataforge/ /opt/dataforge/dbt/dataforge/",
+        "deploy/airflow_vm/ /opt/dataforge/airflow_vm/",
+        "PYTHONPATH=/opt/dataforge/src",
+        "python -m venv /opt/dataforge/dbtenv",
+        "cloud/jobs/week7/requirements.lock /tmp/requirements-dbt.lock",
+        "/opt/dataforge/dbtenv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt -c /tmp/requirements-dbt.lock",
+        "/opt/dataforge/dbtenv/bin/pip freeze",
+        "pip install --no-cache-dir -r /tmp/requirements-soak.txt",
+        "pip freeze",
+        "DATAFORGE_DBT_BIN=/opt/dataforge/dbtenv/bin/dbt",
+        "version('dbt-core') == '1.11.17'",
+        "version('dbt-bigquery') == '1.11.3'",
+        "version('psycopg') == '3.3.6'",
+        "version('psycopg_binary') == '3.3.6'",
+        "version('pandas') == '3.1.0'",
+        "version('pyarrow') == '25.0.1'",
+        "version('requests') == '2.34.2'",
+    ):
+        assert required in soak_dockerfile
+
+    req_soak = (SOAK_DEPLOY / "requirements-soak.txt").read_text(encoding="utf-8")
+    assert "dbt-core" not in req_soak and "dbt-bigquery" not in req_soak
+    assert ">=" not in req_soak
+    for pkg_line in (
+        "psycopg==3.3.6",
+        "psycopg-binary==3.3.6",
+        "pandas==3.1.0",
+        "pyarrow==25.0.1",
+        "requests==2.34.2",
+    ):
+        assert pkg_line in req_soak
+
+    req_dbt = (SOAK_DEPLOY / "requirements-dbt.txt").read_text(encoding="utf-8")
+    assert "dbt-core==1.11.17" in req_dbt
+    assert "dbt-bigquery==1.11.3" in req_dbt
+
+    compose_doc = yaml.safe_load((SOAK_DEPLOY / "compose.soak.yaml").read_text(encoding="utf-8"))
+    for svc in ("airflow-scheduler", "airflow-dag-processor", "airflow-triggerer"):
+        env = compose_doc["services"][svc]["environment"]
+        assert env["PYTHONPATH"] == "/opt/dataforge/src"
+        assert env["DATAFORGE_DBT_BIN"] == "/opt/dataforge/dbtenv/bin/dbt"
+
+
 def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_dataset_destroy() -> None:
     vars_text = (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
     assert "length(toset(split(" in vars_text

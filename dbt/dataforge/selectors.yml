@@ -15,3 +15,8 @@ selectors:
     description: Audit selector for legacy Mini-project 3 weather models.
     definition:
       tag: weather_mini3
+
+  - name: m5_soak
+    description: Selector for M5 soak observability and SLO marts in m_soak_*.
+    definition:
+      tag: m5_soak
