@@ -235,6 +235,11 @@ def resolve_domain_stage_tasks(domains: tuple[str, ...] = DOMAINS) -> dict[str, 
     return mapping
 
 
+def derive_run_id(dag_run_id: str, logical_date: date) -> str:
+    """Derive deterministic M5 run_id consistently across resolver and fallback builders."""
+    return hashlib.sha256(f"m5:{dag_run_id}:{logical_date.isoformat()}".encode()).hexdigest()[:24]
+
+
 def build_run_spec(
     *,
     logical_date: date,
@@ -256,7 +261,7 @@ def build_run_spec(
     if resolved_business > logical_date:
         raise ValueError("business_date cannot exceed logical_date")
     resolve_domain_stage_tasks(domains)
-    run_id = hashlib.sha256(f"m5:{dag_run_id}:{logical_date.isoformat()}".encode()).hexdigest()[:24]
+    run_id = derive_run_id(dag_run_id, logical_date)
     as_of = datetime(
         logical_date.year, logical_date.month, logical_date.day, 2, 0, 0, tzinfo=timezone.utc
     )

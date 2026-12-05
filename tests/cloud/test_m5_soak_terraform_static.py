@@ -547,20 +547,32 @@ def test_r7_soak_dockerfile_packages_m5_dag_src_dbt_and_keeps_w7_base() -> None:
         "deploy/airflow_vm/ /opt/dataforge/airflow_vm/",
         "PYTHONPATH=/opt/dataforge/src",
         "python -m venv /opt/dataforge/dbtenv",
-        "/opt/dataforge/dbtenv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt",
+        "cloud/jobs/week7/requirements.lock /tmp/requirements-dbt.lock",
+        "/opt/dataforge/dbtenv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt -c /tmp/requirements-dbt.lock",
+        "/opt/dataforge/dbtenv/bin/pip freeze",
         "pip install --no-cache-dir -r /tmp/requirements-soak.txt",
+        "pip freeze",
         "DATAFORGE_DBT_BIN=/opt/dataforge/dbtenv/bin/dbt",
         "version('dbt-core') == '1.11.17'",
         "version('dbt-bigquery') == '1.11.3'",
         "version('psycopg') == '3.3.6'",
+        "version('psycopg_binary') == '3.3.6'",
         "version('pandas') == '3.1.0'",
         "version('pyarrow') == '25.0.1'",
+        "version('requests') == '2.34.2'",
     ):
         assert required in soak_dockerfile
 
     req_soak = (SOAK_DEPLOY / "requirements-soak.txt").read_text(encoding="utf-8")
     assert "dbt-core" not in req_soak and "dbt-bigquery" not in req_soak
-    for pkg_line in ("psycopg==3.3.6", "pandas==3.1.0", "pyarrow==25.0.1"):
+    assert ">=" not in req_soak
+    for pkg_line in (
+        "psycopg==3.3.6",
+        "psycopg-binary==3.3.6",
+        "pandas==3.1.0",
+        "pyarrow==25.0.1",
+        "requests==2.34.2",
+    ):
         assert pkg_line in req_soak
 
     req_dbt = (SOAK_DEPLOY / "requirements-dbt.txt").read_text(encoding="utf-8")

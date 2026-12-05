@@ -9,12 +9,12 @@
 {% set control_object_pattern %}
 CONCAT(
     r'^[ \t\r\n]*\{[ \t\r\n]*(?:',
-    r'"commerce_orders"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,18})',
+    r'"commerce_orders"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,14})',
     r'[ \t\r\n]*,[ \t\r\n]*',
-    r'"weather_rows"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,18})',
-    r'|"weather_rows"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,18})',
+    r'"weather_rows"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,14})',
+    r'|"weather_rows"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,14})',
     r'[ \t\r\n]*,[ \t\r\n]*',
-    r'"commerce_orders"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,18})',
+    r'"commerce_orders"[ \t\r\n]*:[ \t\r\n]*(?:0|[1-9][0-9]{0,14})',
     r')[ \t\r\n]*\}[ \t\r\n]*$'
 )
 {% endset %}
@@ -22,6 +22,10 @@ CONCAT(
 WITH spine AS (
     SELECT
         soak_date,
+        TIMESTAMP(
+            DATETIME(soak_date, TIME(9, 0, 0)),
+            'Asia/Ho_Chi_Minh'
+        ) AS authoritative_window_start_utc,
         TIMESTAMP(
             DATETIME(soak_date, TIME(10, 0, 0)),
             'Asia/Ho_Chi_Minh'
@@ -46,6 +50,7 @@ raw_runs AS (
         run_classification,
         slo_qualifying,
         is_late_recovery,
+        ended_at,
         published_at,
         slo_deadline_utc,
         completeness_ok,
@@ -81,7 +86,10 @@ scheduled_primary AS (
     WHERE run_classification = 'SCHEDULED'
     QUALIFY ROW_NUMBER() OVER (
         PARTITION BY logical_date
-        ORDER BY slo_deadline_utc ASC, run_id ASC
+        ORDER BY
+            slo_deadline_utc ASC NULLS LAST,
+            ended_at DESC NULLS LAST,
+            run_id ASC
     ) = 1
 ),
 
@@ -102,6 +110,7 @@ daily_rollups AS (
 evaluated_raw AS (
     SELECT
         s.soak_date,
+        s.authoritative_window_start_utc,
         s.authoritative_slo_deadline_utc,
         sp.run_id AS scheduled_run_id,
         sp.published_at,
@@ -207,6 +216,7 @@ evaluated AS (
             AND NOT derived_is_late
             AND NOT inconsistent_stored_deadline
             AND published_at IS NOT NULL
+            AND published_at >= authoritative_window_start_utc
             AND published_at <= authoritative_slo_deadline_utc
         ) AS is_good_slo_day,
         CASE
@@ -219,6 +229,7 @@ evaluated AS (
                 AND slo_qualifying = TRUE
                 AND NOT inconsistent_stored_deadline
                 AND published_at IS NOT NULL
+                AND published_at >= authoritative_window_start_utc
                 AND published_at <= authoritative_slo_deadline_utc
             ) THEN 'GOOD'
             ELSE 'BAD_GATE_OR_TIMEOUT'

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -17,6 +17,7 @@ from dataforge.soak.platform import (
     PROTECTED_DATASETS,
     SOAK_TIMEZONE,
     compute_slo_deadline,
+    derive_run_id,
     resolve_domain_stage_tasks,
     validate_soak_dataset,
 )
@@ -518,9 +519,15 @@ class MockSoakBoundaries:
             error_msg = str(spec.get("upstream_error") or f"upstream ended in {upstream_override}")
             enforced_safety = "FAIL"
             completeness_ok = False
-            published_flag = False
-            published_at = None
-            publication_version = "unpublished"
+            has_live_publish = bool(
+                published_flag
+                or published_at is not None
+                or publication_version not in {"", "dry-run-no-write", "unpublished"}
+            )
+            if not has_live_publish:
+                published_flag = False
+                published_at = None
+                publication_version = "unpublished"
 
         record = {
             "run_id": spec["run_id"],
@@ -649,9 +656,7 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         logical_dt = datetime.now(ict_tz).date()
 
     business_dt = logical_dt - timedelta(days=1)
-    run_id = hashlib.sha256(
-        f"{logical_dt.isoformat()}|{dag_run_id}".encode("utf-8")
-    ).hexdigest()[:16]
+    run_id = derive_run_id(dag_run_id, logical_dt)
     if run_type == "scheduled":
         classification = "SCHEDULED"
         dl_ict, dl_utc = compute_slo_deadline(logical_dt)
@@ -695,8 +700,20 @@ def derive_upstream_terminal_outcome(
     context: dict[str, Any] | None,
     *,
     spec_payload_missing: bool = False,
+    max_xcom_attempts: int = 2,
+    poll_delay_s: float = 0.0,
+    sleep_fn: Any = None,
 ) -> tuple[str | None, str | None, dict[str, str]]:
-    """Read current-run states/events through Airflow 3.4 Task SDK APIs."""
+    """Read current-run states/events through Airflow 3.4 Task SDK APIs.
+
+    Under Airflow LocalExecutor, an upstream task's ``on_failure_callback`` may
+    still be flushing ``soak_terminal_event`` XCom when ``write_run_metadata``
+    (``trigger_rule="all_done"``) reads upstream states. A short bounded re-read
+    helps capture transient late callback XComs; if it still misses, only
+    status classification degrades fail-closed from ``TIMEOUT`` to ``FAILED``
+    while ``enforced_safety_verdict='FAIL'``, ``notify_soak_status`` failure,
+    and ``DagRun`` failure remain intact.
+    """
     ctx = context or {}
     dag_run = ctx.get("dag_run")
     current_ti = ctx.get("task_instance")
@@ -735,11 +752,20 @@ def derive_upstream_terminal_outcome(
         if state == "success":
             continue
         callback_event: Any = None
-        if current_ti is not None and callable(getattr(current_ti, "xcom_pull", None)):
-            try:
-                callback_event = current_ti.xcom_pull(task_ids=task_id, key="soak_terminal_event")
-            except Exception as exc:
-                state_error = type(exc).__name__
+        pull_fn = getattr(current_ti, "xcom_pull", None) if current_ti is not None else None
+        if callable(pull_fn):
+            attempts = max(1, min(max_xcom_attempts, 3)) if state == "failed" else 1
+            wait_fn = sleep_fn or time.sleep
+            for attempt in range(attempts):
+                try:
+                    callback_event = pull_fn(task_ids=task_id, key="soak_terminal_event")
+                except Exception as exc:
+                    state_error = type(exc).__name__
+                    break
+                if callback_event is not None:
+                    break
+                if attempt + 1 < attempts and poll_delay_s > 0:
+                    wait_fn(poll_delay_s)
         event = callback_event if isinstance(callback_event, dict) else {}
         if event.get("task_id") not in {None, task_id}:
             event = {}

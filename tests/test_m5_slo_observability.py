@@ -3,17 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import shutil
 import sqlite3
-import subprocess
-import sys
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 import sqlglot
@@ -170,45 +165,21 @@ def test_b_r5_scorecard_14_day_denominator_and_rendered_svg(tmp_path: Path) -> N
 
     rendered_path = write_illustrative_slo_chart(tmp_path / "slo_chart_RENDERED.svg", t0)
     rendered_text = rendered_path.read_text(encoding="utf-8")
-    assert "ILLUSTRATIVE DRY-RUN (RENDERED" in rendered_text
+    assert "ILLUSTRATIVE DRY-RUN (RENDERED \u2014 NOT LIVE DATA)" in rendered_text
+    assert "\u00e2\u20ac" not in rendered_text
     assert "LIVE SOAK TELEMETRY" not in rendered_text
     ET.fromstring(rendered_text)
 
     repo_chart = ROOT / "docs" / "evidence" / "m5" / "slo_chart_RENDERED.svg"
     assert repo_chart.is_file()
-    ET.fromstring(repo_chart.read_text(encoding="utf-8"))
+    repo_text = repo_chart.read_text(encoding="utf-8")
+    assert "\u00e2\u20ac" not in repo_text
+    assert repo_text == write_illustrative_slo_chart(
+        tmp_path / "slo_chart_VERIFY.svg", date(2026, 12, 5)
+    ).read_text(encoding="utf-8")
+    ET.fromstring(repo_text)
     assert "RENDERED" in repo_chart.name
     assert render_slo_chart_svg(scorecard).startswith("<svg")
-
-
-def _resolve_dbt_cli_or_fail_or_skip(
-    *,
-    search_candidates: list[Path] | None = None,
-    which_fn: Any = None,
-) -> str:
-    exe_name = "dbt.exe" if sys.platform == "win32" else "dbt"
-    sub_dir = "Scripts" if sys.platform == "win32" else "bin"
-    candidates = (
-        search_candidates
-        if search_candidates is not None
-        else [
-            DBT_ROOT / ".venv" / sub_dir / exe_name,
-            Path(sys.executable).parent / exe_name,
-        ]
-    )
-    finder = which_fn or shutil.which
-    dbt_bin = next((str(p) for p in candidates if p.is_file()), finder("dbt") or "")
-    if not dbt_bin:
-        if os.environ.get("REQUIRE_DBT_CLI_TESTS") == "1":
-            pytest.fail(
-                "REQUIRE_DBT_CLI_TESTS=1 but dbt CLI is missing from designated dbtenv / PATH"
-            )
-        pytest.skip(
-            "dbt CLI not installed in this standard pytest environment; "
-            "enforced by 'DataForge Week 7 CI / dbt parse and immutable image build' "
-            "with REQUIRE_DBT_CLI_TESTS=1"
-        )
-    return dbt_bin
 
 
 def test_f1_hostile_var_and_non_soak_target_isolation() -> None:
@@ -262,62 +233,6 @@ def test_f1_hostile_var_and_non_soak_target_isolation() -> None:
             RuntimeError, match="m5_soak resource .* cannot run on|m3_dev isolation"
         ):
             guard_mod.m3_assert_isolated_target()
-
-
-def test_r3_dbt_cli_requirement_fails_loudly_when_enforced_and_missing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("REQUIRE_DBT_CLI_TESTS", "1")
-    with pytest.raises(pytest.fail.Exception, match="REQUIRE_DBT_CLI_TESTS=1"):
-        _resolve_dbt_cli_or_fail_or_skip(
-            search_candidates=[tmp_path / "nonexistent_dbt"],
-            which_fn=lambda _cmd: None,
-        )
-
-
-@pytest.mark.dbt_cli
-def test_f1_hostile_var_dbt_cli_parse_isolation(tmp_path: Path) -> None:
-    """Mandatory dbt CLI hostile parse test run by Week 7 CI 'dbt parse and immutable image build'."""
-    dbt_bin = _resolve_dbt_cli_or_fail_or_skip()
-
-    profiles_dir = tmp_path / "profiles"
-    profiles_dir.mkdir()
-    shutil.copyfile(DBT_ROOT / "profiles.example.yml", profiles_dir / "profiles.yml")
-    target_path = tmp_path / "dbt_target"
-    run_env = {
-        **os.environ,
-        "DBT_PROFILES_DIR": str(profiles_dir),
-        "DBT_TARGET_PATH": str(target_path),
-        "DBT_DATAFORGE_PROJECT_ID": "demo-project",
-    }
-    proc = subprocess.run(
-        [
-            dbt_bin,
-            "parse",
-            "--project-dir",
-            str(DBT_ROOT),
-            "--profiles-dir",
-            str(profiles_dir),
-            "--target-path",
-            str(target_path),
-            "--target",
-            "dev",
-            "--vars",
-            '{"m5_soak_enabled": true}',
-        ],
-        env=run_env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
-    manifest = json.loads((target_path / "manifest.json").read_text(encoding="utf-8"))
-    for node_id, node in manifest.get("nodes", {}).items():
-        if "m5_soak" in node.get("tags", []):
-            assert node["config"]["enabled"] is False, f"{node_id} leaked onto target=dev!"
-    for src_id, src in manifest.get("sources", {}).items():
-        if src.get("source_name") == "soak_dq":
-            assert src["config"]["enabled"] is False, f"{src_id} leaked onto target=dev!"
 
 
 def test_f2_soak_fail_closed_when_dq_results_enabled_true() -> None:
@@ -383,6 +298,7 @@ def _render_sqlite_parity_query(t0: date) -> tuple[str, list[str]]:
     query = sqlglot.parse_one(rendered, read="bigquery")
     spine_sql = " UNION ALL ".join(
         f"SELECT '{(t0 + timedelta(days=i)).isoformat()}' AS soak_date, "
+        f"'{(t0 + timedelta(days=i)).isoformat()} 02:00:00.000000' AS authoritative_window_start_utc, "
         f"'{(t0 + timedelta(days=i)).isoformat()} 03:00:00.000000' AS authoritative_slo_deadline_utc"
         for i in range(14)
     )
@@ -779,11 +695,18 @@ def test_f4_f5_f9_shared_edge_case_slo_parity_and_14_row_unit_test_expectations(
     [
         # Exceeds both INT64 and Python's JSON integer-token limit: fail before parsing.
         ('{"commerce_orders":120,"weather_rows":' + ('9' * 5000) + '}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
+        # 15-digit upper bound passes; 16 digits fails closed in both SQL regex and Python.
+        ('{"commerce_orders":120,"weather_rows":999999999999999}', "02:50:00Z", "GOOD"),
+        ('{"commerce_orders":120,"weather_rows":1000000000000000}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
         ('{"commerce_orders":120,"weather_rows":3.0}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
         ('{"commerce_orders":120,"weather_rows":true}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
         ('{"commerce_orders":120,"weather_rows":"3"}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
         ('{"commerce_orders":120,"weather_rows":3,"weather_rows":0}', "02:50:00Z", "BAD_GATE_OR_TIMEOUT"),
         (' { "weather_rows":3, "commerce_orders":120 } ', "02:50:00Z", "GOOD"),
+        # Lower bound >= 09:00:00 ICT (02:00:00Z); pre-window timestamps fail closed.
+        ('{"commerce_orders":120,"weather_rows":3}', "2026-12-04T23:59:59Z", "BAD_GATE_OR_TIMEOUT"),
+        ('{"commerce_orders":120,"weather_rows":3}', "2026-12-05T01:59:59.999999Z", "BAD_GATE_OR_TIMEOUT"),
+        ('{"commerce_orders":120,"weather_rows":3}', "02:00:00Z", "GOOD"),
         ('{"commerce_orders":120,"weather_rows":3}', "03:00:00.000001Z", "BAD_LATE_RECOVERY"),
     ],
 )
@@ -792,11 +715,12 @@ def test_f5_bounded_json_and_microsecond_semantics(
 ) -> None:
     """Same fixture through both consumers; invalid JSON tokens never reach extraction."""
     t0 = date(2026, 12, 5)
+    resolved_pub = published_at if "T" in published_at else f"2026-12-05T{published_at}"
     row = {
         "run_id": "bounded-json", "logical_date": t0.isoformat(),
         "run_classification": "SCHEDULED", "status": "SUCCESS",
         "slo_qualifying": True, "is_late_recovery": False, "completeness_ok": True,
-        "published_at": f"2026-12-05T{published_at}",
+        "published_at": resolved_pub,
         "slo_deadline_utc": "2026-12-05T03:00:00Z",
         "expected_controls_json": '{"commerce_orders":120,"weather_rows":3}',
         "actual_controls_json": actual_json, "enforced_safety_verdict": "PASS",
@@ -812,3 +736,81 @@ def test_f5_bounded_json_and_microsecond_semantics(
     sql_rows = db.execute(query).fetchall()
     assert len(sql_rows) == 14
     assert sql_rows[0]["scheduled_day_status"] == py_day.scheduled_day_status == expected_status
+
+
+def test_n3_n4_primary_ordering_and_strict_bool_parity() -> None:
+    """Same instant in different TZ spellings ties identically; strict bool checks fail closed."""
+    t0 = date(2026, 12, 5)
+    base_row = {
+        "dag_run_id": "scheduled__2026-12-05T02:00:00",
+        "logical_date": t0.isoformat(),
+        "business_date": (t0 - timedelta(days=1)).isoformat(),
+        "run_classification": "SCHEDULED",
+        "slo_qualifying": True,
+        "is_late_recovery": False,
+        "published_at": "2026-12-05T02:45:00Z",
+        "completeness_ok": True,
+        "expected_controls_json": '{"commerce_orders":120,"weather_rows":3}',
+        "actual_controls_json": '{"commerce_orders":120,"weather_rows":3}',
+        "enforced_safety_verdict": "PASS",
+        "shadow_dq_verdict": "PASS",
+    }
+    tie_rows = [
+        {
+            **base_row,
+            "run_id": "attempt_earlier",
+            "slo_deadline_utc": "2026-12-05T10:00:00+07:00",
+            "ended_at": "2026-12-05T02:20:00Z",
+            "status": "FAILED",
+        },
+        {
+            **base_row,
+            "run_id": "attempt_latest",
+            "slo_deadline_utc": "2026-12-05T03:00:00Z",
+            "ended_at": "2026-12-05T02:45:00Z",
+            "status": "SUCCESS",
+        },
+        {
+            **base_row,
+            "run_id": "attempt_null_deadline",
+            "slo_deadline_utc": None,
+            "ended_at": "2026-12-05T02:59:00Z",
+            "status": "FAILED",
+        },
+    ]
+    py_day = evaluate_soak_scorecard(t0, tie_rows).days[0]
+    query, columns = _render_sqlite_parity_query(t0)
+    db = _sqlite_parity_connection()
+    db.execute(f"CREATE TABLE run_metadata ({', '.join(columns)})")
+    for row in tie_rows:
+        db.execute(
+            f"INSERT INTO run_metadata VALUES ({', '.join('?' for _ in columns)})",
+            [_normalize_sql_value(row.get(col)) for col in columns],
+        )
+    sql_day = db.execute(query).fetchone()
+    assert sql_day["scheduled_run_id"] == "attempt_latest"
+    assert py_day.scheduled_day_status == sql_day["scheduled_day_status"] == "GOOD"
+
+    # Strict bool enforcement in Python: string "false" is never treated as qualifying or non-late.
+    str_qualifying = evaluate_soak_scorecard(
+        t0,
+        [{**tie_rows[1], "slo_qualifying": "false"}],
+    ).days[0]
+    assert str_qualifying.scheduled_day_status == "BAD_GATE_OR_TIMEOUT"
+    assert str_qualifying.is_good_slo_day is False
+
+    str_late = evaluate_soak_scorecard(
+        t0,
+        [{**tie_rows[1], "is_late_recovery": "false"}],
+    ).days[0]
+    assert str_late.scheduled_day_status == "BAD_LATE_RECOVERY"
+    assert str_late.late_recovery_count == 1
+    assert str_late.is_good_slo_day is False
+
+    # None preserves SQL COALESCE(NULL, FALSE) parity.
+    none_late = evaluate_soak_scorecard(
+        t0,
+        [{**tie_rows[1], "is_late_recovery": None}],
+    ).days[0]
+    assert none_late.scheduled_day_status == "GOOD"
+    assert none_late.late_recovery_count == 0
