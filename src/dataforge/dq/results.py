@@ -75,11 +75,15 @@ class BigQueryResultSink:
             )
         self.project = project
         self.dataset = dataset
-        if client is None:
+        self._client = client
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
             from google.cloud import bigquery
 
-            client = bigquery.Client(project=project)
-        self.client = client
+            self._client = bigquery.Client(project=self.project)
+        return self._client
 
     @property
     def table_id(self) -> str:
