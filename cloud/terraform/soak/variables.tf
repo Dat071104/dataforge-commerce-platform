@@ -135,8 +135,8 @@ variable "enable_weather_job" {
   default     = false
 
   validation {
-    condition     = !var.enable_weather_job || (var.enable_foundation && var.weather_image != null)
-    error_message = "enable_weather_job requires enable_foundation=true and a digest-pinned weather_image."
+    condition     = !var.enable_weather_job || (var.enable_foundation && var.weather_image != null && var.vm_mode != "build")
+    error_message = "enable_weather_job requires enable_foundation=true, a digest-pinned weather_image, and vm_mode != 'build'."
   }
 }
 
@@ -144,6 +144,17 @@ variable "enable_secret_versions" {
   description = "Write Secret Manager versions from airflow_secret_payloads (write-only)."
   type        = bool
   default     = false
+}
+
+variable "vm_mode" {
+  description = "M5 VM operating mode: 'build' for Stage (c1) bounded image build/push only, or 'runtime' for Stage (c2)/(d) Airflow soak."
+  type        = string
+  default     = "runtime"
+
+  validation {
+    condition     = contains(["build", "runtime"], var.vm_mode)
+    error_message = "vm_mode must be 'build' (Stage c1) or 'runtime' (Stage c2/d)."
+  }
 }
 
 variable "enable_vm" {
@@ -156,9 +167,22 @@ variable "enable_vm" {
       var.enable_foundation &&
       var.enable_secret_versions &&
       var.subnet_cidr != null &&
-      var.airflow_image != null
+      (
+        (
+          var.vm_mode == "runtime" &&
+          var.airflow_image != null &&
+          !var.temporary_ar_writer_enabled
+        ) ||
+        (
+          var.vm_mode == "build" &&
+          var.temporary_ar_writer_enabled &&
+          var.build_bundle_gcs_uri != null &&
+          var.build_bundle_sha256 != null &&
+          var.build_commit_sha != null
+        )
+      )
     )
-    error_message = "enable_vm requires enable_foundation, enable_secret_versions, subnet_cidr, and digest-pinned airflow_image."
+    error_message = "enable_vm requires foundation, secrets, and subnet_cidr; runtime mode requires digest-pinned airflow_image with temporary_ar_writer_enabled=false; build mode requires temporary_ar_writer_enabled=true and build bundle inputs."
   }
 }
 
@@ -168,8 +192,8 @@ variable "enable_schedule" {
   default     = false
 
   validation {
-    condition     = !var.enable_schedule || var.enable_vm
-    error_message = "enable_schedule requires enable_vm=true."
+    condition     = !var.enable_schedule || (var.enable_vm && var.vm_mode != "build")
+    error_message = "enable_schedule requires enable_vm=true and vm_mode != 'build'."
   }
 }
 
@@ -179,8 +203,8 @@ variable "enable_monitoring" {
   default     = false
 
   validation {
-    condition     = !var.enable_monitoring || var.c9_email_notification_channel_name != null
-    error_message = "enable_monitoring requires the existing C9 email notification channel name."
+    condition     = !var.enable_monitoring || (var.c9_email_notification_channel_name != null && var.vm_mode != "build")
+    error_message = "enable_monitoring requires the existing C9 email notification channel name and vm_mode != 'build'."
   }
 }
 
@@ -190,8 +214,8 @@ variable "enable_alert_policies" {
   default     = false
 
   validation {
-    condition     = !var.enable_alert_policies || var.enable_monitoring
-    error_message = "enable_alert_policies requires enable_monitoring=true."
+    condition     = !var.enable_alert_policies || (var.enable_monitoring && var.vm_mode != "build")
+    error_message = "enable_alert_policies requires enable_monitoring=true and vm_mode != 'build'."
   }
 }
 
@@ -201,8 +225,8 @@ variable "enable_budget" {
   default     = false
 
   validation {
-    condition     = !var.enable_budget || (var.billing_account_id != null && var.c9_email_notification_channel_name != null)
-    error_message = "enable_budget requires billing_account_id and c9_email_notification_channel_name."
+    condition     = !var.enable_budget || (var.billing_account_id != null && var.c9_email_notification_channel_name != null && var.vm_mode != "build")
+    error_message = "enable_budget requires billing_account_id, c9_email_notification_channel_name, and vm_mode != 'build'."
   }
 }
 
@@ -271,6 +295,65 @@ variable "airflow_dag_enabled" {
   description = "Keep false until Part D activation; controls DAG cloud execution metadata flag."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.airflow_dag_enabled || var.vm_mode != "build"
+    error_message = "airflow_dag_enabled must remain false when vm_mode='build'."
+  }
+}
+
+variable "build_bundle_gcs_uri" {
+  description = "Stage (c1) exact GCS URI inside the M5 transport bucket for the verified git bundle."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition = var.build_bundle_gcs_uri == null || can(regex(
+      "^gs://${var.project_id}-dataforge-m5-${var.run_token}/[A-Za-z0-9._/-]+\\.bundle$",
+      var.build_bundle_gcs_uri
+    ))
+    error_message = "build_bundle_gcs_uri must reside inside gs://<project_id>-dataforge-m5-<run_token>/ and end with .bundle."
+  }
+}
+
+variable "build_bundle_sha256" {
+  description = "Stage (c1) expected lowercase SHA-256 hex digest of build_bundle_gcs_uri."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.build_bundle_sha256 == null || can(regex("^[0-9a-f]{64}$", var.build_bundle_sha256))
+    error_message = "build_bundle_sha256 must be a 64-character lowercase hex SHA-256 digest."
+  }
+}
+
+variable "build_commit_sha" {
+  description = "Stage (c1) exact 40-char git commit SHA built from build_bundle_gcs_uri."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.build_commit_sha == null || can(regex("^[0-9a-f]{40}$", var.build_commit_sha))
+    error_message = "build_commit_sha must be a 40-character lowercase hex commit SHA."
+  }
+}
+
+variable "build_receipt_gcs_uri" {
+  description = "Optional Stage (c1) GCS URI in the M5 transport bucket for the image digest receipt JSON."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition = var.build_receipt_gcs_uri == null || can(regex(
+      "^gs://${var.project_id}-dataforge-m5-${var.run_token}/build_receipts/[A-Za-z0-9._/-]+\\.json$",
+      var.build_receipt_gcs_uri
+    ))
+    error_message = "build_receipt_gcs_uri must reside inside gs://<project_id>-dataforge-m5-<run_token>/build_receipts/ and end with .json."
+  }
 }
 
 variable "airflow_secret_payloads" {

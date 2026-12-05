@@ -653,6 +653,21 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     }
     assert m5_check_plan_safety.check_plan_safety(stage_b_ok, stage="b") == []
 
+    build_script_text = (SOAK_DEPLOY / "build_images.sh").read_text(encoding="utf-8")
+    runtime_script_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
+
+    # build_receipt_gcs_uri Terraform validation must match build_images.sh's build_receipts/*.json restriction.
+    receipt_var_match = re.search(r'variable "build_receipt_gcs_uri"\s*\{(.*?)\n\}', vars_text, re.S)
+    assert receipt_var_match is not None
+    receipt_var_block = receipt_var_match.group(1)
+    assert r"/build_receipts/[A-Za-z0-9._/-]+\\.json$" in receipt_var_block
+    assert r"/build_receipts/[A-Za-z0-9._/-]+\.json$" in build_script_text
+    tf_receipt_re = re.compile(r"^gs://demo-project-dataforge-m5-m5token1/build_receipts/[A-Za-z0-9._/-]+\.json$")
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/build_receipts/abc-attempt1.json")
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/other/abc.json") is None
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/build_receipts/abc.txt") is None
+    assert tf_receipt_re.fullmatch("gs://wrong-bucket/build_receipts/abc.json") is None
+
     # Valid stage (c1) build-only VM + temporary AR writer, no schedule or weather job
     stage_c1_ok = {
         "resource_changes": [
@@ -664,7 +679,16 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             {
                 "address": "google_compute_instance.soak_airflow[0]",
                 "type": "google_compute_instance",
-                "change": {"actions": ["create"], "after": {"metadata": {}, "resource_policies": []}},
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "metadata": {
+                            "dataforge-vm-mode": "build",
+                            "startup-script": build_script_text,
+                        },
+                        "resource_policies": [],
+                    },
+                },
             },
             {
                 "address": "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]",
@@ -689,7 +713,11 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                 "change": {
                     "actions": ["update"],
                     "after": {
-                        "metadata": {"dataforge-airflow-image": real_airflow},
+                        "metadata": {
+                            "dataforge-vm-mode": "runtime",
+                            "dataforge-airflow-image": real_airflow,
+                            "startup-script": runtime_script_text,
+                        },
                         "resource_policies": [],
                     },
                 },
@@ -805,6 +833,14 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
         ('google_bigquery_dataset.soak["m_soak_marts"]', "google_bigquery_dataset"),
         ('google_bigquery_dataset.ci_pr["dbt_ci_pr_77"]', "google_bigquery_dataset"),
         ("google_compute_disk.soak_data[0]", "google_compute_disk"),
+        ("google_compute_instance.soak_airflow[0]", "google_compute_instance"),
+        ("google_compute_network.soak[0]", "google_compute_network"),
+        ("google_compute_subnetwork.soak[0]", "google_compute_subnetwork"),
+        ("google_compute_router.soak[0]", "google_compute_router"),
+        ("google_compute_router_nat.soak[0]", "google_compute_router_nat"),
+        ("google_compute_firewall.allow_iap[0]", "google_compute_firewall"),
+        ("google_compute_firewall.deny_public_admin[0]", "google_compute_firewall"),
+        ("google_compute_instance_iam_member.schedule_service_agent[0]", "google_compute_instance_iam_member"),
         ("google_service_account.airflow[0]", "google_service_account"),
         ("google_service_account.weather[0]", "google_service_account"),
         ('google_secret_manager_secret.soak["fernet"]', "google_secret_manager_secret"),
@@ -945,3 +981,543 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     for plan_doc, st, expected_err in bad_plans:
         errs = m5_check_plan_safety.check_plan_safety(plan_doc, stage=st)
         assert errs and any(expected_err in msg for msg in errs), (st, errs)
+
+
+def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) -> None:
+    """Stage (c1) build mode matches exact c1 allowlist, omits image metadata, and passes CLI safety check."""
+    vars_text = (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
+    main_tf = (SOAK_TF / "main.tf").read_text(encoding="utf-8")
+    net_tf = (SOAK_TF / "network_vm.tf").read_text(encoding="utf-8")
+    iam_tf = (SOAK_TF / "iam.tf").read_text(encoding="utf-8")
+
+    assert 'variable "vm_mode"' in vars_text
+    assert 'default     = "runtime"' in vars_text
+    assert 'contains(["build", "runtime"], var.vm_mode)' in vars_text
+    assert "c1_build_mode_guard" not in main_tf
+    assert vars_text.count('vm_mode != "build"') >= 6
+    assert "deploy/airflow_vm/m5_soak/build_images.sh" in main_tf
+    assert "metadata_startup_script" not in net_tf
+    assert "startup-script                  = local.airflow_startup_script" in net_tf
+    assert 'var.vm_mode == "build"' in net_tf
+    assert "dataforge-build-bundle-uri" in net_tf
+    assert "dataforge-build-bundle-sha256" in net_tf
+    assert "dataforge-build-commit" in net_tf
+    assert "dataforge-build-receipt-uri" in net_tf
+    assert 'instance_termination_action = "STOP"' in net_tf
+    assert "seconds = 14400" in net_tf
+
+    # Verify temporary AR writer is strictly repo-scoped to dataforge-m5-<U>.
+    temp_writer_block = _extract_resource_block(
+        iam_tf, "google_artifact_registry_repository_iam_member", "airflow_ar_temp_writer"
+    )
+    assert "repository = google_artifact_registry_repository.soak[0].repository_id" in temp_writer_block
+    assert 'role       = "roles/artifactregistry.writer"' in temp_writer_block
+    assert "var.temporary_ar_writer_enabled" in temp_writer_block
+
+    build_script_text = (SOAK_DEPLOY / "build_images.sh").read_text(encoding="utf-8")
+    runtime_script_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
+
+    # build_receipt_gcs_uri Terraform validation must match build_images.sh's build_receipts/*.json restriction.
+    receipt_var_match = re.search(r'variable "build_receipt_gcs_uri"\s*\{(.*?)\n\}', vars_text, re.S)
+    assert receipt_var_match is not None
+    receipt_var_block = receipt_var_match.group(1)
+    assert r"/build_receipts/[A-Za-z0-9._/-]+\\.json$" in receipt_var_block
+    assert r"/build_receipts/[A-Za-z0-9._/-]+\.json$" in build_script_text
+    tf_receipt_re = re.compile(r"^gs://demo-project-dataforge-m5-m5token1/build_receipts/[A-Za-z0-9._/-]+\.json$")
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/build_receipts/abc-attempt1.json")
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/other/abc.json") is None
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/build_receipts/abc.txt") is None
+    assert tf_receipt_re.fullmatch("gs://wrong-bucket/build_receipts/abc.json") is None
+    real_airflow = (
+        "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:"
+        + ("a1b2c3d4" * 8)
+    )
+
+    # Full synthetic Stage (c1) plan JSON matching exact Stage (b) no-op + all 11 c1 resources.
+    c1_changes = [
+        {"address": addr, "type": rtype, "change": {"actions": ["no-op"], "after": {}}}
+        for addr, rtype in (
+            ('google_bigquery_dataset.soak["m_soak_raw"]', "google_bigquery_dataset"),
+            ('google_bigquery_dataset.soak["m_soak_core"]', "google_bigquery_dataset"),
+            ('google_bigquery_dataset.soak["m_soak_marts"]', "google_bigquery_dataset"),
+            ('google_bigquery_dataset.soak["m_soak_dq"]', "google_bigquery_dataset"),
+            ("google_storage_bucket.soak_data[0]", "google_storage_bucket"),
+            ("google_artifact_registry_repository.soak[0]", "google_artifact_registry_repository"),
+            ("google_service_account.airflow[0]", "google_service_account"),
+            ("google_service_account.weather[0]", "google_service_account"),
+            ("google_artifact_registry_repository_iam_member.airflow_ar_reader[0]", "google_artifact_registry_repository_iam_member"),
+        )
+    ]
+    c1_changes.extend(
+        [
+            {"address": "google_compute_network.soak[0]", "type": "google_compute_network", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_subnetwork.soak[0]", "type": "google_compute_subnetwork", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_router.soak[0]", "type": "google_compute_router", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_router_nat.soak[0]", "type": "google_compute_router_nat", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_firewall.allow_iap[0]", "type": "google_compute_firewall", "change": {"actions": ["create"], "after": {"priority": 800}}},
+            {"address": "google_compute_firewall.deny_public_admin[0]", "type": "google_compute_firewall", "change": {"actions": ["create"], "after": {"priority": 2000}}},
+            {"address": "google_compute_disk.soak_data[0]", "type": "google_compute_disk", "change": {"actions": ["create"], "after": {"size": 40}}},
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "metadata": {
+                            "enable-oslogin": "TRUE",
+                            "block-project-ssh-keys": "TRUE",
+                            "startup-script": build_script_text,
+                            "dataforge-vm-mode": "build",
+                            "dataforge-soak-token": "m5token1",
+                            "dataforge-build-bundle-uri": "gs://demo-project-dataforge-m5-m5token1/bundles/main.bundle",
+                            "dataforge-build-bundle-sha256": "a" * 64,
+                            "dataforge-build-commit": "b" * 40,
+                        },
+                        "resource_policies": [],
+                        "scheduling": [{"instance_termination_action": "STOP", "max_run_duration": [{"seconds": 14400}]}],
+                    },
+                },
+            },
+            {"address": "google_project_iam_custom_role.schedule_start_stop[0]", "type": "google_project_iam_custom_role", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_instance_iam_member.schedule_service_agent[0]", "type": "google_compute_instance_iam_member", "change": {"actions": ["create"], "after": {}}},
+            {
+                "address": "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]",
+                "type": "google_artifact_registry_repository_iam_member",
+                "change": {"actions": ["create"], "after": {"role": "roles/artifactregistry.writer"}},
+            },
+        ]
+    )
+    c1_json = tmp_path / "synthetic_c1_plan.json"
+    c1_json.write_text(json.dumps({"resource_changes": c1_changes}), encoding="utf-8")
+    assert m5_check_plan_safety.check_plan_safety({"resource_changes": c1_changes}, stage="c1") == []
+    assert m5_check_plan_safety.main([str(c1_json), "--stage", "c1"]) == 0
+
+    # F2 & F4 negative tests: VM/network replace in c2, runtime/update/bad-script in c1, build keys in c2.
+    c2_replace_vm = {
+        "resource_changes": [
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "action_reason": "replace_because_cannot_update",
+                "change": {
+                    "actions": ["delete", "create"],
+                    "after": {
+                        "metadata": {
+                            "dataforge-vm-mode": "runtime",
+                            "dataforge-airflow-image": real_airflow,
+                            "startup-script": runtime_script_text,
+                        },
+                        "resource_policies": [],
+                    },
+                },
+            }
+        ]
+    }
+    errs_c2_rep = m5_check_plan_safety.check_plan_safety(c2_replace_vm, stage="c2")
+    assert any("protected stateful/identity resource" in e for e in errs_c2_rep)
+
+    c1_runtime_mode = {
+        "resource_changes": [
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "metadata": {"dataforge-vm-mode": "runtime", "startup-script": runtime_script_text},
+                        "metadata_startup_script": runtime_script_text,
+                        "resource_policies": [],
+                    },
+                },
+            },
+            {
+                "address": "google_storage_bucket_iam_member.airflow_bucket_object_creator[0]",
+                "type": "google_storage_bucket_iam_member",
+                "change": {"actions": ["update"], "after": {}},
+            },
+        ]
+    }
+    errs_c1_rt = m5_check_plan_safety.check_plan_safety(c1_runtime_mode, stage="c1")
+    assert any("create/no-op only" in e for e in errs_c1_rt)
+    assert any("dataforge-vm-mode" in e for e in errs_c1_rt)
+    assert any("metadata_startup_script" in e for e in errs_c1_rt)
+
+    c2_leftover_build_keys = {
+        "resource_changes": [
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "change": {
+                    "actions": ["update"],
+                    "after": {
+                        "metadata": {
+                            "dataforge-vm-mode": "runtime",
+                            "dataforge-airflow-image": real_airflow,
+                            "dataforge-build-commit": "b" * 40,
+                            "startup-script": runtime_script_text,
+                        },
+                        "resource_policies": [],
+                    },
+                },
+            }
+        ]
+    }
+    assert any(
+        "forbids stage c1 build metadata keys" in e
+        for e in m5_check_plan_safety.check_plan_safety(c2_leftover_build_keys, stage="c2")
+    )
+
+    # Any c2/d resource or attached schedule MUST fail c1 safety check.
+    for extra in (
+        {"address": "google_monitoring_alert_policy.deadman[0]", "type": "google_monitoring_alert_policy", "change": {"actions": ["create"], "after": {"enabled": False}}},
+        {"address": "google_logging_metric.soak[\"heartbeat\"]", "type": "google_logging_metric", "change": {"actions": ["create"], "after": {}}},
+        {"address": "google_compute_resource_policy.soak_window[0]", "type": "google_compute_resource_policy", "change": {"actions": ["create"], "after": {}}},
+        {"address": "google_billing_budget.soak_forecast[0]", "type": "google_billing_budget", "change": {"actions": ["create"], "after": {}}},
+    ):
+        assert m5_check_plan_safety.check_plan_safety({"resource_changes": [*c1_changes, extra]}, stage="c1")
+
+    # Write-only secret_version emits a zero-diff update (before == after) in Terraform 1.17; allow zero-diff, reject real change.
+    secret_wo_noop = {
+        "address": 'google_secret_manager_secret_version.soak["fernet"]',
+        "type": "google_secret_manager_secret_version",
+        "change": {
+            "actions": ["update"],
+            "before": {"secret_data_wo_version": "1"},
+            "after": {"secret_data_wo_version": "1"},
+            "after_unknown": {},
+        },
+    }
+    assert m5_check_plan_safety.check_plan_safety({"resource_changes": [*c1_changes, secret_wo_noop]}, stage="c1") == []
+    secret_wo_real_change = {
+        "address": 'google_secret_manager_secret_version.soak["fernet"]',
+        "type": "google_secret_manager_secret_version",
+        "change": {
+            "actions": ["update"],
+            "before": {"secret_data_wo_version": "1"},
+            "after": {"secret_data_wo_version": "2"},
+            "after_unknown": {},
+        },
+    }
+    assert any(
+        "allows create/no-op only" in e
+        for e in m5_check_plan_safety.check_plan_safety({"resource_changes": [*c1_changes, secret_wo_real_change]}, stage="c1")
+    )
+
+
+def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_path: Path) -> None:
+    """build_images.sh builds/pushes images only, uses R3 disk guard, never starts runtime, and shuts down in EXIT trap."""
+    script_path = SOAK_DEPLOY / "build_images.sh"
+    raw = script_path.read_bytes()
+    assert b"\r" not in raw, "build_images.sh must use LF line endings"
+    text = raw.decode("utf-8")
+
+    # Forbidden runtime/orchestration commands outside Dockerfile path strings.
+    for forbidden_cmd in (
+        "docker compose",
+        "docker-compose",
+        "compose.soak.yaml",
+        "dataforge-airflow-soak.service",
+        "bootstrap_soak.py",
+        "init_pg_dbs.py",
+        "mkfs.ext4 -F",
+        "dbt parse",
+        "dbt build",
+        "dbt run",
+        "airflow db",
+        "airflow dags",
+        "pg_isready",
+    ):
+        assert forbidden_cmd not in text, f"build_images.sh must not invoke runtime tool: {forbidden_cmd}"
+
+    assert "trap cleanup_and_shutdown EXIT" in text
+    assert "shutdown -h now" in text
+    assert "trap - EXIT" not in text
+    assert "blkid -p" in text and "wipefs -n" in text and "blkid_rc -eq 2" in text
+    assert "command -v docker" in text
+    assert "Dockerfile.soak" in text
+    assert "cloud/jobs/week7_weather/Dockerfile" in text
+    # F1, F5, F6, N3, N4 static checks
+    assert "'+refs/*:refs/bundle/*'" in text
+    assert "cat-file -e" in text
+    assert "/dev/console" in text
+    assert "BUILD_SUCCEEDED" in text and "BUILD_FAILED" in text
+    assert ".failed.json" in text
+    assert "timeout " in text and "--max-time " in text
+    assert text.count('docker_registry_login "$registry"') == 2  # fresh login before each push
+    assert '-H "@${header_file}"' in text
+    assert "org.opencontainers.image.revision=${commit_sha}" in text
+    # D1: the bundle is verified from inside the freshly initialized repo, never from the startup cwd.
+    unpack_body = text.split("unpack_verified_bundle() {", 1)[1].split("\n}\n", 1)[0]
+    assert "git bundle verify" not in unpack_body
+    init_pos = unpack_body.index('git init --quiet "$repo_dir"')
+    verify_pos = unpack_body.index('git -C "$repo_dir" bundle verify "$bundle_file"')
+    fetch_pos = unpack_body.index('git -C "$repo_dir" fetch --quiet "$bundle_file"')
+    assert init_pos < verify_pos < fetch_pos
+    # D4: header file is also removed by the EXIT trap; receipt URI recorded only after validation.
+    trap_body = text.split("cleanup_and_shutdown() {", 1)[1].split("\n}\n", 1)[0]
+    assert 'rm -f -- "${_CLEANUP_HEADER_FILE}"' in trap_body
+    assert text.index('"${expected_bucket}build_receipts/"') < text.index('_BUILD_RECEIPT_URI="$receipt_uri"')
+
+    bash_exe = _find_bash_executable()
+    if bash_exe is None:
+        pytest.skip("bash executable unavailable on this host for build_images.sh runtime test")
+
+    # Syntax check with bash -n (both scripts) and N2 runtime mode check in startup_soak.sh.
+    syntax = subprocess.run([bash_exe, "-n", script_path.as_posix()], capture_output=True, text=True, check=False)
+    assert syntax.returncode == 0, syntax.stderr
+    startup_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
+    assert '"$vm_mode" != "runtime"' in startup_text
+
+    # Behavioral check: SHA mismatch failure STILL runs cleanup + failure receipt upload + shutdown -h now via EXIT trap.
+    shim_dir = tmp_path / "shims"
+    shim_dir.mkdir()
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    bundle_src = tmp_path / "sample.bundle"
+    bundle_src.write_bytes(b"fake-git-bundle-bytes")
+    real_digest = "d" * 64
+    wrong_digest = "e" * 64
+    commit_sha = "c" * 40
+
+    for name, body in {
+        "apt-get": "#!/usr/bin/env bash\necho 'apt-get should not run when tools present' >&2\nexit 99\n",
+        "blkid": "#!/usr/bin/env bash\nexit 0\n",
+        "wipefs": "#!/usr/bin/env bash\nexit 0\n",
+        "mkfs.ext4": "#!/usr/bin/env bash\nexit 0\n",
+        "mountpoint": "#!/usr/bin/env bash\nexit 0\n",
+        "mount": "#!/usr/bin/env bash\nexit 0\n",
+        "systemctl": "#!/usr/bin/env bash\nexit 0\n",
+        "sha256sum": f"#!/usr/bin/env bash\necho \"{real_digest}  $1\"\n",
+        "shutdown": "#!/usr/bin/env bash\necho \"shutdown $*\" >> \"$TEST_STATE_DIR/shutdown.log\"\n",
+        "docker": "#!/usr/bin/env bash\necho \"docker $*\" >> \"$TEST_STATE_DIR/docker.log\"\nexit 0\n",
+        "curl": (
+            "#!/usr/bin/env bash\n"
+            "args=\"$*\"\n"
+            "echo \"curl $args\" >> \"$TEST_STATE_DIR/curl.log\"\n"
+            "for a in \"$@\"; do if [[ \"$a\" == --data-binary=* ]]; then cp \"${a#--data-binary=@}\" \"$TEST_STATE_DIR/uploaded.json\" 2>/dev/null || true; fi; done\n"
+            "if [[ \"$args\" == *\"upload/storage/v1\"* ]]; then cat \"${@: -2:1}\" >/dev/null 2>&1 || true; fi\n"
+            "if [[ \"$args\" == *\"project/project-id\"* ]]; then printf 'demo-project'; exit 0; fi\n"
+            "if [[ \"$args\" == *\"service-accounts/default/email\"* ]]; then printf 'dataforge-m5-airflow-m5token1@demo-project.iam.gserviceaccount.com'; exit 0; fi\n"
+            "if [[ \"$args\" == *\"dataforge-soak-token\"* ]]; then printf 'm5token1'; exit 0; fi\n"
+            "if [[ \"$args\" == *\"dataforge-vm-mode\"* ]]; then printf 'build'; exit 0; fi\n"
+            f"if [[ \"$args\" == *\"dataforge-build-bundle-uri\"* ]]; then printf 'gs://demo-project-dataforge-m5-m5token1/bundles/main.bundle'; exit 0; fi\n"
+            f"if [[ \"$args\" == *\"dataforge-build-bundle-sha256\"* ]]; then printf '{wrong_digest}'; exit 0; fi\n"
+            f"if [[ \"$args\" == *\"dataforge-build-commit\"* ]]; then printf '{commit_sha}'; exit 0; fi\n"
+            f"if [[ \"$args\" == *\"dataforge-build-receipt-uri\"* ]]; then printf 'gs://demo-project-dataforge-m5-m5token1/build_receipts/{commit_sha}.json'; exit 0; fi\n"
+            "if [[ \"$args\" == *\"service-accounts/default/token\"* ]]; then printf '{\"access_token\":\"secret-bearer-value-999\"}'; exit 0; fi\n"
+            "exit 0\n"
+        ),
+    }.items():
+        _write_lf_script(shim_dir / name, body)
+
+    shim_env = {
+        **os.environ,
+        "DATAFORGE_SOAK_SOURCE_ONLY": "1",
+        "TEST_SHIM_DIR": str(shim_dir),
+        "TEST_STATE_DIR": str(state_dir),
+        "TEST_SCRIPT": str(script_path),
+        "TEST_BUNDLE": str(bundle_src),
+    }
+    path_setup = (
+        "if command -v cygpath >/dev/null 2>&1; then "
+        '  export PATH="$(cygpath -u "$TEST_SHIM_DIR"):$PATH"; '
+        '  export TEST_STATE_DIR="$(cygpath -u "$TEST_STATE_DIR")"; '
+        '  SCRIPT_U="$(cygpath -u "$TEST_SCRIPT")"; '
+        '  BUNDLE_U="$(cygpath -u "$TEST_BUNDLE")"; '
+        "else "
+        '  export PATH="$TEST_SHIM_DIR:$PATH"; '
+        '  SCRIPT_U="$TEST_SCRIPT"; '
+        '  BUNDLE_U="$TEST_BUNDLE"; '
+        "fi; "
+    )
+    res = subprocess.run(
+        [
+            bash_exe,
+            "-c",
+            path_setup
+            + 'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; '
+            + '_CURRENT_STEP="verify_bundle"; '
+            + '_BUILD_RECEIPT_URI="gs://demo-project-dataforge-m5-m5token1/build_receipts/test.json"; '
+            + f'_BUILD_COMMIT_SHA="{commit_sha}"; '
+            + f'verify_sha256 "$BUNDLE_U" "{wrong_digest}"',
+        ],
+        env=shim_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 1
+    assert "SHA-256 mismatch" in (res.stdout + res.stderr)
+    assert "BUILD_FAILED" in (res.stdout + res.stderr)
+    shutdown_log = (state_dir / "shutdown.log").read_text(encoding="utf-8")
+    assert "shutdown -h now" in shutdown_log
+    curl_log = (state_dir / "curl.log").read_text(encoding="utf-8")
+    assert "test.failed.json" in curl_log
+    assert "secret-bearer-value-999" not in curl_log  # N3: bearer token never on curl argv
+    docker_log = (state_dir / "docker.log").read_text(encoding="utf-8") if (state_dir / "docker.log").exists() else ""
+    assert "build" not in docker_log and "push" not in docker_log
+
+    # Tools-present branch does NOT invoke apt-get:
+    apt_check = subprocess.run(
+        [bash_exe, "-c", path_setup + 'source "$SCRIPT_U"; ensure_build_packages'],
+        env=shim_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert apt_check.returncode == 0, apt_check.stderr
+
+    # D4: a failure after the auth header file exists (token fetch fails) must still leave no header
+    # file behind, because the EXIT trap removes it before shutdown.
+    header_tmp = tmp_path / "header_tmp"
+    header_tmp.mkdir()
+    (state_dir / "shutdown.log").unlink(missing_ok=True)
+    token_fail_shims = tmp_path / "shims_token_fail"
+    token_fail_shims.mkdir()
+    _write_lf_script(
+        token_fail_shims / "curl",
+        "#!/usr/bin/env bash\n"
+        "args=\"$*\"\n"
+        "if [[ \"$args\" == *\"service-accounts/default/token\"* ]]; then exit 22; fi\n"
+        "exit 0\n",
+    )
+    header_env = {**shim_env, "TEST_HEADER_TMP": str(header_tmp), "TEST_TF_SHIMS": str(token_fail_shims)}
+    header_res = subprocess.run(
+        [
+            bash_exe,
+            "-c",
+            path_setup
+            + "if command -v cygpath >/dev/null 2>&1; then "
+            + '  export TMPDIR="$(cygpath -u "$TEST_HEADER_TMP")"; export PATH="$(cygpath -u "$TEST_TF_SHIMS"):$PATH"; '
+            + "else "
+            + '  export TMPDIR="$TEST_HEADER_TMP"; export PATH="$TEST_TF_SHIMS:$PATH"; '
+            + "fi; "
+            + 'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; '
+            + '_CURRENT_STEP="fetch_and_verify_bundle"; '
+            + 'gcs_download "gs://demo-project-dataforge-m5-m5token1/bundles/main.bundle" "$TMPDIR/out.bundle"; '
+            + "echo SHOULD_NOT_REACH",
+        ],
+        env=header_env,
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert header_res.returncode != 0, header_res.stdout + header_res.stderr
+    assert "SHOULD_NOT_REACH" not in header_res.stdout
+    assert "BUILD_FAILED step=fetch_and_verify_bundle" in (header_res.stdout + header_res.stderr)
+    assert list(header_tmp.iterdir()) == [], "auth header file must be removed by the EXIT trap"
+    assert "shutdown -h now" in (state_dir / "shutdown.log").read_text(encoding="utf-8")
+
+    # F1/D1 real remote-tracking git bundle test (no mocked git!): bundle only refs/remotes/origin/main.
+    # Run from tmp_path with GIT_CEILING_DIRECTORIES so no enclosing repository can mask a verify that
+    # needs a repo (the VM startup-script cwd is not a git work tree).
+    if shutil.which("git"):
+        src_repo = tmp_path / "src_repo"
+        src_repo.mkdir()
+        subprocess.run(["git", "init", "--quiet", str(src_repo)], check=True)
+        subprocess.run(["git", "-C", str(src_repo), "config", "user.email", "test@example.com"], check=True)
+        subprocess.run(["git", "-C", str(src_repo), "config", "user.name", "Tester"], check=True)
+        (src_repo / "README.md").write_text("c1 bundle test\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(src_repo), "add", "README.md"], check=True)
+        subprocess.run(["git", "-C", str(src_repo), "commit", "-q", "-m", "init"], check=True)
+        head_sha = subprocess.check_output(
+            ["git", "-C", str(src_repo), "rev-parse", "HEAD"], text=True
+        ).strip()
+        subprocess.run(["git", "-C", str(src_repo), "update-ref", "refs/remotes/origin/main", head_sha], check=True)
+        real_bundle = tmp_path / "remote_only.bundle"
+        subprocess.run(
+            ["git", "-C", str(src_repo), "bundle", "create", str(real_bundle), "refs/remotes/origin/main"],
+            check=True,
+        )
+        unpacked_dir = tmp_path / "unpacked_repo"
+        (state_dir / "shutdown.log").unlink(missing_ok=True)
+        real_git_env = {**shim_env, "TEST_REAL_BUNDLE": str(real_bundle), "TEST_UNPACK_DIR": str(unpacked_dir)}
+        real_git_cmd = (
+            path_setup
+            + "if command -v cygpath >/dev/null 2>&1; then "
+            + '  RB="$(cygpath -u "$TEST_REAL_BUNDLE")"; UD="$(cygpath -u "$TEST_UNPACK_DIR")"; '
+            + "else "
+            + '  RB="$TEST_REAL_BUNDLE"; UD="$TEST_UNPACK_DIR"; '
+            + "fi; "
+            + f'source "$SCRIPT_U"; unpack_verified_bundle "$RB" "$UD" "{head_sha}"'
+        )
+        real_git_env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)
+        # Precondition: the subprocess cwd is outside any git work tree.
+        outside = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=str(tmp_path),
+            env=real_git_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert outside.returncode != 0, "tmp_path must not be inside a git work tree for the D1 regression test"
+        unpack_res = subprocess.run(
+            [bash_exe, "-c", real_git_cmd],
+            env=real_git_env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert unpack_res.returncode == 0, unpack_res.stderr + unpack_res.stdout
+        assert (unpacked_dir / "README.md").read_text(encoding="utf-8") == "c1 bundle test\n"
+        assert (
+            subprocess.check_output(["git", "-C", str(unpacked_dir), "rev-parse", "HEAD"], text=True).strip()
+            == head_sha
+        )
+
+        # Wrong metadata commit is rejected (commit absent from the verified bundle), still outside any repo.
+        wrong_dir = tmp_path / "unpacked_wrong"
+        wrong_env = {**real_git_env, "TEST_UNPACK_DIR": str(wrong_dir)}
+        wrong_cmd = real_git_cmd.replace(head_sha, "0123456789abcdef0123456789abcdef01234567") + "; echo SHOULD_NOT_REACH"
+        wrong_res = subprocess.run(
+            [bash_exe, "-c", wrong_cmd],
+            env=wrong_env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert wrong_res.returncode != 0
+        assert "SHOULD_NOT_REACH" not in wrong_res.stdout
+        assert not (wrong_dir / "README.md").exists()
+
+
+def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_alert() -> None:
+    """N1 keeps compose default empty while R2-1 bootstrap sets authorized_vm; R2-2 avoids duplicate alerts."""
+    compose_doc = yaml.safe_load((SOAK_DEPLOY / "compose.soak.yaml").read_text(encoding="utf-8"))
+    for svc in ("airflow-api-server", "airflow-scheduler", "airflow-dag-processor", "airflow-triggerer"):
+        env = compose_doc["services"][svc]["environment"]
+        assert env["DATAFORGE_SOAK_EXECUTION_MODE"] == "${DATAFORGE_SOAK_EXECUTION_MODE:-}"
+
+    boot_env = bootstrap_soak._compose_environment(
+        project_id="demo-project",
+        email="dataforge-m5-airflow-m5token1@demo-project.iam.gserviceaccount.com",
+        image="us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:" + ("a" * 64),
+        run_token="m5token1",
+        cloud_enabled="false",
+    )
+    assert boot_env["DATAFORGE_SOAK_EXECUTION_MODE"] == "authorized_vm"
+
+    mon_tf = (SOAK_TF / "monitoring.tf").read_text(encoding="utf-8")
+    dq_p1_block = _extract_resource_block(mon_tf, "google_monitoring_alert_policy", "dq_p1")
+    cond_filters = [
+        line.strip().replace('\\"', "'")
+        for line in dq_p1_block.splitlines()
+        if line.strip().startswith("filter")
+    ]
+    assert len(cond_filters) == 2
+    assert "metric.label.severity='P1'" in cond_filters[0]
+    assert "metric.label.event_type='DQ_GATE_FAILED'" in cond_filters[0]
+    assert "metric.label.event_type='SOAK_DEADLINE_MISSED'" in cond_filters[1]
+    assert "metric.label.event_type='SOAK_DEADLINE_MISSED'" not in cond_filters[0]
+
+    # Condition 1 & Condition 2 must be mutually exclusive for a SOAK_DEADLINE_MISSED event w/ severity=P1.
+    deadline_event = {"event_type": "SOAK_DEADLINE_MISSED", "severity": "P1"}
+    cond1_matches = (
+        deadline_event["severity"] == "P1" and deadline_event["event_type"] == "DQ_GATE_FAILED"
+    )
+    cond2_matches = deadline_event["event_type"] == "SOAK_DEADLINE_MISSED"
+    assert (cond1_matches, cond2_matches) == (False, True)

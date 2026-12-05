@@ -42,3 +42,13 @@ output "soak_secret_ids" {
   description = "Secret Manager resource IDs only; payloads are never output."
   value       = [for s in google_secret_manager_secret.soak : s.secret_id]
 }
+
+output "soak_vm_mode" {
+  description = "Configured M5 soak VM mode ('build' for c1 or 'runtime' for c2/d) when VM is enabled."
+  value       = var.enable_vm ? var.vm_mode : null
+}
+
+output "soak_ar_temp_writer_active" {
+  description = "Whether the temporary repo-scoped AR writer IAM binding is active (true only in Stage c1)."
+  value       = var.enable_iam && var.enable_foundation && var.temporary_ar_writer_enabled
+}
