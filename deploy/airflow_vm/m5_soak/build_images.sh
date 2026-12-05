@@ -11,9 +11,17 @@ _BUILD_RECEIPT_URI=""
 _BUILD_COMMIT_SHA=""
 _BUILD_BUNDLE_URI=""
 _BUILD_BUNDLE_SHA256=""
+_CLEANUP_HEADER_FILE=""
+
+# Worst-case wall clock if every bounded step hits its limit (minutes):
+#   metadata reads ~14 x 3 x 10s = 7; apt update/install 5 + 10 = 15; systemctl docker 3;
+#   bundle download 3 x 300s = 15; git verify/fetch 5 + 5 = 10; airflow build 70; airflow push 20;
+#   weather build 15; weather push 10; docker logins 2 x 1 = 2; receipt upload 3 x 120s = 6;
+#   EXIT-trap failure receipt 3 x 120s = 6  => ~179 min (< 3h), leaving ~60 min margin under
+#   the 4h (240 min) max_run_duration STOP backstop for untimed small steps (mkfs, checkout, inspect).
 
 metadata() {
-  curl --fail --silent --show-error --max-time 30 --retry 2 \
+  curl --fail --silent --show-error --max-time 10 --retry 2 \
     -H 'Metadata-Flavor: Google' \
     "http://metadata.google.internal/computeMetadata/v1/$1"
 }
@@ -55,14 +63,16 @@ print(
 PY
   )"
   header_file="$(mktemp)"
+  _CLEANUP_HEADER_FILE="$header_file"
   chmod 0600 "$header_file"
   write_auth_header_file "$header_file"
   local rc=0
-  curl --fail --silent --show-error --max-time 600 --retry 3 \
+  curl --fail --silent --show-error --max-time 300 --retry 2 \
     -H "@${header_file}" \
     -o "$dest_file" \
     "$api_url" || rc=$?
   rm -f -- "$header_file"
+  _CLEANUP_HEADER_FILE=""
   return "$rc"
 }
 
@@ -87,16 +97,18 @@ print(
 PY
   )"
   header_file="$(mktemp)"
+  _CLEANUP_HEADER_FILE="$header_file"
   chmod 0600 "$header_file"
   write_auth_header_file "$header_file"
   local rc=0
-  curl --fail --silent --show-error --max-time 120 --retry 3 \
+  curl --fail --silent --show-error --max-time 120 --retry 2 \
     -X POST \
     -H "@${header_file}" \
     -H "Content-Type: application/json" \
     --data-binary "@${src_file}" \
     "$api_url" >/dev/null || rc=$?
   rm -f -- "$header_file"
+  _CLEANUP_HEADER_FILE=""
   return "$rc"
 }
 
@@ -105,7 +117,7 @@ upload_failure_receipt_best_effort() {
   if [[ "${_BUILD_RECEIPT_WRITTEN:-0}" -ne 0 ]] || [[ -z "${_BUILD_RECEIPT_URI:-}" ]]; then
     return 0
   fi
-  if [[ ! "$_BUILD_RECEIPT_URI" =~ ^gs://[a-z0-9._-]+/.+\.json$ ]]; then
+  if [[ ! "$_BUILD_RECEIPT_URI" =~ ^gs://[a-z0-9._-]+/build_receipts/[A-Za-z0-9._/-]+\.json$ ]]; then
     return 0
   fi
   local failed_uri="${_BUILD_RECEIPT_URI%.json}.failed.json"
@@ -138,9 +150,17 @@ PY
 cleanup_and_shutdown() {
   local rc=$?
   set +e
+  if [[ -n "${_CLEANUP_HEADER_FILE:-}" ]]; then
+    rm -f -- "${_CLEANUP_HEADER_FILE}"
+    _CLEANUP_HEADER_FILE=""
+  fi
   if [[ "$rc" -ne 0 ]]; then
     echo "BUILD_FAILED step=${_CURRENT_STEP} rc=${rc}"
     upload_failure_receipt_best_effort "$rc"
+  fi
+  if [[ -n "${_CLEANUP_HEADER_FILE:-}" ]]; then
+    rm -f -- "${_CLEANUP_HEADER_FILE}"
+    _CLEANUP_HEADER_FILE=""
   fi
   docker logout "https://${_CLEANUP_REGISTRY}" >/dev/null 2>&1 || true
   if [[ -n "${_CLEANUP_AUTH_DIR:-}" ]]; then
@@ -182,7 +202,7 @@ ensure_build_packages() {
   fi
   export DEBIAN_FRONTEND=noninteractive
   timeout 5m apt-get update
-  timeout 15m apt-get install --yes --no-install-recommends \
+  timeout 10m apt-get install --yes --no-install-recommends \
     docker.io git python3 curl ca-certificates e2fsprogs util-linux
 }
 
@@ -253,9 +273,11 @@ unpack_verified_bundle() {
   local bundle_file="$1"
   local repo_dir="$2"
   local commit_sha="$3"
-  timeout 10m git bundle verify "$bundle_file" >/dev/null
+  # git refuses `bundle verify` outside a repository (the startup-script cwd is not one), so
+  # initialize the target repo first and verify the bundle from inside it.
   git init --quiet "$repo_dir"
-  timeout 10m git -C "$repo_dir" fetch --quiet "$bundle_file" '+refs/*:refs/bundle/*'
+  timeout 5m git -C "$repo_dir" bundle verify "$bundle_file" >/dev/null
+  timeout 5m git -C "$repo_dir" fetch --quiet "$bundle_file" '+refs/*:refs/bundle/*'
   git -C "$repo_dir" cat-file -e "${commit_sha}^{commit}"
   git -C "$repo_dir" -c advice.detachedHead=false checkout --detach --quiet "$commit_sha"
   local checked_commit=""
@@ -316,7 +338,6 @@ main() {
   commit_sha="$(metadata instance/attributes/dataforge-build-commit)"
   receipt_uri="$(metadata instance/attributes/dataforge-build-receipt-uri)"
 
-  _BUILD_RECEIPT_URI="$receipt_uri"
   _BUILD_COMMIT_SHA="$commit_sha"
   _BUILD_BUNDLE_URI="$bundle_uri"
   _BUILD_BUNDLE_SHA256="$bundle_sha256"
@@ -342,10 +363,13 @@ main() {
     echo "Build rejected: bundle URI must stay inside ${expected_bucket}*.bundle."
     exit 1
   fi
-  if [[ "$receipt_uri" != "${expected_bucket}"* ]] || [[ ! "$receipt_uri" =~ \.json$ ]]; then
-    echo "Build rejected: receipt URI must stay inside ${expected_bucket}*.json."
+  if [[ "$receipt_uri" != "${expected_bucket}build_receipts/"* ]] \
+    || [[ ! "$receipt_uri" =~ ^gs://[a-z0-9._-]+/build_receipts/[A-Za-z0-9._/-]+\.json$ ]]; then
+    echo "Build rejected: receipt URI must stay inside ${expected_bucket}build_receipts/*.json."
     exit 1
   fi
+  # Record the receipt URI for the EXIT-trap failure receipt only after it has been validated.
+  _BUILD_RECEIPT_URI="$receipt_uri"
   if [[ ! "$bundle_sha256" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Build rejected: invalid bundle sha256 or commit sha metadata."
     exit 1
@@ -357,7 +381,7 @@ main() {
 
   _CURRENT_STEP="ensure_packages"
   ensure_build_packages
-  systemctl enable --now docker
+  timeout 3m systemctl enable --now docker
 
   _CURRENT_STEP="prepare_data_disk"
   ensure_data_disk_ready "$data_device" "$data_mount" /etc/fstab
@@ -381,7 +405,7 @@ main() {
 
   _CURRENT_STEP="docker_build_airflow"
   echo "dataforge-m5-c1-build: building Airflow soak image commit=${commit_sha}"
-  timeout 75m docker build \
+  timeout 70m docker build \
     --label "org.opencontainers.image.revision=${commit_sha}" \
     --file "${repo_dir}/deploy/airflow_vm/m5_soak/Dockerfile.soak" \
     --tag "$airflow_tag" \
@@ -389,13 +413,13 @@ main() {
 
   _CURRENT_STEP="docker_push_airflow"
   docker_registry_login "$registry" "$auth_dir"
-  timeout 25m docker push "$airflow_tag"
+  timeout 20m docker push "$airflow_tag"
   local airflow_digest_ref=""
   airflow_digest_ref="$(resolve_repo_digest "$airflow_tag" "${repo_prefix}/airflow")"
 
   _CURRENT_STEP="docker_build_weather"
   echo "dataforge-m5-c1-build: building weather job image commit=${commit_sha}"
-  timeout 20m docker build \
+  timeout 15m docker build \
     --label "org.opencontainers.image.revision=${commit_sha}" \
     --file "${repo_dir}/cloud/jobs/week7_weather/Dockerfile" \
     --tag "$weather_tag" \
@@ -403,7 +427,7 @@ main() {
 
   _CURRENT_STEP="docker_push_weather"
   docker_registry_login "$registry" "$auth_dir"
-  timeout 15m docker push "$weather_tag"
+  timeout 10m docker push "$weather_tag"
   local weather_digest_ref=""
   weather_digest_ref="$(resolve_repo_digest "$weather_tag" "${repo_prefix}/weather")"
 

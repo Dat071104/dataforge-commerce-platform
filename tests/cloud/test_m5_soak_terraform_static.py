@@ -1222,6 +1222,17 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert text.count('docker_registry_login "$registry"') == 2  # fresh login before each push
     assert '-H "@${header_file}"' in text
     assert "org.opencontainers.image.revision=${commit_sha}" in text
+    # D1: the bundle is verified from inside the freshly initialized repo, never from the startup cwd.
+    unpack_body = text.split("unpack_verified_bundle() {", 1)[1].split("\n}\n", 1)[0]
+    assert "git bundle verify" not in unpack_body
+    init_pos = unpack_body.index('git init --quiet "$repo_dir"')
+    verify_pos = unpack_body.index('git -C "$repo_dir" bundle verify "$bundle_file"')
+    fetch_pos = unpack_body.index('git -C "$repo_dir" fetch --quiet "$bundle_file"')
+    assert init_pos < verify_pos < fetch_pos
+    # D4: header file is also removed by the EXIT trap; receipt URI recorded only after validation.
+    trap_body = text.split("cleanup_and_shutdown() {", 1)[1].split("\n}\n", 1)[0]
+    assert 'rm -f -- "${_CLEANUP_HEADER_FILE}"' in trap_body
+    assert text.index('"${expected_bucket}build_receipts/"') < text.index('_BUILD_RECEIPT_URI="$receipt_uri"')
 
     bash_exe = _find_bash_executable()
     if bash_exe is None:
@@ -1332,7 +1343,51 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     )
     assert apt_check.returncode == 0, apt_check.stderr
 
-    # F1 real remote-tracking git bundle test (no mocked git!): bundle only refs/remotes/origin/main, verify unpack_verified_bundle succeeds!
+    # D4: a failure after the auth header file exists (token fetch fails) must still leave no header
+    # file behind, because the EXIT trap removes it before shutdown.
+    header_tmp = tmp_path / "header_tmp"
+    header_tmp.mkdir()
+    (state_dir / "shutdown.log").unlink(missing_ok=True)
+    token_fail_shims = tmp_path / "shims_token_fail"
+    token_fail_shims.mkdir()
+    _write_lf_script(
+        token_fail_shims / "curl",
+        "#!/usr/bin/env bash\n"
+        "args=\"$*\"\n"
+        "if [[ \"$args\" == *\"service-accounts/default/token\"* ]]; then exit 22; fi\n"
+        "exit 0\n",
+    )
+    header_env = {**shim_env, "TEST_HEADER_TMP": str(header_tmp), "TEST_TF_SHIMS": str(token_fail_shims)}
+    header_res = subprocess.run(
+        [
+            bash_exe,
+            "-c",
+            path_setup
+            + "if command -v cygpath >/dev/null 2>&1; then "
+            + '  export TMPDIR="$(cygpath -u "$TEST_HEADER_TMP")"; export PATH="$(cygpath -u "$TEST_TF_SHIMS"):$PATH"; '
+            + "else "
+            + '  export TMPDIR="$TEST_HEADER_TMP"; export PATH="$TEST_TF_SHIMS:$PATH"; '
+            + "fi; "
+            + 'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; '
+            + '_CURRENT_STEP="fetch_and_verify_bundle"; '
+            + 'gcs_download "gs://demo-project-dataforge-m5-m5token1/bundles/main.bundle" "$TMPDIR/out.bundle"; '
+            + "echo SHOULD_NOT_REACH",
+        ],
+        env=header_env,
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert header_res.returncode != 0, header_res.stdout + header_res.stderr
+    assert "SHOULD_NOT_REACH" not in header_res.stdout
+    assert "BUILD_FAILED step=fetch_and_verify_bundle" in (header_res.stdout + header_res.stderr)
+    assert list(header_tmp.iterdir()) == [], "auth header file must be removed by the EXIT trap"
+    assert "shutdown -h now" in (state_dir / "shutdown.log").read_text(encoding="utf-8")
+
+    # F1/D1 real remote-tracking git bundle test (no mocked git!): bundle only refs/remotes/origin/main.
+    # Run from tmp_path with GIT_CEILING_DIRECTORIES so no enclosing repository can mask a verify that
+    # needs a repo (the VM startup-script cwd is not a git work tree).
     if shutil.which("git"):
         src_repo = tmp_path / "src_repo"
         src_repo.mkdir()
@@ -1363,13 +1418,47 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
             + "fi; "
             + f'source "$SCRIPT_U"; unpack_verified_bundle "$RB" "$UD" "{head_sha}"'
         )
-        unpack_res = subprocess.run([bash_exe, "-c", real_git_cmd], env=real_git_env, capture_output=True, text=True, check=False)
+        real_git_env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)
+        # Precondition: the subprocess cwd is outside any git work tree.
+        outside = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=str(tmp_path),
+            env=real_git_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert outside.returncode != 0, "tmp_path must not be inside a git work tree for the D1 regression test"
+        unpack_res = subprocess.run(
+            [bash_exe, "-c", real_git_cmd],
+            env=real_git_env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         assert unpack_res.returncode == 0, unpack_res.stderr + unpack_res.stdout
         assert (unpacked_dir / "README.md").read_text(encoding="utf-8") == "c1 bundle test\n"
         assert (
             subprocess.check_output(["git", "-C", str(unpacked_dir), "rev-parse", "HEAD"], text=True).strip()
             == head_sha
         )
+
+        # Wrong metadata commit is rejected (commit absent from the verified bundle), still outside any repo.
+        wrong_dir = tmp_path / "unpacked_wrong"
+        wrong_env = {**real_git_env, "TEST_UNPACK_DIR": str(wrong_dir)}
+        wrong_cmd = real_git_cmd.replace(head_sha, "0123456789abcdef0123456789abcdef01234567") + "; echo SHOULD_NOT_REACH"
+        wrong_res = subprocess.run(
+            [bash_exe, "-c", wrong_cmd],
+            env=wrong_env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert wrong_res.returncode != 0
+        assert "SHOULD_NOT_REACH" not in wrong_res.stdout
+        assert not (wrong_dir / "README.md").exists()
 
 
 def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_alert() -> None:
