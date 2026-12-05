@@ -542,7 +542,7 @@ jobs:
         if: steps.build-preflight.outputs.should_proceed == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.ref }}
+          ref: ${{ github.event.pull_request.base.sha || 'refs/heads/main' }}
           path: _trusted
           persist-credentials: false
 
@@ -791,9 +791,14 @@ jobs:
             exit 1
           fi
           reviewed_overrides_json="$(
-            PYTHONPATH="$GITHUB_WORKSPACE/_trusted/src" \
+            docker run --rm \
+              --volume "$GITHUB_WORKSPACE/_trusted:/trusted:ro" \
+              --workdir /trusted \
+              --user "$(id -u):$(id -g)" \
+              --env PYTHONPATH=/trusted/src \
+              dataforge-dataops-toolbox:cloud-ci \
               python -m dataforge.dq.overrides \
-              --path "$GITHUB_WORKSPACE/_trusted/quality/gx/check_overrides.yml" \
+              --path /trusted/quality/gx/check_overrides.yml \
               --emit-dbt-json
           )"
           container_args=(
@@ -957,20 +962,49 @@ jobs:
           python - <<'PY'
           import json
           import os
+          import sys
           from pathlib import Path
 
+          sys.path.insert(0, str(Path.cwd() / "deploy" / "dataops_toolbox"))
+          from run_cost_guard import RunCostGuardError, build_usage_artifact
+
+          usage_records = []
+          for job_name, bytes_name in (
+              ("W9_PARTITION_JOB_ID", "W9_PARTITION_BYTES_BILLED"),
+              ("W9_COPY_JOB_ID", "W9_COPY_BYTES_BILLED"),
+              ("W9_AS_OF_JOB_ID", "W9_AS_OF_BYTES_BILLED"),
+              ("W9_DIFF_JOB_ID", "W9_DIFF_BYTES_BILLED"),
+          ):
+              job_id = os.environ.get(job_name, "")
+              raw_bytes = os.environ.get(bytes_name, "")
+              if job_id and raw_bytes:
+                  usage_records.append({"job_id": job_id, "bytes_billed": int(raw_bytes)})
+          g1_path = Path(os.environ["RUNNER_TEMP"]) / "g1-query-usage.json"
+          if g1_path.is_file():
+              g1_usage = json.loads(g1_path.read_text(encoding="utf-8"))
+              g1_records = (
+                  g1_usage["records"]
+                  if isinstance(g1_usage.get("records"), list)
+                  else [g1_usage]
+              )
+              usage_records.extend(g1_records)
+
           run_id = os.environ.get("GITHUB_RUN_ID", "0")
-          receipt = {
-              "workflow_run_id": run_id,
-              "paid_job": "cloud-pr",
-              "guard_status": "PASS",
-              "skipped": True,
-              "total_bytes_billed": 0,
-              "unknown_query_cap_count": 0,
-              "guarded_bytes_upper_bound": 0,
-              "max_run_bytes_billed": 5 * 1024**3,
-              "usage_records": [],
-          }
+          try:
+              receipt = build_usage_artifact(
+                  run_id=run_id,
+                  job_name="cloud-pr",
+                  records=usage_records,
+              )
+          except RunCostGuardError as error:
+              receipt = {
+                  "workflow_run_id": run_id,
+                  "paid_job": "cloud-pr",
+                  "guard_status": "FAIL",
+                  "failure": str(error),
+                  "usage_records": usage_records,
+              }
+          receipt["skipped"] = True
           Path(os.environ["RUNNER_TEMP"], "run-cost-cloud-pr.json").write_text(
               json.dumps(receipt, sort_keys=True), encoding="utf-8"
           )
@@ -1062,8 +1096,13 @@ jobs:
               raise SystemExit("UNVERIFIED: G1 BigQuery query usage receipt is missing") from None
           if dbt_missing_billing or dbt_unidentified_billed or len(dbt_billed_by_job) != len(dbt_job_ids):
               raise SystemExit("UNVERIFIED: dbt job billing metadata is incomplete")
-          g1_query_bytes_billed = int(g1_usage["bytes_billed"])
-          usage_records.append(g1_usage)
+          g1_records = (
+              g1_usage["records"]
+              if isinstance(g1_usage, dict) and isinstance(g1_usage.get("records"), list)
+              else [g1_usage]
+          )
+          g1_query_bytes_billed = sum(int(record["bytes_billed"]) for record in g1_records)
+          usage_records.extend(g1_records)
           run_id = os.environ.get("GITHUB_RUN_ID", "")
           cost_artifact_path = Path(os.environ["RUNNER_TEMP"]) / "run-cost-cloud-pr.json"
           try:

@@ -71,15 +71,16 @@ def fetch_pull_request(repository: str, pr_number: int) -> dict[str, Any]:
 
 def fetch_workflow_runs(repository: str, workflow_file: str = "week9-dataops.yml") -> list[dict[str, Any]]:
     combined: dict[int, dict[str, Any]] = {}
-    for status in ("in_progress", "queued", "waiting"):
-        payload = _gh_api_json(
-            f"repos/{repository}/actions/workflows/{workflow_file}/runs"
-            f"?event=pull_request_target&status={status}&per_page=100"
-        )
-        for run in payload.get("workflow_runs", []):
-            run_id = int(run.get("id") or 0)
-            if run_id:
-                combined[run_id] = run
+    for event_name in ("pull_request_target", "workflow_dispatch"):
+        for status in ("in_progress", "queued", "waiting"):
+            payload = _gh_api_json(
+                f"repos/{repository}/actions/workflows/{workflow_file}/runs"
+                f"?event={event_name}&status={status}&per_page=100"
+            )
+            for run in payload.get("workflow_runs", []):
+                run_id = int(run.get("id") or 0)
+                if run_id:
+                    combined[run_id] = run
     return list(combined.values())
 
 

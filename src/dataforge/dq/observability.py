@@ -4,9 +4,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -16,9 +17,10 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from dataforge.soak.platform import compute_slo_deadline
-
 from .results import DQResult, require_isolated_dataset
+
+_M5_PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+_LOG_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
 PROJECT_ID = "dataforge-p7-lab-d0f725"
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -115,15 +117,22 @@ class CloudLoggingEventSink:
         project: str = PROJECT_ID,
         http: Any | None = None,
         *,
+        log_name: str = "dataforge-week9-dq",
         credentials_factory: Callable[[], Any] | None = None,
         sleep_fn: Callable[[float], None] | None = None,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     ) -> None:
-        if project != PROJECT_ID:
+        if not _LOG_NAME_RE.fullmatch(log_name):
+            raise ValueError(f"invalid Cloud Logging log_name: {log_name!r}")
+        if log_name.startswith("dataforge-m5-"):
+            if not _M5_PROJECT_RE.fullmatch(project):
+                raise ValueError("M5 soak log writes require a valid GCP project ID")
+        elif project != PROJECT_ID:
             raise ValueError("DQ event logs are restricted to the approved DataForge project")
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
         self.project = project
+        self.log_name = log_name
         self.http = http or requests
         self._credentials_factory = credentials_factory
         self._sleep = sleep_fn or time.sleep
@@ -154,22 +163,35 @@ class CloudLoggingEventSink:
         except Exception:
             raise RuntimeError("Cloud Logging credentials could not be refreshed") from None
 
+    def _build_entry(
+        self,
+        json_payload: Mapping[str, Any],
+        *,
+        severity: str,
+        insert_id: str,
+    ) -> dict[str, Any]:
+        return {
+            "logName": f"projects/{self.project}/logs/{self.log_name}",
+            "insertId": insert_id,
+            "resource": {
+                "type": "global",
+                "labels": {"project_id": self.project},
+            },
+            "severity": severity,
+            "jsonPayload": dict(json_payload),
+        }
+
     def _entry_for(self, event: DQEvent) -> dict[str, Any]:
         insert_id = hashlib.sha256(
             f"{event.run_id}:{event.check_id}:{event.event_type}:{event.status}:{event.event_date}".encode(
                 "utf-8"
             )
         ).hexdigest()[:32]
-        return {
-            "logName": f"projects/{self.project}/logs/dataforge-week9-dq",
-            "insertId": insert_id,
-            "resource": {
-                "type": "global",
-                "labels": {"project_id": self.project},
-            },
-            "severity": _logging_severity(event),
-            "jsonPayload": event.as_log_payload(),
-        }
+        return self._build_entry(
+            event.as_log_payload(),
+            severity=_logging_severity(event),
+            insert_id=insert_id,
+        )
 
     def _post_batch(self, batch_entries: list[dict[str, Any]]) -> None:
         token = self._bearer_token()
@@ -202,6 +224,18 @@ class CloudLoggingEventSink:
                 self._sleep(min(2.0 ** (attempt - 1), 4.0))
                 continue
             raise RuntimeError("structured DQ log write was rejected")
+
+    def write_payload_batch(
+        self,
+        items: Sequence[tuple[Mapping[str, Any], str, str]],
+    ) -> None:
+        """Persist pre-validated ``(json_payload, severity, insert_id)`` structured entries."""
+        entries = [
+            self._build_entry(payload, severity=severity, insert_id=insert_id)
+            for payload, severity, insert_id in items
+        ]
+        for index in range(0, len(entries), self.MAX_ENTRIES_PER_BATCH):
+            self._post_batch(entries[index : index + self.MAX_ENTRIES_PER_BATCH])
 
     def write_batch(self, events: Sequence[DQEvent]) -> None:
         """Persist all structured events using one reused credential and batched requests."""
@@ -669,7 +703,14 @@ def evaluate_slo_freshness_event(
     if current_utc.tzinfo is None:
         raise ValueError("now_utc must be timezone-aware")
     current_ict = current_utc.astimezone(SLO_TIMEZONE)
-    deadline_ict, _ = compute_slo_deadline(run_date)
+    deadline_ict = datetime(
+        run_date.year,
+        run_date.month,
+        run_date.day,
+        SLO_DEADLINE_HOUR_ICT,
+        SLO_DEADLINE_MINUTE_ICT,
+        tzinfo=SLO_TIMEZONE,
+    )
     window_start_ict = deadline_ict - timedelta(hours=1, minutes=45)  # 08:15 ICT
 
     raw_ts = latest_published_at if latest_published_at is not None else latest_landed_at
@@ -727,7 +768,7 @@ def evaluate_slo_freshness_event(
         },
         published=True if passed else False,
         failing_rows_query=(
-            f"SELECT MAX(published_at) AS latest_published_at, MAX(observation_date) AS latest_observation_date "
+            f"SELECT MAX(observation_date) AS latest_observation_date "
             f"FROM `{project}.{dataset}.mart_weather_province_daily` "
             "WHERE observation_date >= DATE_SUB(CURRENT_DATE('Asia/Ho_Chi_Minh'), INTERVAL 60 DAY)"
         ),

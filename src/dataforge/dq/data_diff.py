@@ -70,24 +70,35 @@ class DataDiffSummary:
         }
 
 
+def _is_missing_number(value: object) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, float):
+        return math.isnan(value)
+    try:
+        return math.isnan(float(value))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+
+
 def float_equal_with_null_parity(
     left: object,
     right: object,
     *,
     tolerance: float = DEFAULT_FLOAT_TOLERANCE,
 ) -> bool:
-    """Compare two numeric values using shared ``dq_float_equal`` tolerance + strict NULL parity."""
-    if left is None and right is None:
+    """Compare two numeric values with pandas NaN/SQL NULL parity and tolerance."""
+    left_missing = _is_missing_number(left)
+    right_missing = _is_missing_number(right)
+    if left_missing and right_missing:
         return True
-    if left is None or right is None:
+    if left_missing or right_missing:
         return False
     if isinstance(left, bool) or isinstance(right, bool):
         return False
-    left_f = float(left)  # type: ignore[arg-type]
-    right_f = float(right)  # type: ignore[arg-type]
-    if math.isnan(left_f) or math.isnan(right_f):
-        return False
-    return abs(left_f - right_f) <= tolerance
+    return abs(float(left) - float(right)) <= tolerance  # type: ignore[arg-type]
 
 
 def _row_key(row: Mapping[str, Any]) -> tuple[str, str]:

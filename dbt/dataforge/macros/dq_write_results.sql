@@ -4,9 +4,20 @@
 {% endif %}
 {% set is_m3 = (target.name is defined and target.name == 'm3_dev')
     or target.schema == 'm3_dev' %}
+{% set is_soak = (
+    target.name is defined
+    and target.name in ['soak', 'soak_offline']
+)
+    or target.schema == 'm_soak' %}
 {% if is_m3 %}
 {{ exceptions.raise_compiler_error(
     'DATAFORGE_DQ_RESULTS_ENABLED must remain false for m3_dev'
+) }}
+{% endif %}
+{% if is_soak %}
+{{ exceptions.raise_compiler_error(
+    'DATAFORGE_DQ_RESULTS_ENABLED must remain false for soak targets '
+    ~ '(retained dataforge_dq writes forbidden)'
 ) }}
 {% endif %}
 {% if target.type != 'bigquery' or not execute %}
