@@ -117,10 +117,11 @@ extract_runtime_bundle() {
 main() {
   exec > >(logger -t "${LOG_TAG}") 2>&1
 
-  local project_id sa_email soak_token image
+  local project_id sa_email soak_token vm_mode image
   project_id="$(metadata project/project-id)"
   sa_email="$(metadata instance/service-accounts/default/email)"
   soak_token="$(metadata instance/attributes/dataforge-soak-token)"
+  vm_mode="$(metadata instance/attributes/dataforge-vm-mode)"
   image="$(metadata instance/attributes/dataforge-airflow-image)"
   local registry="us-central1-docker.pkg.dev"
   local auth_dir="/run/dataforge-m5-docker-auth"
@@ -135,6 +136,10 @@ main() {
   fi
   if [[ ! "$soak_token" =~ ^[a-z0-9]{8}$ ]]; then
     echo "Startup rejected: invalid dataforge-soak-token metadata."
+    exit 1
+  fi
+  if [[ "$vm_mode" != "runtime" ]]; then
+    echo "Startup rejected: startup_soak.sh requires dataforge-vm-mode=runtime."
     exit 1
   fi
   if [[ "$sa_email" != "dataforge-m5-airflow-${soak_token}@${project_id}.iam.gserviceaccount.com" ]]; then

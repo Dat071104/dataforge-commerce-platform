@@ -135,8 +135,8 @@ variable "enable_weather_job" {
   default     = false
 
   validation {
-    condition     = !var.enable_weather_job || (var.enable_foundation && var.weather_image != null)
-    error_message = "enable_weather_job requires enable_foundation=true and a digest-pinned weather_image."
+    condition     = !var.enable_weather_job || (var.enable_foundation && var.weather_image != null && var.vm_mode != "build")
+    error_message = "enable_weather_job requires enable_foundation=true, a digest-pinned weather_image, and vm_mode != 'build'."
   }
 }
 
@@ -192,8 +192,8 @@ variable "enable_schedule" {
   default     = false
 
   validation {
-    condition     = !var.enable_schedule || var.enable_vm
-    error_message = "enable_schedule requires enable_vm=true."
+    condition     = !var.enable_schedule || (var.enable_vm && var.vm_mode != "build")
+    error_message = "enable_schedule requires enable_vm=true and vm_mode != 'build'."
   }
 }
 
@@ -203,8 +203,8 @@ variable "enable_monitoring" {
   default     = false
 
   validation {
-    condition     = !var.enable_monitoring || var.c9_email_notification_channel_name != null
-    error_message = "enable_monitoring requires the existing C9 email notification channel name."
+    condition     = !var.enable_monitoring || (var.c9_email_notification_channel_name != null && var.vm_mode != "build")
+    error_message = "enable_monitoring requires the existing C9 email notification channel name and vm_mode != 'build'."
   }
 }
 
@@ -214,8 +214,8 @@ variable "enable_alert_policies" {
   default     = false
 
   validation {
-    condition     = !var.enable_alert_policies || var.enable_monitoring
-    error_message = "enable_alert_policies requires enable_monitoring=true."
+    condition     = !var.enable_alert_policies || (var.enable_monitoring && var.vm_mode != "build")
+    error_message = "enable_alert_policies requires enable_monitoring=true and vm_mode != 'build'."
   }
 }
 
@@ -225,8 +225,8 @@ variable "enable_budget" {
   default     = false
 
   validation {
-    condition     = !var.enable_budget || (var.billing_account_id != null && var.c9_email_notification_channel_name != null)
-    error_message = "enable_budget requires billing_account_id and c9_email_notification_channel_name."
+    condition     = !var.enable_budget || (var.billing_account_id != null && var.c9_email_notification_channel_name != null && var.vm_mode != "build")
+    error_message = "enable_budget requires billing_account_id, c9_email_notification_channel_name, and vm_mode != 'build'."
   }
 }
 
@@ -295,6 +295,11 @@ variable "airflow_dag_enabled" {
   description = "Keep false until Part D activation; controls DAG cloud execution metadata flag."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.airflow_dag_enabled || var.vm_mode != "build"
+    error_message = "airflow_dag_enabled must remain false when vm_mode='build'."
+  }
 }
 
 variable "build_bundle_gcs_uri" {

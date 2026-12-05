@@ -169,6 +169,7 @@ resource "google_compute_instance" "soak_airflow" {
     for k, v in {
       enable-oslogin                  = "TRUE"
       block-project-ssh-keys          = "TRUE"
+      startup-script                  = local.airflow_startup_script
       dataforge-vm-mode               = var.vm_mode
       dataforge-airflow-image         = var.vm_mode == "runtime" ? var.airflow_image : null
       dataforge-weather-cloud-enabled = var.vm_mode == "runtime" ? tostring(var.airflow_dag_enabled) : null
@@ -183,8 +184,7 @@ resource "google_compute_instance" "soak_airflow" {
     } : k => v if v != null
   }
 
-  metadata_startup_script = local.airflow_startup_script
-  resource_policies       = var.enable_schedule ? [google_compute_resource_policy.soak_window[0].self_link] : []
+  resource_policies = var.enable_schedule ? [google_compute_resource_policy.soak_window[0].self_link] : []
 
   scheduling {
     automatic_restart           = true
