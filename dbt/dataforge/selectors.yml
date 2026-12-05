@@ -20,3 +20,8 @@ selectors:
     description: Selector for M5 soak observability and SLO marts in m_soak_*.
     definition:
       tag: m5_soak
+
+  - name: soak
+    description: Alias selector for M5 soak models, staging views, and SLO marts in m_soak_*.
+    definition:
+      tag: m5_soak

@@ -72,10 +72,24 @@ def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
     return pendulum.datetime(int(parsed.year), int(parsed.month), int(parsed.day), 9, 0, tz=TIMEZONE)
 
 
-def _get_boundaries(payload: dict[str, Any]) -> MockSoakBoundaries:
-    if not payload.get("dry_run", False):
-        require_authorized_live_boundaries()
+def _get_boundaries(payload: dict[str, Any]) -> Any:
+    if not payload.get("dry_run", True):
+        return require_authorized_live_boundaries()
     return MockSoakBoundaries()
+
+
+def _context_is_dry_run(context: Any) -> bool:
+    """Read dry_run from this run's configuration; fail safe for callback contexts."""
+    if not isinstance(context, dict):
+        return True
+    dag_run = context.get("dag_run")
+    conf = getattr(dag_run, "conf", None)
+    if isinstance(conf, dict) and "dry_run" in conf:
+        return bool(conf["dry_run"])
+    params = context.get("params")
+    if isinstance(params, dict) and "dry_run" in params:
+        return bool(params["dry_run"])
+    return True
 
 
 def _safe_current_context() -> dict[str, Any]:
@@ -122,7 +136,7 @@ def local_soak_failure_log(context: dict[str, Any]) -> None:
         timed_out=is_timeout,
         failure_scope="SOAK_TASK_FAILED",
     )
-    is_dry_run = os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() != "authorized_vm"
+    is_dry_run = _context_is_dry_run(context)
     emit_soak_structured_log(payload, logger=_LOGGER, dry_run=is_dry_run)
 
 
@@ -136,7 +150,7 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
         dag_id=getattr(dag_run, "dag_id", DAG_ID),
         run_id=getattr(dag_run, "run_id", None),
     )
-    is_dry_run = os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() != "authorized_vm"
+    is_dry_run = _context_is_dry_run(ctx)
     emit_soak_structured_log(payload, logger=_LOGGER, dry_run=is_dry_run)
 
 
@@ -279,7 +293,7 @@ def dataforge_daily_platform() -> None:
     @task(
         task_id="write_run_metadata",
         trigger_rule="all_done",
-        execution_timeout=timedelta(minutes=5),
+        execution_timeout=timedelta(minutes=20),
     )
     def write_run_metadata(
         spec_payload: dict[str, Any] | None = None,
@@ -296,6 +310,9 @@ def dataforge_daily_platform() -> None:
             if isinstance(spec_payload, dict)
             else build_fallback_run_spec(ctx)
         )
+        task_instance = ctx.get("task_instance")
+        raw_attempt = getattr(task_instance, "try_number", 1)
+        resolved_spec["attempt"] = max(1, int(raw_attempt or 1))
         if terminal_status is not None:
             resolved_spec["upstream_status"] = terminal_status
             resolved_spec["upstream_error"] = terminal_error
@@ -325,17 +342,6 @@ def dataforge_daily_platform() -> None:
                     run_id=run_id,
                     status=status or "FAILED",
                     error=metadata.get("error") if isinstance(metadata, dict) else "missing metadata",
-                ),
-                logger=_LOGGER,
-                dry_run=dry_run,
-            )
-            emit_soak_structured_log(
-                build_soak_log_payload(
-                    event_type="SOAK_HEARTBEAT",
-                    severity="ERROR",
-                    dag_id=DAG_ID,
-                    run_id=run_id,
-                    status=status or "FAILED",
                 ),
                 logger=_LOGGER,
                 dry_run=dry_run,
