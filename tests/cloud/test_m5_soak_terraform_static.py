@@ -656,6 +656,18 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     build_script_text = (SOAK_DEPLOY / "build_images.sh").read_text(encoding="utf-8")
     runtime_script_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
 
+    # build_receipt_gcs_uri Terraform validation must match build_images.sh's build_receipts/*.json restriction.
+    receipt_var_match = re.search(r'variable "build_receipt_gcs_uri"\s*\{(.*?)\n\}', vars_text, re.S)
+    assert receipt_var_match is not None
+    receipt_var_block = receipt_var_match.group(1)
+    assert r"/build_receipts/[A-Za-z0-9._/-]+\\.json$" in receipt_var_block
+    assert r"/build_receipts/[A-Za-z0-9._/-]+\.json$" in build_script_text
+    tf_receipt_re = re.compile(r"^gs://demo-project-dataforge-m5-m5token1/build_receipts/[A-Za-z0-9._/-]+\.json$")
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/build_receipts/abc-attempt1.json")
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/other/abc.json") is None
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/build_receipts/abc.txt") is None
+    assert tf_receipt_re.fullmatch("gs://wrong-bucket/build_receipts/abc.json") is None
+
     # Valid stage (c1) build-only VM + temporary AR writer, no schedule or weather job
     stage_c1_ok = {
         "resource_changes": [
@@ -1004,6 +1016,18 @@ def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) 
 
     build_script_text = (SOAK_DEPLOY / "build_images.sh").read_text(encoding="utf-8")
     runtime_script_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
+
+    # build_receipt_gcs_uri Terraform validation must match build_images.sh's build_receipts/*.json restriction.
+    receipt_var_match = re.search(r'variable "build_receipt_gcs_uri"\s*\{(.*?)\n\}', vars_text, re.S)
+    assert receipt_var_match is not None
+    receipt_var_block = receipt_var_match.group(1)
+    assert r"/build_receipts/[A-Za-z0-9._/-]+\\.json$" in receipt_var_block
+    assert r"/build_receipts/[A-Za-z0-9._/-]+\.json$" in build_script_text
+    tf_receipt_re = re.compile(r"^gs://demo-project-dataforge-m5-m5token1/build_receipts/[A-Za-z0-9._/-]+\.json$")
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/build_receipts/abc-attempt1.json")
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/other/abc.json") is None
+    assert tf_receipt_re.fullmatch("gs://demo-project-dataforge-m5-m5token1/build_receipts/abc.txt") is None
+    assert tf_receipt_re.fullmatch("gs://wrong-bucket/build_receipts/abc.json") is None
     real_airflow = (
         "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:"
         + ("a1b2c3d4" * 8)
