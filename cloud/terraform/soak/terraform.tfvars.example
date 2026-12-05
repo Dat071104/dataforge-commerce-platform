@@ -19,13 +19,19 @@ enable_secret_versions      = false
 enable_iam                  = false
 temporary_ar_writer_enabled = false
 enable_weather_job          = false
+vm_mode                     = "runtime"
 enable_vm                   = false
 enable_schedule             = false
 enable_monitoring           = false
 enable_alert_policies       = false
 enable_budget               = false
 
-# Supply real non-placeholder @sha256 digests from AR before setting enable_vm/enable_weather_job = true:
+# For Stage (c1) build-only VM (set vm_mode="build", temporary_ar_writer_enabled=true, enable_vm=true):
+#   build_bundle_gcs_uri  = "gs://<project_id>-dataforge-m5-<token>/bundles/main-<sha>.bundle"
+#   build_bundle_sha256   = "<64-hex>"
+#   build_commit_sha      = "<40-hex>"
+#   build_receipt_gcs_uri = "gs://<project_id>-dataforge-m5-<token>/build_receipts/<sha>.json"
+# Supply real non-placeholder @sha256 digests from AR before switching to vm_mode="runtime" (Stage c2):
 #   "us-central1-docker.pkg.dev/<project_id>/dataforge-m5-<token>/<image>@sha256:<64-hex>"
 subnet_cidr         = "10.55.0.0/28"
 airflow_image       = null

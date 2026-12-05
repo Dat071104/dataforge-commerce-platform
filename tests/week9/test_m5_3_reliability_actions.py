@@ -481,6 +481,16 @@ def test_a3_tolerant_data_diff_respects_tolerance_and_null_parity(check_id: str)
     assert nan_zero_mismatch.status == "FAIL"
     assert nan_zero_mismatch.passed is False
 
+    # R2-3 & R2-5: pandas.NA scalar parity works identically without TypeError; DQ_GATE_FAILED documents failure_scope.
+    from dataforge.dq.data_diff import float_equal_with_null_parity
+
+    assert float_equal_with_null_parity(pd.NA, pd.NA) is True
+    assert float_equal_with_null_parity(pd.NA, float("nan")) is True
+    assert float_equal_with_null_parity(pd.NA, 0.0) is False
+    runbook_dq = (ROOT / "docs" / "week9" / "runbooks" / "DQ_GATE_FAILED.md").read_text(encoding="utf-8")
+    assert "failure_scope" in runbook_dq
+    assert "SOAK_TASK_FAILED" in runbook_dq
+
     # D2 regression: re-fetching rows whose FLOAT64 precipitation_mm is NULL (NaN in pandas)
     # under a new request_id must NOT trigger a false G1.LANDING.UPSTREAM_REVISION warning.
     nan_baseline = pd.DataFrame(

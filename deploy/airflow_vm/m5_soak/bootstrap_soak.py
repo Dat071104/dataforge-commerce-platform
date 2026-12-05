@@ -238,6 +238,7 @@ def _compose_environment(
         "DATAFORGE_GCP_PROJECT_ID": project_id,
         "DATAFORGE_AIRFLOW_SERVICE_ACCOUNT": email,
         "DATAFORGE_SOAK_TOKEN": run_token,
+        "DATAFORGE_SOAK_EXECUTION_MODE": "authorized_vm",
         "DATAFORGE_SOAK_START_DATE": validated_start_date,
         "DATAFORGE_WEATHER_CLOUD_ENABLED": cloud_enabled,
         "DATAFORGE_SECRET_DIR": SECRET_DIR.as_posix(),

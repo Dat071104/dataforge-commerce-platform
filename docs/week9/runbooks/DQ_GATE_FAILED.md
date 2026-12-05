@@ -6,6 +6,8 @@ A structured `DQ_GATE_FAILED` event reports a recorded G0/G1/G2 check failure th
 
 `ALERTING.DQ_GATE_ADAPTER_UNAVAILABLE` is a control-plane sentinel, not a fault-catalog data check. It means `DATAFORGE_DQ_GATE_ENABLED=true` reached the W7 Airflow reference DAG without an isolated W9 adapter. The intended behavior is fail-closed before dbt; keep the flag false in W7 until an authorized adapter is integrated.
 
+For the M5 daily soak runtime, any Airflow task failure (`local_soak_failure_log`) also emits `event_type="DQ_GATE_FAILED"` / `severity="P1"` with `failure_scope="SOAK_TASK_FAILED"` (plus `task_id`, `error_class`, `timed_out`) so infrastructure/task failures page through the same DQ P1 policy. Inspect `failure_scope` and `task_id` first when triaging M5 soak alerts: if `failure_scope="SOAK_TASK_FAILED"`, check the soak Airflow task log before querying `dq_results`.
+
 P1 notifications route to Slack and the existing C9 Monitoring email channel when the opt-in routes are enabled. P2 routes to Slack. A clean F-N0 control must produce zero P1/P2 alerts.
 
 ## Triage
