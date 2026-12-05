@@ -15,13 +15,26 @@ _CLEANUP_HEADER_FILE=""
 _STEP_LOG=""
 _PRIOR_FAIL_LOG=""
 
+# Pinned Docker Engine packages (c1 build VM only; approved Orchestrator exception for zstd OCI base layers)
+DOCKER_APT_KEY_URL="https://download.docker.com/linux/debian/gpg"
+DOCKER_APT_KEY_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+DOCKER_APT_REPO_URL="https://download.docker.com/linux/debian"
+DOCKER_APT_SUITE="bookworm"
+DOCKER_APT_COMPONENT="stable"
+DOCKER_CE_VERSION="5:28.5.2-1~debian.12~bookworm"
+DOCKER_CE_CLI_VERSION="5:28.5.2-1~debian.12~bookworm"
+CONTAINERD_IO_VERSION="1.7.29-1~debian.12~bookworm"
+DOCKER_APT_KEYRING="/etc/apt/keyrings/docker.gpg"
+DOCKER_APT_LIST="/etc/apt/sources.list.d/docker.list"
+
 # Worst-case wall clock if every bounded step hits its limit (minutes):
-#   metadata reads ~14 x 3 x 10s = 7; apt update/install 5 + 10 = 15; docker daemon cfg + restart + info 4;
+#   metadata reads ~14 x 3 x 10s = 7; base apt prereqs (when missing) 10; docker.io remove + key/repo setup 6;
+#   docker-ce apt update/install 5 + 10 = 15; docker daemon cfg + restart + info 4;
 #   bundle download 3 x 300s = 15; git verify/fetch 5 + 5 = 10;
 #   airflow base pull (best-effort) 3 x 10 = 30; airflow build (BuildKit + single legacy fallback inside 55m budget) 55; airflow push 20;
 #   weather base pull (best-effort) 3 x 5 = 15; weather build (BuildKit + single legacy fallback inside 15m budget) 15; weather push 10;
 #   docker logins 2 x 1 = 2; receipt upload 3 x 120s = 6; EXIT-trap failure receipt 3 x 120s = 6
-#   => ~210 min (<= 3.5h), leaving ~30 min margin under the 4h (240 min) max_run_duration STOP backstop.
+#   => ~226 min (< 3.8h), leaving >= 14 min margin under the 4h (240 min) max_run_duration STOP backstop.
 
 metadata() {
   curl --fail --silent --show-error --max-time 10 --retry 2 \
@@ -441,6 +454,103 @@ docker_build_with_fallback() {
   return "$legacy_rc"
 }
 
+is_pkg_installed() {
+  local pkg="$1"
+  local status=""
+  status="$(dpkg-query -W -f='${Status}\n' "$pkg" 2>/dev/null)" || return 1
+  [[ "$status" == "install ok installed" ]]
+}
+
+is_pkg_version_installed() {
+  local pkg="$1"
+  local expected_ver="$2"
+  local actual=""
+  actual="$(dpkg-query -W -f='${Status}\t${Version}\n' "$pkg" 2>/dev/null)" || return 1
+  [[ "$actual" == "install ok installed"$'\t'"${expected_ver}" ]]
+}
+
+verify_and_install_docker_apt_key() {
+  local key_url="$1"
+  local expected_fpr="$2"
+  local keyring_path="$3"
+
+  install -d -m 0755 "$(dirname "$keyring_path")"
+  local work_tmp=""
+  work_tmp="$(mktemp -d)"
+  chmod 0700 "$work_tmp" || true
+  local raw_key="${work_tmp}/docker.asc"
+  local gpg_home="${work_tmp}/gnupg"
+  mkdir -p "$gpg_home"
+  chmod 0700 "$gpg_home" || true
+
+  local rc=0
+  timeout 60 curl --fail --silent --show-error --max-time 60 --retry 2 \
+    -o "$raw_key" "$key_url" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    rm -rf -- "$work_tmp"
+    echo "Build rejected: failed to fetch Docker APT GPG key from ${key_url} (rc=${rc})." >&2
+    return "$rc"
+  fi
+
+  local colons=""
+  colons="$(GNUPGHOME="$gpg_home" timeout 30 gpg --batch --show-keys --with-colons "$raw_key")" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    rm -rf -- "$work_tmp"
+    echo "Build rejected: failed to inspect Docker APT GPG key (rc=${rc})." >&2
+    return "$rc"
+  fi
+
+  python3 -c '
+import sys
+
+expected = sys.argv[1].upper()
+primary_fprs: list[str] = []
+cur_record = None
+for line in sys.stdin.read().splitlines():
+    parts = line.split(":")
+    rtype = parts[0]
+    if rtype in ("pub", "sub"):
+        cur_record = rtype
+    elif rtype == "fpr" and cur_record == "pub" and len(parts) > 9:
+        primary_fprs.append(parts[9].upper())
+        cur_record = None
+
+if primary_fprs != [expected]:
+    raise SystemExit(
+        f"Build rejected: Docker APT key primary fingerprints {primary_fprs!r} != [{expected}]"
+    )
+' "$expected_fpr" <<<"$colons" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    rm -rf -- "$work_tmp"
+    return "$rc"
+  fi
+
+  local tmp_keyring="${keyring_path}.tmp.$$"
+  GNUPGHOME="$gpg_home" timeout 30 gpg --batch --yes --dearmor -o "$tmp_keyring" "$raw_key" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    rm -f -- "$tmp_keyring"
+    rm -rf -- "$work_tmp"
+    echo "Build rejected: failed to dearmor Docker APT GPG key (rc=${rc})." >&2
+    return "$rc"
+  fi
+
+  chmod 0644 "$tmp_keyring"
+  mv -f -- "$tmp_keyring" "$keyring_path"
+  rm -rf -- "$work_tmp"
+}
+
+write_docker_apt_source_list() {
+  local keyring_path="$1"
+  local list_path="$2"
+  local deb_arch=""
+  deb_arch="$(dpkg --print-architecture)"
+  install -d -m 0755 "$(dirname "$list_path")"
+  printf 'deb [arch=%s signed-by=%s] %s %s %s\n' \
+    "$deb_arch" "$keyring_path" "$DOCKER_APT_REPO_URL" "$DOCKER_APT_SUITE" "$DOCKER_APT_COMPONENT" \
+    > "$list_path"
+  chmod 0644 "$list_path"
+}
+
 ensure_build_packages() {
   if command -v docker >/dev/null 2>&1 \
     && command -v git >/dev/null 2>&1 \
@@ -449,13 +559,55 @@ ensure_build_packages() {
     && command -v wipefs >/dev/null 2>&1 \
     && command -v curl >/dev/null 2>&1 \
     && command -v python3 >/dev/null 2>&1 \
-    && command -v sha256sum >/dev/null 2>&1; then
+    && command -v sha256sum >/dev/null 2>&1 \
+    && command -v gpg >/dev/null 2>&1 \
+    && ! is_pkg_installed "docker.io" \
+    && ! is_pkg_installed "containerd" \
+    && ! is_pkg_installed "runc" \
+    && is_pkg_version_installed "docker-ce" "$DOCKER_CE_VERSION" \
+    && is_pkg_version_installed "docker-ce-cli" "$DOCKER_CE_CLI_VERSION" \
+    && is_pkg_version_installed "containerd.io" "$CONTAINERD_IO_VERSION"; then
     return 0
   fi
   export DEBIAN_FRONTEND=noninteractive
+
+  if ! (command -v git >/dev/null 2>&1 \
+    && command -v mkfs.ext4 >/dev/null 2>&1 \
+    && command -v blkid >/dev/null 2>&1 \
+    && command -v wipefs >/dev/null 2>&1 \
+    && command -v curl >/dev/null 2>&1 \
+    && command -v python3 >/dev/null 2>&1 \
+    && command -v sha256sum >/dev/null 2>&1 \
+    && command -v gpg >/dev/null 2>&1); then
+    timeout 5m apt-get update
+    timeout 5m apt-get install --yes --no-install-recommends \
+      git python3 curl ca-certificates gnupg e2fsprogs util-linux
+  fi
+
+  local legacy_pkgs=()
+  local legacy_pkg=""
+  for legacy_pkg in docker.io containerd runc; do
+    if is_pkg_installed "$legacy_pkg"; then
+      legacy_pkgs+=("$legacy_pkg")
+    fi
+  done
+  if [[ "${#legacy_pkgs[@]}" -gt 0 ]]; then
+    echo "${LOG_TAG}: removing legacy Debian container packages: ${legacy_pkgs[*]}"
+    if command -v systemctl >/dev/null 2>&1; then
+      timeout 60 systemctl stop docker.service docker.socket containerd.service >/dev/null 2>&1 || true
+    fi
+    timeout 5m apt-get remove --yes "${legacy_pkgs[@]}"
+  fi
+
+  verify_and_install_docker_apt_key \
+    "$DOCKER_APT_KEY_URL" "$DOCKER_APT_KEY_FINGERPRINT" "$DOCKER_APT_KEYRING"
+  write_docker_apt_source_list "$DOCKER_APT_KEYRING" "$DOCKER_APT_LIST"
+
   timeout 5m apt-get update
   timeout 10m apt-get install --yes --no-install-recommends \
-    docker.io git python3 curl ca-certificates e2fsprogs util-linux
+    "docker-ce=${DOCKER_CE_VERSION}" \
+    "docker-ce-cli=${DOCKER_CE_CLI_VERSION}" \
+    "containerd.io=${CONTAINERD_IO_VERSION}"
 }
 
 ensure_data_disk_ready() {
