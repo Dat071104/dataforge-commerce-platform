@@ -19,11 +19,16 @@ def _money(value: int) -> str:
     return f"{value:.2f}"
 
 
+def expected_daily_order_count(day: date, spec: ProfileSpec) -> int:
+    """Return the same daily order denominator used by the deterministic generator."""
+    return round(spec.orders * seasonality_multiplier(day))
+
+
 def build_daily_operations(
     seed: int, day: date, spec: ProfileSpec
 ) -> tuple[list[dict[str, object]], int, dict[str, int]]:
     """Return JSONL-ready API arguments, deterministic re-sends, and anomaly counts."""
-    order_count = round(spec.orders * seasonality_multiplier(day))
+    order_count = expected_daily_order_count(day, spec)
     month_index = day.year * 12 + day.month
     order_rng = table_rng(seed, "orders", month_index)
     payment_rng = table_rng(seed, "payments", month_index)

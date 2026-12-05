@@ -30,7 +30,10 @@ resource "google_cloud_run_v2_job" "weather" {
           name  = "DATAFORGE_SOAK_DQ_DATASET"
           value = "m_soak_dq"
         }
-
+        env {
+          name  = "DATAFORGE_SOAK_R_TIMESTAMP"
+          value = local.r_timestamp
+        }
         resources {
           limits = {
             cpu    = "1"

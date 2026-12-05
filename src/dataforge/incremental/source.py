@@ -327,6 +327,114 @@ def _row_to_event(row: Mapping[str, Any]) -> JournalEvent:
     )
 
 
+def _append_prepared_change(
+    cur: Any,
+    source_table: str,
+    business_key: str,
+    operation: str,
+    prepared: tuple[dict[str, str], str, str, str, str, str],
+) -> JournalEvent:
+    from psycopg.types.json import Jsonb
+
+    clean, source_time, business_time, payload_sha, event_sha, stable_id = prepared
+    state_table = f"dataforge_operational.{source_table}"
+    key_field = "order_id" if source_table == "orders" else "payment_id"
+    cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", _LOCK_KEY)
+    cur.execute(
+        "SELECT * FROM dataforge_operational.change_journal WHERE change_id = %s",
+        (stable_id,),
+    )
+    existing = cur.fetchone()
+    if existing:
+        stored = _row_to_event(existing)
+        if stored.event_sha256 != event_sha:
+            raise IdempotencyConflict(
+                f"change_id {stable_id!r} is already bound to different event content"
+            )
+        return stored
+
+    if operation == "I":
+        if source_table == "orders":
+            state_values = (
+                clean["order_id"], clean["customer_id"], clean["order_date"],
+                clean["province_id"], clean["status"], Decimal(clean["order_net_amount"]),
+            )
+            cur.execute(
+                f"INSERT INTO {state_table} "
+                "(order_id, customer_id, order_date, province_id, status, order_net_amount) "
+                "VALUES (%s, %s, %s, %s, %s, %s)", state_values,
+            )
+        else:
+            state_values = (
+                clean["payment_id"], clean["order_id"], clean["payment_date"],
+                Decimal(clean["amount"]), clean["status"], clean["method"],
+            )
+            cur.execute(
+                f"INSERT INTO {state_table} "
+                "(payment_id, order_id, payment_date, amount, status, method) "
+                "VALUES (%s, %s, %s, %s, %s, %s)", state_values,
+            )
+    elif operation == "U":
+        if source_table == "orders":
+            cur.execute(
+                f"UPDATE {state_table} SET customer_id = %s, order_date = %s, "
+                "province_id = %s, status = %s, order_net_amount = %s "
+                "WHERE order_id = %s",
+                (clean["customer_id"], clean["order_date"], clean["province_id"],
+                 clean["status"], Decimal(clean["order_net_amount"]), business_key),
+            )
+        else:
+            cur.execute(
+                f"UPDATE {state_table} SET order_id = %s, payment_date = %s, "
+                "amount = %s, status = %s, method = %s WHERE payment_id = %s",
+                (clean["order_id"], clean["payment_date"], Decimal(clean["amount"]),
+                 clean["status"], clean["method"], business_key),
+            )
+        if cur.rowcount != 1:
+            raise SourceStateConflict(f"cannot update missing {source_table} key {business_key!r}")
+    else:
+        cur.execute(f"DELETE FROM {state_table} WHERE {key_field} = %s", (business_key,))
+        if cur.rowcount != 1:
+            raise SourceStateConflict(f"cannot delete missing {source_table} key {business_key!r}")
+
+    cur.execute(
+        """
+        INSERT INTO dataforge_operational.change_journal
+          (source_identity, change_id, source_table, business_key, operation,
+           source_updated_at, business_event_at, schema_version, payload,
+           payload_sha256, event_sha256)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING *
+        """,
+        (
+            SOURCE_IDENTITY, stable_id, source_table, business_key, operation,
+            _database_timestamp(source_time), _database_timestamp(business_time),
+            SCHEMA_VERSION, Jsonb(clean), payload_sha, event_sha,
+        ),
+    )
+    return _row_to_event(cur.fetchone())
+
+
+def _prepare_change(
+    source_table: str,
+    business_key: str,
+    operation: str,
+    payload: Mapping[str, Any],
+    source_updated_at: datetime | str,
+    business_event_at: datetime | str,
+    change_id: str | None,
+) -> tuple[dict[str, str], str, str, str, str, str]:
+    return _prepare_event(
+        source_table,
+        business_key,
+        operation,
+        payload,
+        source_updated_at,
+        business_event_at,
+        change_id,
+    )
+
+
 def append_change(
     source_table: str,
     business_key: str,
@@ -338,98 +446,46 @@ def append_change(
     change_id: str | None = None,
     dsn: str | None = None,
 ) -> JournalEvent:
-    """Atomically mutate current state and append the matching journal event.
-
-    Exact retries return their original journal row. Reusing a change ID with a
-    different canonical event digest fails before any state mutation.
-    """
+    """Atomically mutate current state and append one journal event."""
     psycopg = _psycopg()
-    from psycopg.types.json import Jsonb
-
-    clean, source_time, business_time, payload_sha, event_sha, stable_id = _prepare_event(
+    prepared = _prepare_change(
         source_table, business_key, operation, payload,
         source_updated_at, business_event_at, change_id,
     )
-    state_table = f"dataforge_operational.{source_table}"
-    key_field = "order_id" if source_table == "orders" else "payment_id"
     with psycopg.connect(dsn or operational_database_url()) as conn:
         with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
-            cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", _LOCK_KEY)
-            cur.execute(
-                "SELECT * FROM dataforge_operational.change_journal WHERE change_id = %s",
-                (stable_id,),
-            )
-            existing = cur.fetchone()
-            if existing:
-                stored = _row_to_event(existing)
-                if stored.event_sha256 != event_sha:
-                    raise IdempotencyConflict(
-                        f"change_id {stable_id!r} is already bound to different event content"
-                    )
-                return stored
+            return _append_prepared_change(cur, source_table, business_key, operation, prepared)
 
-            if operation == "I":
-                if source_table == "orders":
-                    order_values = (
-                        clean["order_id"], clean["customer_id"], clean["order_date"],
-                        clean["province_id"], clean["status"], Decimal(clean["order_net_amount"]),
-                    )
-                    cur.execute(
-                        f"INSERT INTO {state_table} "
-                        "(order_id, customer_id, order_date, province_id, status, order_net_amount) "
-                        "VALUES (%s, %s, %s, %s, %s, %s)", order_values,
-                    )
-                else:
-                    payment_values = (
-                        clean["payment_id"], clean["order_id"], clean["payment_date"],
-                        Decimal(clean["amount"]), clean["status"], clean["method"],
-                    )
-                    cur.execute(
-                        f"INSERT INTO {state_table} "
-                        "(payment_id, order_id, payment_date, amount, status, method) "
-                        "VALUES (%s, %s, %s, %s, %s, %s)", payment_values,
-                    )
-            elif operation == "U":
-                if source_table == "orders":
-                    cur.execute(
-                        f"UPDATE {state_table} SET customer_id = %s, order_date = %s, "
-                        "province_id = %s, status = %s, order_net_amount = %s "
-                        "WHERE order_id = %s",
-                        (clean["customer_id"], clean["order_date"], clean["province_id"],
-                         clean["status"], Decimal(clean["order_net_amount"]), business_key),
-                    )
-                else:
-                    cur.execute(
-                        f"UPDATE {state_table} SET order_id = %s, payment_date = %s, "
-                        "amount = %s, status = %s, method = %s WHERE payment_id = %s",
-                        (clean["order_id"], clean["payment_date"], Decimal(clean["amount"]),
-                         clean["status"], clean["method"], business_key),
-                    )
-                if cur.rowcount != 1:
-                    raise SourceStateConflict(f"cannot update missing {source_table} key {business_key!r}")
-            else:
-                cur.execute(
-                    f"DELETE FROM {state_table} WHERE {key_field} = %s", (business_key,)
+
+def append_changes(
+    operations: Iterable[Mapping[str, Any]], *, dsn: str | None = None
+) -> list[JournalEvent]:
+    """Apply a deterministic event batch with one PostgreSQL connection/transaction."""
+    psycopg = _psycopg()
+    prepared_operations: list[tuple[str, str, str, tuple[dict[str, str], str, str, str, str, str]]] = []
+    for operation_doc in operations:
+        source_table = str(operation_doc["source_table"])
+        business_key = str(operation_doc["business_key"])
+        operation = str(operation_doc["operation"])
+        prepared = _prepare_change(
+            source_table,
+            business_key,
+            operation,
+            operation_doc["payload"],
+            operation_doc["source_updated_at"],
+            operation_doc["business_event_at"],
+            str(operation_doc["change_id"]),
+        )
+        prepared_operations.append((source_table, business_key, operation, prepared))
+
+    events: list[JournalEvent] = []
+    with psycopg.connect(dsn or operational_database_url()) as conn:
+        with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+            for source_table, business_key, operation, prepared in prepared_operations:
+                events.append(
+                    _append_prepared_change(cur, source_table, business_key, operation, prepared)
                 )
-                if cur.rowcount != 1:
-                    raise SourceStateConflict(f"cannot delete missing {source_table} key {business_key!r}")
-
-            cur.execute(
-                """
-                INSERT INTO dataforge_operational.change_journal
-                  (source_identity, change_id, source_table, business_key, operation,
-                   source_updated_at, business_event_at, schema_version, payload,
-                   payload_sha256, event_sha256)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING *
-                """,
-                (
-                    SOURCE_IDENTITY, stable_id, source_table, business_key, operation,
-                    _database_timestamp(source_time), _database_timestamp(business_time),
-                    SCHEMA_VERSION, Jsonb(clean), payload_sha, event_sha,
-                ),
-            )
-            return _row_to_event(cur.fetchone())
+    return events
 
 
 _EVENT_SELECT = """
@@ -449,20 +505,26 @@ def read_normal_batch(
     committed_checkpoint: int,
     *,
     max_events: int = 1000,
+    upper_bound: int | None = None,
     dsn: str | None = None,
 ) -> SequenceBatch:
-    """Read the next bounded sequence batch within one repeatable-read snapshot."""
+    """Read the next bounded sequence page up to one captured high-water mark."""
     if type(committed_checkpoint) is not int or committed_checkpoint < 0:
         raise SourceContractError("committed_checkpoint must be a non-negative integer")
     if type(max_events) is not int or not 1 <= max_events <= 100_000:
         raise SourceContractError("max_events must be between 1 and 100000")
+    if upper_bound is not None and (type(upper_bound) is not int or upper_bound < committed_checkpoint):
+        raise SourceContractError("upper_bound must be an integer at or above committed_checkpoint")
     psycopg = _psycopg()
     with psycopg.connect(dsn or operational_database_url()) as conn:
         with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
             cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             cur.execute("SELECT COALESCE(MAX(change_seq), 0) AS upper_seq "
                         "FROM dataforge_operational.change_journal")
-            captured_upper = int(cur.fetchone()["upper_seq"])
+            observed_upper = int(cur.fetchone()["upper_seq"])
+            if upper_bound is not None and upper_bound > observed_upper:
+                raise SourceContractError("upper_bound exceeds the observed journal high-water mark")
+            captured_upper = observed_upper if upper_bound is None else upper_bound
             events = _read_events(
                 cur,
                 _EVENT_SELECT + " WHERE change_seq > %s AND change_seq <= %s "

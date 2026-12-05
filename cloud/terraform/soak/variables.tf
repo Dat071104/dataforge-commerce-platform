@@ -62,17 +62,16 @@ variable "e_timestamp" {
 }
 
 variable "r_timestamp" {
-  description = "Optional UTC RFC3339 timestamp for final soak cleanup cap (must equal T0 + 504h when set)."
+  description = "Required absolute UTC RFC3339 timestamp for final soak cleanup cap (T0 + 504h)."
   type        = string
-  default     = null
-  nullable    = true
+  nullable    = false
 
   validation {
-    condition     = var.r_timestamp == null || can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", var.r_timestamp))
+    condition     = can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", var.r_timestamp))
     error_message = "r_timestamp must be UTC RFC3339 ending in Z."
   }
   validation {
-    condition     = var.r_timestamp == null || var.r_timestamp == timeadd(var.t0_timestamp, "504h")
+    condition     = var.r_timestamp == timeadd(var.t0_timestamp, "504h")
     error_message = "r_timestamp must equal t0_timestamp + 504h (21 days from T0)."
   }
 }
@@ -171,6 +170,7 @@ variable "enable_vm" {
         (
           var.vm_mode == "runtime" &&
           var.airflow_image != null &&
+          var.build_commit_sha != null &&
           !var.temporary_ar_writer_enabled
         ) ||
         (
@@ -182,7 +182,7 @@ variable "enable_vm" {
         )
       )
     )
-    error_message = "enable_vm requires foundation, secrets, and subnet_cidr; runtime mode requires digest-pinned airflow_image with temporary_ar_writer_enabled=false; build mode requires temporary_ar_writer_enabled=true and build bundle inputs."
+    error_message = "enable_vm requires foundation, secrets, and subnet_cidr; runtime mode requires digest-pinned airflow_image, build_commit_sha provenance, and temporary_ar_writer_enabled=false; build mode requires temporary_ar_writer_enabled=true and build bundle inputs."
   }
 }
 
@@ -330,7 +330,7 @@ variable "build_bundle_sha256" {
 }
 
 variable "build_commit_sha" {
-  description = "Stage (c1) exact 40-char git commit SHA built from build_bundle_gcs_uri."
+  description = "Exact 40-char source commit SHA built from the M5 bundle and retained as runtime provenance."
   type        = string
   default     = null
   nullable    = true

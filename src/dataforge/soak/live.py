@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -25,7 +26,7 @@ from dataforge.generator_v2.commerce import build_static_data, generate_month
 from dataforge.generator_v2.daily import build_daily_operations
 from dataforge.generator_v2.profiles import PROFILES
 from dataforge.incremental import source as op_source
-from dataforge.incremental.batch import EventBatch, extract_batch
+from dataforge.incremental.batch import extract_batch
 from dataforge.incremental.bronze import upload_batch
 from dataforge.soak.adapters import (
     GateCheckOutcome,
@@ -44,11 +45,15 @@ from dataforge.soak.platform import (
     SOAK_TIMEZONE,
     validate_soak_dataset,
 )
+from dataforge.weather import CITY_LOCATIONS
 
 MAX_BYTES_BILLED = 50 * 1024 * 1024 * 1024  # 50 GiB runaway query guard
 QUERY_TIMEOUT_SECONDS = 900
-DEFAULT_R_RETENTION_DAYS = 21
 WEATHER_SETTLING_DAYS = 7
+WEATHER_PROVINCES: tuple[str, ...] = tuple(CITY_LOCATIONS)
+COMMERCE_EXTRACT_PAGE_EVENTS = 10_000
+COMMERCE_EXTRACT_MAX_BYTES = 64 * 1024 * 1024
+COMMERCE_EXTRACT_MAX_SECONDS = 600.0
 
 _ALLOWED_OBJECT_PREFIXES: tuple[str, ...] = ("bronze/", "manifests/", "quarantine/")
 _VALID_TABLE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
@@ -56,6 +61,22 @@ _EXECUTION_NAME_RE = re.compile(
     r"^projects/[a-z0-9-]+/locations/[a-z0-9-]+/jobs/[a-z0-9-]+/executions/[A-Za-z0-9_-]+$"
 )
 _G7_LABELS = {"team": "dataforge", "project": "dataforge", "phase": "m5", "purpose": "soak"}
+
+
+def _medium_order_net_amounts(order_item_rows: list[tuple[Any, ...]]) -> dict[str, Decimal]:
+    """Derive seeded order amounts from the verified medium profile's actual line items."""
+    totals: dict[str, Decimal] = {}
+    for row in order_item_rows:
+        if len(row) != 6:
+            raise SoakBoundaryError("medium profile order_items row has an unexpected shape")
+        _item_id, order_id, _product_id, quantity, unit_price, discount_pct = row
+        discount = Decimal(str(discount_pct))
+        if discount < 0 or discount >= 1:
+            raise SoakBoundaryError("medium profile item discount is outside the source contract")
+        net_amount = Decimal(str(quantity)) * Decimal(str(unit_price)) * (Decimal("1") - discount)
+        key = str(order_id)
+        totals[key] = totals.get(key, Decimal("0")) + net_amount
+    return {order_id: amount.quantize(Decimal("0.01")) for order_id, amount in totals.items()}
 
 
 def _canonical_json_bytes(value: Any) -> bytes:
@@ -84,6 +105,33 @@ def validate_soak_table_id(table_id: str, *, project_id: str) -> tuple[str, str,
     return proj, dataset, table_name
 
 
+def parse_soak_relation_name(relation_name: str, *, project_id: str) -> str:
+    """Parse dbt-bigquery's quoted or unquoted project.dataset.table relation safely."""
+    from google.cloud.bigquery.table import TableReference
+
+    try:
+        relation = TableReference.from_string(relation_name)
+    except (TypeError, ValueError) as exc:
+        raise SoakBoundaryError(f"invalid dbt BigQuery relation name: {relation_name!r}") from exc
+
+    def unquote(component: str | None) -> str:
+        if component is None:
+            return ""
+        cleaned = component.strip()
+        if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {"`", '"'}:
+            quote = cleaned[0]
+            cleaned = cleaned[1:-1]
+            if quote == "`":
+                cleaned = cleaned.replace("``", "`")
+        return cleaned
+
+    project = unquote(relation.project)
+    dataset = unquote(relation.dataset_id)
+    table = unquote(relation.table_id)
+    canonical = f"{project}.{dataset}.{table}"
+    return ".".join(validate_soak_table_id(canonical, project_id=project_id))
+
+
 def validate_soak_object_name(object_name: str) -> str:
     """Allow create-only GCS writes strictly under bronze/, manifests/, or quarantine/."""
     cleaned = object_name.strip().lstrip("/")
@@ -98,13 +146,11 @@ def validate_soak_object_name(object_name: str) -> str:
 
 def resolve_r_expiration(
     raw_value: str | None = None,
-    *,
-    now: datetime | None = None,
 ) -> datetime:
-    """Resolve the absolute R table expiry timestamp from config or now + 21d."""
+    """Resolve the absolute R table expiry timestamp from the required config value."""
     candidate = (raw_value if raw_value is not None else os.environ.get("DATAFORGE_SOAK_R_TIMESTAMP", "")).strip()
     if not candidate:
-        return (now or datetime.now(timezone.utc)) + timedelta(days=DEFAULT_R_RETENTION_DAYS)
+        raise SoakBoundaryError("DATAFORGE_SOAK_R_TIMESTAMP is required for live M5 boundaries")
     try:
         parsed = datetime.fromisoformat(candidate.replace("Z", "+00:00"))
     except ValueError as exc:
@@ -286,17 +332,20 @@ def seed_pg16_commerce_baseline(
                     change_seq=change_seq,
                 )
                 order_offset += m_count
-                pay_by_order: dict[str, Decimal] = {}
+                order_amounts = _medium_order_net_amounts(list(rows["order_items"]))
                 for pay_row in rows["payments"]:
                     payment_id, order_id, payment_date, amount_str, status, method = pay_row
                     amount_dec = Decimal(amount_str)
                     all_payments.append((payment_id, order_id, payment_date, amount_dec, status, method))
-                    if status == "success":
-                        pay_by_order[order_id] = pay_by_order.get(order_id, Decimal("0.00")) + amount_dec
                 for ord_row in rows["orders"]:
                     order_id, customer_id, order_date, province_id, status = ord_row
-                    net_amount = pay_by_order.get(order_id, Decimal("100000.00"))
-                    all_orders.append((order_id, customer_id, order_date, province_id, status, net_amount))
+                    if order_id not in order_amounts:
+                        raise SoakBoundaryError(
+                            f"verified medium profile omitted line items for order {order_id!r}"
+                        )
+                    all_orders.append(
+                        (order_id, customer_id, order_date, province_id, status, order_amounts[order_id])
+                    )
 
             cur.executemany(
                 """
@@ -402,6 +451,63 @@ class LiveSoakBoundaries:
             project_id=self.project_id,
             run_token=self.run_token,
         )
+
+    def _read_weather_json(self, object_name: str) -> dict[str, Any] | None:
+        stored = self._store().get_object(self.bucket_name, object_name)
+        if stored is None:
+            return None
+        if stored.payload is None:
+            raise SoakBoundaryError(f"M5 weather manifest has no readable payload: {object_name}")
+        try:
+            value = json.loads(stored.payload)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise SoakBoundaryError(f"M5 weather manifest is invalid JSON: {object_name}") from exc
+        if not isinstance(value, dict):
+            raise SoakBoundaryError(f"M5 weather manifest must be an object: {object_name}")
+        return value
+
+    def _list_weather_executions(
+        self, *, job_name: str, submitted_at: str, headers: dict[str, str], http: Any
+    ) -> list[dict[str, Any]]:
+        from datetime import datetime
+
+        base_url = (
+            f"https://run.googleapis.com/v2/projects/{self.project_id}"
+            f"/locations/{self.region}/jobs/{job_name}/executions"
+        )
+        page_token: str | None = None
+        candidates: list[dict[str, Any]] = []
+        submitted_time = datetime.fromisoformat(submitted_at.replace("Z", "+00:00"))
+        for _ in range(5):
+            params = {"pageSize": "100"}
+            if page_token:
+                params["pageToken"] = page_token
+            response = http.get(
+                f"{base_url}?{urlencode(params)}", headers=headers, timeout=20
+            )
+            if getattr(response, "status_code", 500) >= 400:
+                raise SoakBoundaryError(
+                    f"Cloud Run executions.list failed ({getattr(response, 'status_code', 'err')})"
+                )
+            body = response.json()
+            for execution in body.get("executions") or []:
+                if not isinstance(execution, dict):
+                    continue
+                name = str(execution.get("name") or "")
+                created_raw = str(execution.get("createTime") or "")
+                try:
+                    created_at = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if _EXECUTION_NAME_RE.fullmatch(name) and created_at >= submitted_time:
+                    candidates.append(execution)
+            page_token = body.get("nextPageToken")
+            if not page_token:
+                break
+        else:
+            raise SoakBoundaryError("Cloud Run executions.list exceeded the bounded reconciliation page limit")
+        candidates.sort(key=lambda item: str(item.get("createTime") or ""))
+        return candidates
 
     def _resolve_source_dsn(self) -> str:
         if self._source_dsn:
@@ -616,6 +722,20 @@ class LiveSoakBoundaries:
                 seen_ids.add(cid)
                 deduped_ops.append(op)
 
+        operations_doc = {
+            "run_id": spec["run_id"],
+            "business_date": spec["business_date"],
+            "operations": raw_ops,
+        }
+        operations_receipt = _create_only_upload_json(
+            self._store(),
+            bucket=self.bucket_name,
+            object_name=(
+                f"manifests/commerce/business_date={business_dt.isoformat()}"
+                f"/run_id={spec['run_id']}/daily_operations.json"
+            ),
+            document=operations_doc,
+        )
         manifest_doc = {
             "run_id": spec["run_id"],
             "logical_date": spec["logical_date"],
@@ -626,6 +746,8 @@ class LiveSoakBoundaries:
             "unique_operation_count": len(deduped_ops),
             "deterministic_resends": duplicate_count,
             "summary": summary,
+            "operations_uri": operations_receipt["uri"],
+            "operations_sha256": operations_receipt["sha256"],
         }
         receipt = _create_only_upload_json(
             self._store(),
@@ -639,9 +761,13 @@ class LiveSoakBoundaries:
             "stage": "commerce_generator_daily",
             "orders_generated": expected_orders,
             "unique_operations": len(deduped_ops),
-            "operations": raw_ops,
             "generation_manifest_uri": receipt["uri"],
-            "expected_controls": {"commerce_orders": expected_orders, "weather_rows": 3},
+            "daily_operations_uri": operations_receipt["uri"],
+            "daily_operations_sha256": operations_receipt["sha256"],
+            "expected_controls": {
+                "commerce_orders": expected_orders,
+                "weather_rows": len(WEATHER_PROVINCES),
+            },
             "status": "LIVE_READY",
         }
 
@@ -651,22 +777,58 @@ class LiveSoakBoundaries:
         baseline_info = seed_pg16_commerce_baseline(
             dsn, seed=seed, pg_connect=self._pg_connect
         )
-        operations = list(generated.get("operations") or [])
+        generation_uri = str(generated.get("generation_manifest_uri") or "")
+        expected_uri_prefix = f"gs://{self.bucket_name}/manifests/commerce/"
+        if not generation_uri.startswith(expected_uri_prefix):
+            raise SoakBoundaryError("daily generation manifest must be in the M5 commerce manifest prefix")
+        generation_name = validate_soak_object_name(generation_uri[len(f"gs://{self.bucket_name}/"):])
+        generation_object = self._store().get_object(self.bucket_name, generation_name)
+        if generation_object is None or generation_object.payload is None:
+            raise SoakBoundaryError("daily generation manifest object is missing")
+        generation_doc = json.loads(generation_object.payload)
+        if (
+            not isinstance(generation_doc, dict)
+            or generation_doc.get("run_id") != spec.get("run_id")
+            or generation_doc.get("business_date") != spec.get("business_date")
+            or generation_doc.get("profile") != "daily"
+        ):
+            raise SoakBoundaryError("daily generation manifest coordinates/profile do not match this run")
+        summary = generation_doc.get("summary")
+        if not isinstance(summary, dict) or isinstance(summary.get("orders"), bool):
+            raise SoakBoundaryError("daily generation manifest is missing its expected order count")
+        expected_order_count = int(summary.get("orders", 0))
+        expected_controls = {
+            "commerce_orders": expected_order_count,
+            "weather_rows": len(WEATHER_PROVINCES),
+        }
+        operations_uri = str(generated.get("daily_operations_uri") or "")
+        expected_uri_prefix = f"gs://{self.bucket_name}/manifests/commerce/"
+        if not operations_uri.startswith(expected_uri_prefix):
+            raise SoakBoundaryError("daily commerce operations must come from the M5 manifest prefix")
+        operations_name = validate_soak_object_name(operations_uri[len(f"gs://{self.bucket_name}/"):])
+        operations_object = self._store().get_object(self.bucket_name, operations_name)
+        if operations_object is None or operations_object.payload is None:
+            raise SoakBoundaryError("daily commerce operations manifest object is missing")
+        actual_operations_sha = hashlib.sha256(operations_object.payload).hexdigest()
+        if actual_operations_sha != generated.get("daily_operations_sha256"):
+            raise SoakBoundaryError("daily commerce operations manifest SHA-256 does not match")
+        operations_doc = json.loads(operations_object.payload)
+        if (
+            not isinstance(operations_doc, dict)
+            or operations_doc.get("run_id") != spec.get("run_id")
+            or operations_doc.get("business_date") != spec.get("business_date")
+        ):
+            raise SoakBoundaryError("daily commerce operations manifest coordinates do not match this run")
+        operations_value = operations_doc.get("operations")
+        if not isinstance(operations_value, list) or not all(isinstance(op, dict) for op in operations_value):
+            raise SoakBoundaryError("daily commerce operations manifest has an invalid operations list")
+        operations = operations_value
         evaluate_pre_materialization_scalar(len(operations), source_name="commerce_pg16_load")
-        loaded_events = 0
-        for op in operations:
-            op_source.append_change(
-                str(op["source_table"]),
-                str(op["business_key"]),
-                str(op["operation"]),
-                op["payload"],
-                source_updated_at=op["source_updated_at"],
-                business_event_at=op["business_event_at"],
-                change_id=str(op["change_id"]),
-                dsn=dsn,
-            )
-            loaded_events += 1
+        appended_events = op_source.append_changes(operations, dsn=dsn)
+        loaded_events = len(appended_events)
         orders_generated = int(generated.get("orders_generated", 0))
+        if orders_generated != expected_order_count:
+            raise SoakBoundaryError("daily generator XCom count does not match the immutable generation manifest")
         return {
             **spec,
             "stage": "commerce_pg16_load",
@@ -674,7 +836,7 @@ class LiveSoakBoundaries:
             "baseline_seed": baseline_info,
             "rows_loaded": orders_generated,
             "events_replayed": loaded_events,
-            "expected_controls": generated.get("expected_controls", spec.get("expected_controls")),
+            "expected_controls": expected_controls,
             "status": "LIVE_READY",
         }
 
@@ -743,53 +905,82 @@ class LiveSoakBoundaries:
 
         all_events: list[dict[str, Any]] = []
         cursor = committed_seq
-        while True:
-            seq_batch = op_source.read_normal_batch(cursor, max_events=5000, dsn=dsn)
-            if not seq_batch.events:
-                break
-            for journal_event in seq_batch.events:
-                all_events.append(
-                    {
-                        "change_seq": journal_event.change_seq,
-                        "change_id": journal_event.change_id,
-                        "source_table": journal_event.source_table,
-                        "business_key": journal_event.business_key,
-                        "operation": journal_event.operation,
-                        "source_updated_at": journal_event.source_updated_at,
-                        "business_event_at": journal_event.business_event_at,
-                        "schema_version": journal_event.schema_version,
-                        "payload": journal_event.payload,
-                        "payload_sha256": journal_event.payload_sha256,
-                    }
-                )
-            cursor = seq_batch.events[-1].change_seq
-            if cursor >= seq_batch.captured_upper_seq or len(seq_batch.events) < 5000:
-                break
-
+        high_water: int | None = None
+        total_event_bytes = 0
+        total_parquet_bytes = 0
+        extract_started = time.monotonic()
         store = self._store()
         batch_ids: list[str] = []
         new_committed = committed_seq
-        selected_events: list[dict[str, Any]] = []
-        if all_events:
-            batch: EventBatch | None = extract_batch(
-                all_events, checkpoint=committed_seq, max_events=10_000, captured_upper_seq=cursor
+        while True:
+            if time.monotonic() - extract_started > COMMERCE_EXTRACT_MAX_SECONDS:
+                raise SoakBoundaryError("commerce catch-up exceeded the bounded 600-second limit")
+            seq_batch = op_source.read_normal_batch(
+                cursor,
+                max_events=COMMERCE_EXTRACT_PAGE_EVENTS,
+                upper_bound=high_water,
+                dsn=dsn,
             )
-            if batch is not None:
-                receipt = upload_batch(
-                    batch,
-                    store,
-                    bucket=self.bucket_name,
-                    object_prefix=f"bronze/commerce/{spec['run_id']}",
-                    manifest_prefix=f"manifests/commerce/{spec['run_id']}",
-                )
-                batch_ids.append(receipt.batch_id)
-                new_committed = batch.upper_seq
-                selected_events = list(batch.events)
+            if high_water is None:
+                high_water = seq_batch.captured_upper_seq
+            if not seq_batch.events:
+                break
+            page_events = [
+                {
+                    "change_seq": journal_event.change_seq,
+                    "change_id": journal_event.change_id,
+                    "source_table": journal_event.source_table,
+                    "business_key": journal_event.business_key,
+                    "operation": journal_event.operation,
+                    "source_updated_at": journal_event.source_updated_at,
+                    "business_event_at": journal_event.business_event_at,
+                    "schema_version": journal_event.schema_version,
+                    "payload": journal_event.payload,
+                    "payload_sha256": journal_event.payload_sha256,
+                }
+                for journal_event in seq_batch.events
+            ]
+            batch = extract_batch(
+                page_events,
+                checkpoint=cursor,
+                max_events=COMMERCE_EXTRACT_PAGE_EVENTS,
+                captured_upper_seq=high_water,
+            )
+            if batch is None:
+                break
+            page_bytes = len(_canonical_json_bytes(batch.events))
+            if total_event_bytes + page_bytes > COMMERCE_EXTRACT_MAX_BYTES:
+                raise SoakBoundaryError("commerce catch-up exceeded the bounded 64 MiB payload limit")
+            if time.monotonic() - extract_started > COMMERCE_EXTRACT_MAX_SECONDS:
+                raise SoakBoundaryError("commerce catch-up exceeded the bounded 600-second limit")
+            receipt = upload_batch(
+                batch,
+                store,
+                bucket=self.bucket_name,
+                object_prefix=f"bronze/commerce/{spec['run_id']}",
+                manifest_prefix=f"manifests/commerce/{spec['run_id']}",
+            )
+            total_event_bytes += page_bytes
+            total_parquet_bytes += receipt.parquet_size_bytes + receipt.manifest_size_bytes
+            if total_event_bytes + total_parquet_bytes > COMMERCE_EXTRACT_MAX_BYTES:
+                raise SoakBoundaryError("commerce catch-up exceeded the bounded 64 MiB transfer limit")
+            batch_ids.append(receipt.batch_id)
+            all_events.extend(batch.events)
+            new_committed = batch.upper_seq
+            cursor = batch.upper_seq
+            if cursor >= high_water:
+                break
+
+        selected_events = all_events
+        if high_water is not None and cursor < high_water:
+            raise SoakBoundaryError("commerce journal page ended before the captured high-water mark")
 
         order_latest: dict[str, dict[str, Any]] = {}
         payment_latest: dict[str, dict[str, Any]] = {}
         for event_row in selected_events:
-            p = dict(event_row["payload"])
+            # The validated batch contract stores canonical JSON text so the
+            # payload hash is independent of Python's dict serialization order.
+            p = json.loads(str(event_row["payload"]))
             is_del = event_row["operation"] == "D"
             seq_num = int(event_row["change_seq"])
             ts_str = (
@@ -959,20 +1150,35 @@ class LiveSoakBoundaries:
         latest_settled = hcm_today - timedelta(days=WEATHER_SETTLING_DAYS)
         biz_date = date.fromisoformat(str(spec["business_date"]))
         obs_date = min(biz_date, latest_settled)
-
-        dispatch_doc = {
-            "dispatch_date": hcm_today.isoformat(),
-            "observation_date": obs_date.isoformat(),
-            "business_date": biz_date.isoformat(),
-            "provinces": ["HCM", "HN", "DN"],
-            "r_timestamp": self.r_expiration.isoformat().replace("+00:00", "Z"),
-        }
-        _create_only_upload_json(
-            self._store(),
-            bucket=self.bucket_name,
-            object_name=f"manifests/weather/dispatch/dispatch_date={hcm_today.isoformat()}/manifest.json",
-            document=dispatch_doc,
+        run_id = str(spec["run_id"])
+        dispatch_name = (
+            f"manifests/weather/dispatch/dispatch_date={hcm_today.isoformat()}"
+            f"/business_date={biz_date.isoformat()}/run_id={run_id}/manifest.json"
         )
+
+        dispatch_doc = self._read_weather_json(dispatch_name)
+        if dispatch_doc is None:
+            dispatch_doc = {
+                "dispatch_date": hcm_today.isoformat(),
+                "observation_date": obs_date.isoformat(),
+                "business_date": biz_date.isoformat(),
+                "run_id": run_id,
+                "dispatch_created_at": now_utc.isoformat().replace("+00:00", "Z"),
+                "provinces": list(WEATHER_PROVINCES),
+                "r_timestamp": self.r_expiration.isoformat().replace("+00:00", "Z"),
+            }
+            _create_only_upload_json(
+                self._store(),
+                bucket=self.bucket_name,
+                object_name=dispatch_name,
+                document=dispatch_doc,
+            )
+        elif (
+            dispatch_doc.get("run_id") != run_id
+            or dispatch_doc.get("business_date") != biz_date.isoformat()
+            or dispatch_doc.get("dispatch_date") != hcm_today.isoformat()
+        ):
+            raise SoakBoundaryError("existing weather dispatch manifest does not match this run")
 
         http = self._cloud_run_http
         if http is None:
@@ -985,20 +1191,163 @@ class LiveSoakBoundaries:
             f"https://run.googleapis.com/v2/projects/{self.project_id}"
             f"/locations/{self.region}/jobs/{job_name}:run"
         )
-        # Never pass container overrides: attached SA grants only run.jobs.run + run.executions.get
-        run_resp = http.post(run_url, headers=headers, json={}, timeout=30)
-        if getattr(run_resp, "status_code", 500) >= 400:
-            raise SoakBoundaryError(
-                f"Cloud Run jobs.run rejected ({getattr(run_resp, 'status_code', 'err')})"
-            )
-        op_body = run_resp.json()
-        exec_name = str(
-            (op_body.get("metadata") or {}).get("execution")
-            or (op_body.get("response") or {}).get("name")
-            or ""
-        ).strip()
+        execution_prefix = (
+            f"manifests/weather/executions/business_date={biz_date.isoformat()}/run_id={run_id}"
+        )
+        submission_name = f"{execution_prefix}/submission.json"
+        launch_name = f"{execution_prefix}/launch.json"
+        receipt_name = f"{execution_prefix}/landing_receipt.json"
+        submission_doc = self._read_weather_json(submission_name)
+        launch_doc = self._read_weather_json(launch_name)
+        receipt_doc = self._read_weather_json(receipt_name)
+        exec_name = str((launch_doc or {}).get("execution_name") or "").strip()
+        if not exec_name and receipt_doc is not None:
+            receipt_exec = str(
+                receipt_doc.get("execution_name") or receipt_doc.get("execution_id") or ""
+            ).strip()
+            if receipt_exec and not _EXECUTION_NAME_RE.fullmatch(receipt_exec):
+                receipt_exec = f"projects/{self.project_id}/locations/{self.region}/jobs/{job_name}/executions/{receipt_exec}"
+            exec_name = receipt_exec
+
+        if not exec_name and receipt_doc is None:
+            if submission_doc is not None and (
+                submission_doc.get("run_id") != run_id
+                or submission_doc.get("business_date") != biz_date.isoformat()
+            ):
+                raise SoakBoundaryError("existing weather submission manifest does not match this run")
+
+            is_submission_owner = False
+            if submission_doc is None:
+                # Reconcile a prior version or an accepted request before creating
+                # the at-most-once submission intent for this immutable run key.
+                dispatch_time = datetime.fromisoformat(
+                    str(dispatch_doc["dispatch_created_at"]).replace("Z", "+00:00")
+                )
+                baseline_executions = self._list_weather_executions(
+                    job_name=job_name,
+                    submitted_at=(dispatch_time - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
+                    headers=headers,
+                    http=http,
+                )
+                candidates = [
+                    execution
+                    for execution in baseline_executions
+                    if datetime.fromisoformat(str(execution["createTime"]).replace("Z", "+00:00")) >= dispatch_time
+                ]
+                if candidates:
+                    exec_name = str(candidates[0]["name"])
+                else:
+                    submission_id = uuid4().hex
+                    proposed_submission = {
+                        "run_id": run_id,
+                        "business_date": biz_date.isoformat(),
+                        "submitted_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                        "submission_id": submission_id,
+                        "execution_baseline_names": [
+                            str(execution["name"]) for execution in baseline_executions
+                        ],
+                    }
+                    try:
+                        _create_only_upload_json(
+                            self._store(),
+                            bucket=self.bucket_name,
+                            object_name=submission_name,
+                            document=proposed_submission,
+                        )
+                        submission_doc = proposed_submission
+                        is_submission_owner = True
+                    except SoakBoundaryError:
+                        submission_doc = self._read_weather_json(submission_name)
+                        if submission_doc is None:
+                            raise
+                        if (
+                            submission_doc.get("run_id") != run_id
+                            or submission_doc.get("business_date") != biz_date.isoformat()
+                        ):
+                            raise SoakBoundaryError("weather submission manifest conflicts with this run")
+
+            if not exec_name and submission_doc is not None and not is_submission_owner:
+                # Cloud Run executions.list has no server-side filter parameter.
+                # Filter locally by this run's immutable submission timestamp.
+                # Never issue a second jobs.run when the prior request is ambiguous.
+                submitted_time = datetime.fromisoformat(
+                    str(submission_doc["submitted_at"]).replace("Z", "+00:00")
+                )
+                baseline_names = {
+                    str(name) for name in submission_doc.get("execution_baseline_names", [])
+                }
+                for retry_lookup in range(3):
+                    candidates = self._list_weather_executions(
+                        job_name=job_name,
+                        submitted_at=(submitted_time - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
+                        headers=headers,
+                        http=http,
+                    )
+                    candidates = [
+                        execution for execution in candidates if str(execution["name"]) not in baseline_names
+                    ]
+                    if candidates:
+                        exec_name = str(candidates[0]["name"])
+                        break
+                    if retry_lookup < 2:
+                        time.sleep(2)
+                if not exec_name:
+                    raise SoakBoundaryError(
+                        "prior Cloud Run jobs.run submission is unresolved; refusing a duplicate execution"
+                    )
+
+            if not exec_name and is_submission_owner:
+                # The empty request deliberately carries no task-specific overrides.
+                if submission_doc is None:
+                    raise SoakBoundaryError("weather submission intent disappeared before jobs.run")
+                active_submission = submission_doc
+                run_resp = http.post(run_url, headers=headers, json={}, timeout=30)
+                if getattr(run_resp, "status_code", 500) >= 400:
+                    raise SoakBoundaryError(
+                        f"Cloud Run jobs.run rejected ({getattr(run_resp, 'status_code', 'err')}); submission remains at-most-once"
+                    )
+                op_body = run_resp.json()
+                op_metadata = op_body.get("metadata") or {}
+                exec_name = str(op_metadata.get("name") or "").strip()
+                if not exec_name:
+                    # The accepted operation is ambiguous; retries reconcile its
+                    # Execution by this intent timestamp and never call jobs.run again.
+                    submitted_time = datetime.fromisoformat(
+                        str(active_submission["submitted_at"]).replace("Z", "+00:00")
+                    )
+                    baseline_names = {
+                        str(name) for name in active_submission.get("execution_baseline_names", [])
+                    }
+                    candidates = self._list_weather_executions(
+                        job_name=job_name,
+                        submitted_at=(submitted_time - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
+                        headers=headers,
+                        http=http,
+                    )
+                    candidates = [
+                        execution for execution in candidates if str(execution["name"]) not in baseline_names
+                    ]
+                    exec_name = str(candidates[0]["name"]) if candidates else ""
         if not _EXECUTION_NAME_RE.fullmatch(exec_name):
             raise SoakBoundaryError(f"Cloud Run jobs.run returned unexpected execution name: {exec_name!r}")
+
+        if launch_doc is None:
+            launch_doc = {
+                "run_id": run_id,
+                "business_date": biz_date.isoformat(),
+                "execution_name": exec_name,
+            }
+            try:
+                _create_only_upload_json(
+                    self._store(),
+                    bucket=self.bucket_name,
+                    object_name=launch_name,
+                    document=launch_doc,
+                )
+            except SoakBoundaryError:
+                existing_launch = self._read_weather_json(launch_name)
+                if not existing_launch or existing_launch.get("execution_name") != exec_name:
+                    raise
 
         exec_url = f"https://run.googleapis.com/v2/{exec_name}"
         deadline = time.monotonic() + 600.0
@@ -1022,13 +1371,13 @@ class LiveSoakBoundaries:
             if edata.get("completionTime") and int(edata.get("succeededCount", 0) or 0) >= 1 and int(edata.get("failedCount", 0) or 0) == 0:
                 terminal_ok = True
                 break
-            time.sleep(float(os.environ.get("DATAFORGE_CLOUD_RUN_POLL_SECONDS", "5")))
+            time.sleep(5.0)
         if not terminal_ok:
             raise SoakBoundaryError(f"weather Cloud Run execution {exec_name} timed out")
 
         weather_table = f"{self.project_id}.m_soak_raw.weather_landing"
         rows_cnt, w_billed, w_slots, w_jid = self._run_bq_query(
-            f"SELECT COUNT(*) AS cnt FROM `{weather_table}` WHERE observation_date = DATE('{obs_date.isoformat()}')"
+            f"SELECT COUNT(*) AS cnt FROM `{weather_table}` WHERE observation_date = DATE('{obs_date.isoformat()}') AND business_date = DATE('{biz_date.isoformat()}')"
         )
         weather_rows = int(rows_cnt[0]["cnt"]) if rows_cnt else 0
         evaluate_pre_materialization_scalar(weather_rows, source_name="weather_cloud_run")
@@ -1038,7 +1387,9 @@ class LiveSoakBoundaries:
             "job_name": job_name,
             "execution_name": exec_name,
             "observation_date": obs_date.isoformat(),
+            "dispatch_manifest_uri": f"gs://{self.bucket_name}/{dispatch_name}",
             "weather_rows": weather_rows,
+            "expected_controls": {"weather_rows": len(WEATHER_PROVINCES)},
             "job_id": exec_name,
             "job_ids": [exec_name, w_jid],
             "billed_bytes": w_billed,
@@ -1109,7 +1460,7 @@ class LiveSoakBoundaries:
                 continue
             relation_name = res.get("relation_name")
             if isinstance(relation_name, str) and relation_name.strip():
-                clean_relation = relation_name.strip().strip("`\"")
+                clean_relation = parse_soak_relation_name(relation_name, project_id=self.project_id)
                 self._set_r_expiration(clean_relation)
             ar = res.get("adapter_response") or {}
             if isinstance(ar, dict):
@@ -1560,6 +1911,13 @@ class LiveSoakBoundaries:
         billed_bytes = int((publish_result or {}).get("billed_bytes", 0))
         slot_ms = int((publish_result or {}).get("slot_ms", 0))
         est_cost = float((publish_result or {}).get("estimated_cost_usd", round((billed_bytes / (1024**4)) * 6.25, 6)))
+        head_sha = str(envelope.get("head_sha") or os.environ.get("DATAFORGE_HEAD_SHA", "")).strip()
+        image_digest = str(envelope.get("image_digest") or os.environ.get("DATAFORGE_IMAGE_DIGEST", "")).strip()
+        if envelope.get("dry_run", spec.get("dry_run")) is False and (
+            not re.fullmatch(r"[0-9a-f]{40}", head_sha)
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest)
+        ):
+            raise SoakBoundaryError("live run metadata requires the VM-provided head SHA and image digest")
 
         record: dict[str, Any] = {
             "run_id": str(spec["run_id"]),
@@ -1587,8 +1945,8 @@ class LiveSoakBoundaries:
             "error": error_msg,
             "billed_bytes": billed_bytes,
             "slot_ms": slot_ms,
-            "head_sha": str(envelope.get("head_sha") or os.environ.get("DATAFORGE_HEAD_SHA", "live-vm")),
-            "image_digest": str(envelope.get("image_digest") or os.environ.get("DATAFORGE_IMAGE_DIGEST", "live-vm")),
+            "head_sha": head_sha or "local-dry-run",
+            "image_digest": image_digest or "local-dry-run",
             "contract_version": "1.0.0",
             "estimated_cost_usd": est_cost,
         }
@@ -1670,7 +2028,8 @@ class LiveSoakBoundaries:
                     continue
                 relation_name = result.get("relation_name")
                 if isinstance(relation_name, str) and relation_name.strip():
-                    self._set_r_expiration(relation_name.strip().strip("`\""))
+                    clean_relation = parse_soak_relation_name(relation_name, project_id=self.project_id)
+                    self._set_r_expiration(clean_relation)
                 adapter_response = result.get("adapter_response") or {}
                 if isinstance(adapter_response, dict):
                     if adapter_response.get("job_id"):

@@ -28,25 +28,41 @@ def _change(address: str, kind: str, actions: list[str], after: dict[str, Any] |
 
 
 def _valid_c2_plan() -> dict[str, Any]:
-    runtime_script = (
-        __import__("pathlib").Path(__file__).resolve().parents[1]
-        / "deploy"
-        / "airflow_vm"
-        / "m5_soak"
-        / "startup_soak.sh"
-    ).read_text(encoding="utf-8")
+    repo_root = __import__("pathlib").Path(__file__).resolve().parents[1]
+    runtime_script_path = repo_root / "deploy" / "airflow_vm" / "m5_soak" / "startup_soak.sh"
+    runtime_script = subprocess.run(
+        ["git", "show", f"HEAD:{runtime_script_path.relative_to(repo_root).as_posix()}"],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
     airflow_sa = "airflow-runtime"
     weather_sa = "weather-runtime"
     weather_role = "projects/demo-project/roles/m5WeatherRunm5token1"
     schedule_role = "projects/demo-project/roles/m5ScheduleStartStopm5token1"
+    data_disk_link = "https://www.googleapis.com/compute/v1/projects/demo-project/zones/us-central1-a/disks/dataforge-m5-data-m5token1"
+    r_timestamp = "2027-01-01T00:00:00Z"
     vm = {
         "machine_type": "e2-standard-2",
+        "tags": ["dataforge-m5-m5token1"],
+        "can_ip_forward": False,
+        "attached_disk": [{"device_name": "dataforge-soak-data", "source": data_disk_link}],
+        "shielded_instance_config": [{
+            "enable_secure_boot": True,
+            "enable_vtpm": True,
+            "enable_integrity_monitoring": True,
+        }],
         "metadata": {
             "block-project-ssh-keys": "TRUE",
             "enable-oslogin": "TRUE",
             "dataforge-vm-mode": "runtime",
             "dataforge-airflow-image": AIRFLOW_IMAGE,
+            "dataforge-head-sha": "a" * 40,
+            "dataforge-soak-token": "m5token1",
             "dataforge-weather-cloud-enabled": "false",
+            "dataforge-soak-live-schedule": "disabled",
+            "soak-r-timestamp": r_timestamp,
             "startup-script": runtime_script,
         },
         "resource_policies": [],
@@ -56,6 +72,9 @@ def _valid_c2_plan() -> dict[str, Any]:
         "scheduling": [{"instance_termination_action": "STOP", "max_run_duration": [{"seconds": 14400}]}],
     }
     weather_job = {
+        "project": "demo-project",
+        "run_execution_token": None,
+        "start_execution_token": None,
         "template": [
             {
                 "task_count": 1,
@@ -66,7 +85,16 @@ def _valid_c2_plan() -> dict[str, Any]:
                         "timeout": "600s",
                         "service_account": weather_sa,
                         "containers": [
-                            {"image": WEATHER_IMAGE, "resources": [{"limits": {"cpu": "1", "memory": "1Gi"}}]}
+                            {
+                                "image": WEATHER_IMAGE,
+                                "env": [
+                                    {"name": "DATAFORGE_SOAK_BUCKET", "value": "demo-project-dataforge-m5-m5token1", "value_source": []},
+                                    {"name": "DATAFORGE_SOAK_RAW_DATASET", "value": "m_soak_raw", "value_source": []},
+                                    {"name": "DATAFORGE_SOAK_DQ_DATASET", "value": "m_soak_dq", "value_source": []},
+                                    {"name": "DATAFORGE_SOAK_R_TIMESTAMP", "value": r_timestamp, "value_source": []},
+                                ],
+                                "resources": [{"limits": {"cpu": "1", "memory": "1Gi"}}],
+                            }
                         ],
                     }
                 ],
@@ -78,8 +106,8 @@ def _valid_c2_plan() -> dict[str, Any]:
             _change("google_service_account.airflow[0]", "google_service_account", ["no-op"], {"email": airflow_sa}),
             _change("google_service_account.weather[0]", "google_service_account", ["no-op"], {"email": weather_sa}),
             _change("google_compute_instance.soak_airflow[0]", "google_compute_instance", ["update"], vm),
-            _change("google_compute_disk.soak_data[0]", "google_compute_disk", ["no-op"], {"size": 40}),
-            _change("google_storage_bucket.soak_data[0]", "google_storage_bucket", ["no-op"], {"force_destroy": False}),
+            _change("google_compute_disk.soak_data[0]", "google_compute_disk", ["no-op"], {"size": 40, "self_link": data_disk_link}),
+            _change("google_storage_bucket.soak_data[0]", "google_storage_bucket", ["no-op"], {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1"}),
             _change(
                 "google_artifact_registry_repository_iam_member.airflow_ar_reader[0]",
                 "google_artifact_registry_repository_iam_member",
@@ -97,13 +125,18 @@ def _valid_c2_plan() -> dict[str, Any]:
                 "google_project_iam_custom_role.weather_job_runner[0]",
                 "google_project_iam_custom_role",
                 ["create"],
-                {"name": weather_role, "permissions": ["run.jobs.run", "run.executions.get"]},
+                {
+                    "name": weather_role,
+                    "role_id": "m5WeatherRunm5token1",
+                    "project": "demo-project",
+                    "permissions": ["run.jobs.run", "run.executions.get", "run.executions.list"],
+                },
             ),
             _change(
                 "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]",
                 "google_cloud_run_v2_job_iam_member",
                 ["create"],
-                {"role": weather_role, "member": f"serviceAccount:{airflow_sa}"},
+                {"role": weather_role, "member": f"serviceAccount:{airflow_sa}", "project": "demo-project"},
             ),
             _change(
                 "google_project_iam_member.airflow_job_user[0]",
@@ -116,6 +149,36 @@ def _valid_c2_plan() -> dict[str, Any]:
                 "google_monitoring_alert_policy",
                 ["create"],
                 {"enabled": False, "notification_channels": [ALLOWED_CHANNEL]},
+            ),
+            _change(
+                'google_logging_metric.soak["cost"]',
+                "google_logging_metric",
+                ["create"],
+                {
+                    "project": "demo-project",
+                    "name": "m5_m5token1_cost",
+                    "filter": 'logName="projects/demo-project/logs/dataforge-m5-m5token1"\nAND jsonPayload.event_type="SOAK_COST_EVENT"\nAND jsonPayload.phase="m5"',
+                },
+            ),
+            _change(
+                'google_logging_metric.soak["heartbeat"]',
+                "google_logging_metric",
+                ["create"],
+                {
+                    "project": "demo-project",
+                    "name": "m5_m5token1_heartbeat",
+                    "filter": 'logName="projects/demo-project/logs/dataforge-m5-m5token1"\nAND jsonPayload.event_type="SOAK_HEARTBEAT"\nAND jsonPayload.phase="m5"',
+                },
+            ),
+            _change(
+                'google_logging_metric.soak["dq_failure"]',
+                "google_logging_metric",
+                ["create"],
+                {
+                    "project": "demo-project",
+                    "name": "m5_m5token1_dq_failure",
+                    "filter": 'logName="projects/demo-project/logs/dataforge-m5-m5token1"\nAND (jsonPayload.event_type="DQ_GATE_FAILED" OR jsonPayload.event_type="SOAK_DEADLINE_MISSED")\nAND jsonPayload.phase="m5"',
+                },
             ),
             _change(
                 "google_project_iam_custom_role.schedule_start_stop[0]",
@@ -133,14 +196,15 @@ def _valid_c2_plan() -> dict[str, Any]:
     }
 
 
-def _args(plan: dict[str, Any]) -> list[str]:
+def _args(plan: dict[str, Any], *, stage: str = "c2") -> list[str]:
     return check_plan_safety(
         plan,
-        stage="c2",
+        stage=stage,
         airflow_digest=AIRFLOW_IMAGE,
         weather_digest=WEATHER_IMAGE,
         notification_channel=ALLOWED_CHANNEL,
         compute_service_agent_member="serviceAccount:compute-agent-test",
+        head_sha="a" * 40,
     )
 
 
@@ -152,6 +216,56 @@ def _mutate(path: tuple[str, ...], value: Any) -> Callable[[dict[str, Any]], Non
         node[path[-1]] = value
 
     return apply
+
+
+def _mutate_resource(
+    address: str,
+    path: tuple[str | int, ...],
+    value: Any,
+) -> Callable[[dict[str, Any]], None]:
+    def apply(plan: dict[str, Any]) -> None:
+        item = next(row for row in plan["resource_changes"] if row["address"] == address)
+        node: Any = item["change"]["after"]
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = value
+
+    return apply
+
+
+def _real_c2_unknown_role_shape() -> dict[str, Any]:
+    """Sanitized form of the c2 plan's unknown role plus configuration reference shape."""
+    plan = _valid_c2_plan()
+    binding = next(
+        item for item in plan["resource_changes"]
+        if item["address"] == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]"
+    )
+    binding["change"]["after"].pop("role")
+    binding["change"]["after_unknown"] = {
+        "condition": [],
+        "etag": True,
+        "id": True,
+        "role": True,
+    }
+    plan["configuration"] = {
+        "root_module": {
+            "resources": [
+                {
+                    "address": "google_cloud_run_v2_job_iam_member.airflow_run_weather",
+                    "expressions": {
+                        "role": {
+                            "references": [
+                                "google_project_iam_custom_role.weather_job_runner[0].name",
+                                "google_project_iam_custom_role.weather_job_runner[0]",
+                                "google_project_iam_custom_role.weather_job_runner",
+                            ]
+                        }
+                    },
+                }
+            ]
+        }
+    }
+    return plan
 
 
 @pytest.mark.parametrize(
@@ -166,13 +280,13 @@ def _mutate(path: tuple[str, ...], value: Any) -> Callable[[dict[str, Any]], Non
         ("plan starts the VM", _mutate(("resource_changes", 2, "change", "after", "desired_status"), "RUNNING")),
         ("AR reader is deleted", _mutate(("resource_changes", 5, "change", "actions"), ["delete"])),
         ("jobUser is escalated", _mutate(("resource_changes", 10, "change", "after", "role"), "roles/owner")),
-        ("weather custom role is broadened", _mutate(("resource_changes", 8, "change", "after", "permissions"), ["run.jobs.run", "run.executions.get", "iam.serviceAccounts.actAs"])),
+        ("weather custom role is broadened", _mutate(("resource_changes", 8, "change", "after", "permissions"), ["run.jobs.run", "run.executions.get", "run.executions.list", "iam.serviceAccounts.actAs"])),
         ("weather job uses Airflow identity", _mutate(("resource_changes", 7, "change", "after", "template", 0, "template", 0, "service_account"), "airflow-runtime")),
         ("weather task count is broadened", _mutate(("resource_changes", 7, "change", "after", "template", 0, "task_count"), 50)),
         ("weather retries are broadened", _mutate(("resource_changes", 7, "change", "after", "template", 0, "template", 0, "max_retries"), 10)),
         ("Cloud Run invoker is public", _mutate(("resource_changes", 9, "change", "after", "member"), "allUsers")),
         ("alert channel is foreign", _mutate(("resource_changes", 11, "change", "after", "notification_channels"), ["projects/foreign/notificationChannels/1"])),
-        ("schedule binding uses a foreign member", _mutate(("resource_changes", 13, "change", "after", "member"), "allUsers")),
+        ("schedule binding uses a foreign member", _mutate(("resource_changes", 16, "change", "after", "member"), "allUsers")),
         ("data disk is resized", _mutate(("resource_changes", 3, "change", "after", "size"), 400)),
         ("bucket allows destructive cleanup", _mutate(("resource_changes", 4, "change", "after", "force_destroy"), True)),
         ("weather image digest is substituted", _mutate(("resource_changes", 7, "change", "after", "template", 0, "template", 0, "containers", 0, "image"), WEATHER_IMAGE.replace("b1c2d3e4" * 8, "c1d2e3f4" * 8))),
@@ -188,6 +302,106 @@ def test_c2_checker_accepts_only_expected_exact_digest_and_iam_allowlists() -> N
     assert _args(_valid_c2_plan()) == []
 
 
+def test_c2_checker_accepts_sanitized_real_unknown_custom_role_plan_shape() -> None:
+    assert _args(_real_c2_unknown_role_shape()) == []
+
+
+def test_stage_d_runtime_contract_accepts_enabled_metadata_schedule_gate() -> None:
+    plan = _valid_c2_plan()
+    plan["resource_changes"] = [
+        item for item in plan["resource_changes"]
+        if item["address"] != "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
+    ]
+    for item in plan["resource_changes"]:
+        address = item["address"]
+        if address == "google_compute_instance.soak_airflow[0]":
+            item["change"]["after"]["metadata"]["dataforge-weather-cloud-enabled"] = "true"
+            item["change"]["after"]["metadata"]["dataforge-soak-live-schedule"] = "enabled"
+        elif address == "google_cloud_run_v2_job.weather[0]":
+            item["change"]["actions"] = ["no-op"]
+        elif address.startswith("google_monitoring_alert_policy."):
+            item["change"]["actions"] = ["update"]
+        elif address.startswith("google_logging_metric.soak["):
+            item["change"]["actions"] = ["no-op"]
+        elif address == "google_project_iam_custom_role.weather_job_runner[0]":
+            item["change"]["actions"] = ["no-op"]
+        elif address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
+            item["change"]["actions"] = ["no-op"]
+    assert _args(plan, stage="d") == []
+
+
+@pytest.mark.parametrize(
+    ("mutation", "apply"),
+    [
+        ("VM tag", _mutate_resource("google_compute_instance.soak_airflow[0]", ("tags",), ["public-admin"])),
+        ("VM provenance SHA", _mutate_resource("google_compute_instance.soak_airflow[0]", ("metadata", "dataforge-head-sha"), "b" * 40)),
+        ("IP forwarding", _mutate_resource("google_compute_instance.soak_airflow[0]", ("can_ip_forward",), True)),
+        ("Secure Boot", _mutate_resource("google_compute_instance.soak_airflow[0]", ("shielded_instance_config", 0, "enable_secure_boot"), False)),
+        ("vTPM", _mutate_resource("google_compute_instance.soak_airflow[0]", ("shielded_instance_config", 0, "enable_vtpm"), False)),
+        ("integrity monitoring", _mutate_resource("google_compute_instance.soak_airflow[0]", ("shielded_instance_config", 0, "enable_integrity_monitoring"), False)),
+        ("VM termination action", _mutate_resource("google_compute_instance.soak_airflow[0]", ("scheduling", 0, "instance_termination_action"), "DELETE")),
+        ("data disk attachment", _mutate_resource("google_compute_instance.soak_airflow[0]", ("attached_disk",), [])),
+        ("ssh-keys metadata", _mutate_resource("google_compute_instance.soak_airflow[0]", ("metadata", "ssh-keys"), "user:ssh-rsa placeholder")),
+        ("serial console metadata", _mutate_resource("google_compute_instance.soak_airflow[0]", ("metadata", "serial-port-enable"), "TRUE")),
+        ("Cloud Run bucket destination", _mutate_resource("google_cloud_run_v2_job.weather[0]", ("template", 0, "template", 0, "containers", 0, "env", 0, "value"), "foreign-bucket")),
+        ("Cloud Run raw dataset destination", _mutate_resource("google_cloud_run_v2_job.weather[0]", ("template", 0, "template", 0, "containers", 0, "env", 1, "value"), "week7_weather")),
+        ("Cloud Run DQ dataset destination", _mutate_resource("google_cloud_run_v2_job.weather[0]", ("template", 0, "template", 0, "containers", 0, "env", 2, "value"), "week7_dq")),
+        ("Cloud Run R timestamp", _mutate_resource("google_cloud_run_v2_job.weather[0]", ("template", 0, "template", 0, "containers", 0, "env", 3, "value"), "")),
+        ("VM R timestamp", _mutate_resource("google_compute_instance.soak_airflow[0]", ("metadata", "soak-r-timestamp"), "")),
+        ("Cloud Run execution token", _mutate_resource("google_cloud_run_v2_job.weather[0]", ("run_execution_token",), "start-now")),
+        ("Cloud Run start token", _mutate_resource("google_cloud_run_v2_job.weather[0]", ("start_execution_token",), "start-now")),
+        ("cost metric filter", _mutate_resource('google_logging_metric.soak["cost"]', ("filter",), 'logName="projects/demo-project/logs/foreign"')),
+        ("heartbeat metric filter", _mutate_resource('google_logging_metric.soak["heartbeat"]', ("filter",), 'logName="projects/demo-project/logs/foreign"')),
+        ("DQ metric filter", _mutate_resource('google_logging_metric.soak["dq_failure"]', ("filter",), 'logName="projects/demo-project/logs/foreign"')),
+        ("custom role id", _mutate_resource("google_project_iam_custom_role.weather_job_runner[0]", ("role_id",), "m5WeatherRunother")),
+    ],
+)
+def test_c2_checker_rejects_runtime_contract_mutations(
+    mutation: str,
+    apply: Callable[[dict[str, Any]], None],
+) -> None:
+    plan = deepcopy(_valid_c2_plan())
+    apply(plan)
+    assert _args(plan), mutation
+
+
+def test_c2_checker_rejects_unknown_role_without_same_plan_custom_role_reference() -> None:
+    plan = _real_c2_unknown_role_shape()
+    plan["configuration"]["root_module"]["resources"][0]["expressions"]["role"]["references"] = [
+        "roles/owner"
+    ]
+    assert _args(plan)
+
+
+def test_c2_checker_rejects_unknown_role_with_inexact_custom_role_id() -> None:
+    plan = _real_c2_unknown_role_shape()
+    role = next(
+        item for item in plan["resource_changes"]
+        if item["address"] == "google_project_iam_custom_role.weather_job_runner[0]"
+    )
+    role["change"]["after"]["role_id"] = "m5WeatherRunother"
+    assert _args(plan)
+
+
+def test_c2_checker_rejects_unknown_role_referencing_a_preexisting_role() -> None:
+    plan = _real_c2_unknown_role_shape()
+    role = next(
+        item for item in plan["resource_changes"]
+        if item["address"] == "google_project_iam_custom_role.weather_job_runner[0]"
+    )
+    role["change"]["actions"] = ["no-op"]
+    assert _args(plan)
+
+
+def test_c2_checker_rejects_a_missing_required_logging_metric() -> None:
+    plan = _valid_c2_plan()
+    plan["resource_changes"] = [
+        item for item in plan["resource_changes"]
+        if item["address"] != 'google_logging_metric.soak["cost"]'
+    ]
+    assert _args(plan)
+
+
 def test_checker_hashes_runtime_script_from_git_ref_and_requires_ref_for_c2(
     tmp_path: Any,
     capsys: pytest.CaptureFixture[str],
@@ -200,8 +414,12 @@ def test_checker_hashes_runtime_script_from_git_ref_and_requires_ref_for_c2(
     )
     expected_sha = hashlib.sha256(result.stdout).hexdigest()
     assert _planned_script_sha(_RUNTIME_SCRIPT_PATH, "HEAD") == expected_sha
+    with pytest.raises(ValueError, match="git ref is required"):
+        _planned_script_sha(_RUNTIME_SCRIPT_PATH, None)
 
     plan_path = tmp_path / "empty_plan.json"
     plan_path.write_text(json.dumps({"resource_changes": []}), encoding="utf-8")
     assert main([str(plan_path), "--stage", "c2"]) == 1
     assert "require --ref" in capsys.readouterr().err
+    assert main([str(plan_path), "--stage", "c2", "--ref", "HEAD"]) == 1
+    assert "require --head-sha" in capsys.readouterr().err
