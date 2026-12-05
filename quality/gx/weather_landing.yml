@@ -62,6 +62,17 @@ checks:
     severity: P1
     column: temp_max_c
     maximum_celsius: 79.999
+  stuck_value:
+    check_id: G1.LANDING.STUCK_VALUE
+    severity: P2
+    column: temp_max_c
+    min_consecutive_days: 5
+    tolerance: 0.000001
+  upstream_revision:
+    check_id: G1.LANDING.UPSTREAM_REVISION
+    severity: P2
+    columns: [precipitation_mm, temp_max_c]
+    tolerance: 0.000001
 
 # F12's 80–100 °C semantic signal overlaps the broad physical maximum of 70 °C.
 # Both stable catalog checks remain visible when a mutated value violates both.

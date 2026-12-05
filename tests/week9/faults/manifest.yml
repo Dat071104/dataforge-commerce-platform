@@ -17,5 +17,7 @@ faults:
   F10: {check_id: G2.WEATHER.RAIN_PRECIP_CONSISTENCY, severity: P1, action: BLOCK_QUARANTINE}
   F11: {check_id: G0.API.RESPONSE_COMPLETENESS, severity: P1, action: BLOCK_BEFORE_LANDING}
   F12: {check_id: G1.LANDING.TEMP_UNIT_RANGE, severity: P1, action: BLOCK_QUARANTINE}
+  F16: {check_id: G1.LANDING.STUCK_VALUE, severity: P2, action: WARN_PUBLISH}
+  F17: {check_id: G1.LANDING.UPSTREAM_REVISION, severity: P2, action: WARN_PUBLISH}
   F-T1: {check_id: G0.API.TRANSIENT_RETRY, severity: None, action: RETRY_THEN_SUCCEED}
   F-N0: {check_id: ALERTING.NEGATIVE_CONTROL, severity: None, action: ZERO_ALERTS}

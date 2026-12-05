@@ -142,4 +142,4 @@ schema:
       - id: g2_source_freshness
         type: text
         severity: error
-        description: check_id=G2.SOURCE.FRESHNESS; F07; warn after 36 hours and block a new publish after 72 hours without fresh landing.
+        description: check_id=G2.SOURCE.FRESHNESS; F07; warn after 24 hours and block a new publish after 26 hours without fresh landing aligned to the 10:00 Asia/Ho_Chi_Minh SLO.

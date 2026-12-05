@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from datetime import date, datetime, timedelta, timezone
@@ -23,7 +22,9 @@ from airflow.timetables.trigger import CronTriggerTimetable
 from dataforge.soak.adapters import (
     MockSoakBoundaries,
     build_fallback_run_spec,
+    build_soak_log_payload,
     derive_upstream_terminal_outcome,
+    emit_soak_structured_log,
     require_authorized_live_boundaries,
 )
 from dataforge.soak.platform import (
@@ -98,16 +99,6 @@ def local_soak_failure_log(context: dict[str, Any]) -> None:
     err_class = type(exc).__name__ if exc is not None else None
     is_timeout = bool(err_class and "timeout" in err_class.lower())
     task_id = getattr(ti, "task_id", None)
-    payload = {
-        "event_type": "SOAK_TASK_FAILED",
-        "phase": "m5",
-        "dag_id": getattr(dag_run, "dag_id", DAG_ID),
-        "run_id": getattr(dag_run, "run_id", None),
-        "task_id": task_id,
-        "try_number": getattr(ti, "try_number", None),
-        "error_class": err_class,
-        "timed_out": is_timeout,
-    }
     if ti is not None and callable(getattr(ti, "xcom_push", None)):
         try:
             ti.xcom_push(
@@ -120,20 +111,33 @@ def local_soak_failure_log(context: dict[str, Any]) -> None:
             )
         except Exception:
             pass
-    _LOGGER.error("DATAFORGE_SOAK_FAILURE %s", json.dumps(payload, sort_keys=True))
+    payload = build_soak_log_payload(
+        event_type="DQ_GATE_FAILED",
+        severity="P1",
+        dag_id=getattr(dag_run, "dag_id", DAG_ID),
+        run_id=getattr(dag_run, "run_id", None),
+        task_id=task_id,
+        try_number=getattr(ti, "try_number", None),
+        error_class=err_class,
+        timed_out=is_timeout,
+        failure_scope="SOAK_TASK_FAILED",
+    )
+    is_dry_run = os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() != "authorized_vm"
+    emit_soak_structured_log(payload, logger=_LOGGER, dry_run=is_dry_run)
 
 
 def local_soak_deadline_log(**kwargs: Any) -> None:
     """Emit redacted DeadlineAlert metadata aligned with the 10:00 ICT SLO."""
     ctx = kwargs.get("context") or kwargs
     dag_run = ctx.get("dag_run") if isinstance(ctx, dict) else getattr(ctx, "dag_run", None)
-    payload = {
-        "event_type": "SOAK_DEADLINE_MISSED",
-        "phase": "m5",
-        "dag_id": getattr(dag_run, "dag_id", DAG_ID),
-        "run_id": getattr(dag_run, "run_id", None),
-    }
-    _LOGGER.error("DATAFORGE_SOAK_DEADLINE %s", json.dumps(payload, sort_keys=True))
+    payload = build_soak_log_payload(
+        event_type="SOAK_DEADLINE_MISSED",
+        severity="P1",
+        dag_id=getattr(dag_run, "dag_id", DAG_ID),
+        run_id=getattr(dag_run, "run_id", None),
+    )
+    is_dry_run = os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() != "authorized_vm"
+    emit_soak_structured_log(payload, logger=_LOGGER, dry_run=is_dry_run)
 
 
 @dag(
@@ -307,24 +311,76 @@ def dataforge_daily_platform() -> None:
     def notify_soak_status(metadata: dict[str, Any] | None) -> dict[str, Any]:
         dry_run = bool(metadata.get("dry_run", False)) if isinstance(metadata, dict) else False
         status = metadata.get("status") if isinstance(metadata, dict) else None
+        run_id = metadata.get("run_id") if isinstance(metadata, dict) else None
         if not dry_run and status != "DRY_RUN_SKELETON":
             require_authorized_live_boundaries()
         try:
             event = _get_boundaries(metadata or {"dry_run": True}).notify_status(metadata)
         except Exception:
-            _LOGGER.error(
-                "DATAFORGE_SOAK_HEARTBEAT_FAILURE %s",
-                json.dumps(
-                    {
-                        "event_type": "SOAK_HEARTBEAT",
-                        "run_id": metadata.get("run_id") if isinstance(metadata, dict) else None,
-                        "status": status or "FAILED",
-                    },
-                    sort_keys=True,
+            emit_soak_structured_log(
+                build_soak_log_payload(
+                    event_type="DQ_GATE_FAILED",
+                    severity="P1",
+                    dag_id=DAG_ID,
+                    run_id=run_id,
+                    status=status or "FAILED",
+                    error=metadata.get("error") if isinstance(metadata, dict) else "missing metadata",
                 ),
+                logger=_LOGGER,
+                dry_run=dry_run,
+            )
+            emit_soak_structured_log(
+                build_soak_log_payload(
+                    event_type="SOAK_HEARTBEAT",
+                    severity="ERROR",
+                    dag_id=DAG_ID,
+                    run_id=run_id,
+                    status=status or "FAILED",
+                ),
+                logger=_LOGGER,
+                dry_run=dry_run,
             )
             raise
-        _LOGGER.info("DATAFORGE_SOAK_HEARTBEAT %s", json.dumps(event, sort_keys=True))
+        if isinstance(metadata, dict) and metadata.get("shadow_dq_verdict") == "FAIL":
+            emit_soak_structured_log(
+                build_soak_log_payload(
+                    event_type="DQ_GATE_FAILED",
+                    severity="P2",
+                    dag_id=DAG_ID,
+                    run_id=run_id,
+                    status=status,
+                ),
+                logger=_LOGGER,
+                dry_run=dry_run,
+            )
+        if isinstance(metadata, dict):
+            estimated_cost = float(metadata.get("estimated_cost_usd") or 0.0)
+            warn_threshold = float(os.environ.get("DATAFORGE_SOAK_COST_WARN_USD", "1.0"))
+            if metadata.get("cost_warning") is True or estimated_cost >= warn_threshold:
+                emit_soak_structured_log(
+                    build_soak_log_payload(
+                        event_type="SOAK_COST_EVENT",
+                        severity="WARNING",
+                        dag_id=DAG_ID,
+                        run_id=run_id,
+                        estimated_cost_usd=estimated_cost,
+                        billed_bytes=int(metadata.get("billed_bytes") or 0),
+                    ),
+                    logger=_LOGGER,
+                    dry_run=dry_run,
+                )
+        emit_soak_structured_log(
+            build_soak_log_payload(
+                event_type="SOAK_HEARTBEAT",
+                severity=str(event.get("severity") or "INFO"),
+                dag_id=DAG_ID,
+                run_id=event.get("run_id"),
+                status=event.get("status"),
+            ),
+            logger=_LOGGER,
+            dry_run=dry_run,
+            raise_on_cloud_error=not dry_run,
+        )
         return event
 
     built = dbt_candidate_build(run_spec, domain_outputs)

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -35,6 +37,123 @@ ENFORCED_SAFETY_RULES = frozenset(
         "SAFETY_CURSOR_CONFLICT",
     }
 )
+SOAK_LOG_EVENT_TYPES = frozenset(
+    {
+        "SOAK_HEARTBEAT",
+        "DQ_GATE_FAILED",
+        "SOAK_DEADLINE_MISSED",
+        "SOAK_COST_EVENT",
+    }
+)
+
+
+def build_soak_log_payload(
+    *,
+    event_type: str,
+    severity: str,
+    phase: str = "m5",
+    **fields: Any,
+) -> dict[str, Any]:
+    """Build a normalized M5 soak JSON payload matching monitoring.tf label extractors."""
+    if phase != "m5":
+        raise ValueError(f"M5 soak structured logs must use phase='m5', got {phase!r}")
+    if event_type not in SOAK_LOG_EVENT_TYPES:
+        raise ValueError(f"Unsupported M5 soak event_type: {event_type!r}")
+    cleaned_severity = str(severity or "").strip()
+    if not cleaned_severity:
+        raise ValueError("M5 soak structured log severity must be non-empty")
+    payload: dict[str, Any] = {
+        "event_type": event_type,
+        "phase": "m5",
+        "severity": cleaned_severity,
+    }
+    for key, value in fields.items():
+        if value is not None:
+            payload[key] = value
+    return payload
+
+
+def _soak_log_severity_level(severity: str) -> str:
+    upper = severity.strip().upper()
+    if upper in {"P1", "ERROR", "CRITICAL"}:
+        return "ERROR"
+    if upper in {"P2", "WARNING", "WARN"}:
+        return "WARNING"
+    return "INFO"
+
+
+def _resolve_authorized_cloud_log_target() -> tuple[str, str] | None:
+    if os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() != "authorized_vm":
+        return None
+    project_id = os.environ.get("DATAFORGE_GCP_PROJECT_ID", "").strip()
+    run_token = os.environ.get("DATAFORGE_SOAK_TOKEN", "").strip()
+    if not _GCP_PROJECT_ID_RE.fullmatch(project_id) or not _SOAK_RUN_TOKEN_RE.fullmatch(run_token):
+        return None
+    return project_id, f"dataforge-m5-{run_token}"
+
+
+def emit_soak_structured_log(
+    payload: Mapping[str, Any],
+    *,
+    logger: Any | None = None,
+    dry_run: bool = False,
+    cloud_sink: Any | None = None,
+    raise_on_cloud_error: bool = False,
+) -> dict[str, Any]:
+    """Emit structured M5 soak JSON matching monitoring.tf and ship via Cloud Logging when live."""
+    normalized = build_soak_log_payload(
+        event_type=str(payload.get("event_type") or ""),
+        severity=str(payload.get("severity") or ""),
+        phase=str(payload.get("phase") or "m5"),
+        **{
+            k: v
+            for k, v in payload.items()
+            if k not in {"event_type", "phase", "severity"}
+        },
+    )
+    level = _soak_log_severity_level(str(normalized["severity"]))
+    serialized = json.dumps(normalized, sort_keys=True)
+    if logger is not None:
+        if level == "ERROR":
+            logger.error("%s", serialized)
+        elif level == "WARNING":
+            logger.warning("%s", serialized)
+        else:
+            logger.info("%s", serialized)
+
+    sink = cloud_sink
+    if sink is None and not dry_run:
+        target = _resolve_authorized_cloud_log_target()
+        if target is not None:
+            from dataforge.dq.observability import CloudLoggingEventSink
+
+            project_id, log_name = target
+            sink = CloudLoggingEventSink(project=project_id, log_name=log_name)
+
+    if sink is not None:
+        insert_id = hashlib.sha256(
+            f"{normalized.get('run_id', '')}:{normalized['event_type']}:{normalized['severity']}:{normalized.get('task_id', '')}".encode(
+                "utf-8"
+            )
+        ).hexdigest()[:32]
+        try:
+            sink.write_payload_batch([(normalized, level, insert_id)])
+        except Exception:
+            if raise_on_cloud_error:
+                raise
+            if logger is not None:
+                logger.error(
+                    "%s",
+                    json.dumps(
+                        {
+                            "event_type": "SOAK_CLOUD_LOG_WRITE_FAILED",
+                            "phase": "m5",
+                            "original_event_type": normalized["event_type"],
+                        },
+                        sort_keys=True,
+                    ),
+                )
+    return normalized
 
 
 class SoakBoundaryError(RuntimeError):
@@ -572,28 +691,28 @@ class MockSoakBoundaries:
 
     def notify_status(self, metadata: dict[str, Any] | None) -> dict[str, Any]:
         if metadata is None:
-            event = {
-                "event_type": "SOAK_HEARTBEAT",
-                "phase": "m5",
-                "run_id": None,
-                "status": "FAILED",
-                "notified": False,
-                "cloud_writes": 0,
-            }
+            event = build_soak_log_payload(
+                event_type="SOAK_HEARTBEAT",
+                severity="ERROR",
+                run_id=None,
+                status="FAILED",
+                notified=False,
+                cloud_writes=0,
+            )
             self._record("notify_soak_status", event)
             raise SoakBoundaryError("Mock notifier received empty metadata after upstream failure")
 
         status = str(metadata.get("status", ""))
         if status in {"FAILED", "TIMEOUT"}:
-            event = {
-                "event_type": "SOAK_HEARTBEAT",
-                "phase": "m5",
-                "run_id": metadata.get("run_id"),
-                "status": status,
-                "error": metadata.get("error"),
-                "notified": False,
-                "cloud_writes": 0,
-            }
+            event = build_soak_log_payload(
+                event_type="SOAK_HEARTBEAT",
+                severity="ERROR",
+                run_id=metadata.get("run_id"),
+                status=status,
+                error=metadata.get("error"),
+                notified=False,
+                cloud_writes=0,
+            )
             self._record("notify_soak_status", event)
             raise SoakBoundaryError(
                 f"soak DAG run ended in {status}: {metadata.get('error') or 'upstream failure'}"
@@ -602,14 +721,14 @@ class MockSoakBoundaries:
             raise SoakBoundaryError("Mock notifier refuses non-dry-run metadata payload")
         return self._record(
             "notify_soak_status",
-            {
-                "event_type": "SOAK_HEARTBEAT",
-                "phase": "m5",
-                "run_id": metadata["run_id"],
-                "status": "DRY_RUN_SKELETON",
-                "notified": False,
-                "cloud_writes": 0,
-            },
+            build_soak_log_payload(
+                event_type="SOAK_HEARTBEAT",
+                severity="INFO",
+                run_id=metadata["run_id"],
+                status="DRY_RUN_SKELETON",
+                notified=False,
+                cloud_writes=0,
+            ),
         )
 
 
