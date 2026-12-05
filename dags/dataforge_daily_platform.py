@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pendulum
@@ -20,12 +20,17 @@ from airflow.sdk import (
 )
 from airflow.timetables.trigger import CronTriggerTimetable
 
+from dataforge.soak.adapters import (
+    MockSoakBoundaries,
+    build_fallback_run_spec,
+    derive_upstream_terminal_outcome,
+    require_authorized_live_boundaries,
+)
 from dataforge.soak.platform import (
     DOMAINS,
     build_run_spec,
-    compute_slo_deadline,
+    classify_soak_run,
     resolve_domain_stage_tasks,
-    run_local_dry_run,
 )
 
 DAG_ID = "dataforge_daily_platform"
@@ -38,10 +43,22 @@ _LOGGER = logging.getLogger("airflow.task")
 def resolve_dag_deadline(
     logical_date: Any,
     queued_at: Any | None = None,
-) -> tuple[Any, Any]:
-    """Return fixed 10:00 ICT (and UTC) SLO deadline on the run's logical date regardless of queue delay."""
+    *,
+    run_type: str = "scheduled",
+    is_recovery: bool = False,
+    allow_off_slo_diagnostic: bool = False,
+) -> tuple[Any, Any] | None:
+    """Resolve 10:00 ICT (and UTC) SLO deadline under canonical logical-date enforcement."""
     _ = queued_at
-    return compute_slo_deadline(logical_date)
+    decision = classify_soak_run(
+        logical_date=logical_date,
+        run_type=run_type,
+        is_recovery=is_recovery,
+        allow_off_slo_diagnostic=allow_off_slo_diagnostic,
+    )
+    if decision.slo_deadline_ict is None or decision.slo_deadline_utc is None:
+        return None
+    return decision.slo_deadline_ict, decision.slo_deadline_utc
 
 
 def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
@@ -54,27 +71,55 @@ def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
     return pendulum.datetime(int(parsed.year), int(parsed.month), int(parsed.day), 9, 0, tz=TIMEZONE)
 
 
-def _require_skeleton_dry_run(payload: dict[str, Any]) -> None:
+def _get_boundaries(payload: dict[str, Any]) -> MockSoakBoundaries:
     if not payload.get("dry_run", False):
-        raise NotImplementedError(
-            "M5.2 live soak task adapters are not yet wired into this M5.1 DAG skeleton"
-        )
+        require_authorized_live_boundaries()
+    return MockSoakBoundaries()
+
+
+def _safe_current_context() -> dict[str, Any]:
+    try:
+        ctx = get_current_context()
+        return ctx if isinstance(ctx, dict) else {}
+    except Exception:
+        return {}
 
 
 def local_soak_failure_log(context: dict[str, Any]) -> None:
-    """Emit redacted local failure metadata without leaking payloads or secrets."""
+    """Emit redacted local failure metadata and record non-secret terminal event XCom.
+
+    Note for LocalExecutor: Airflow runs failure callbacks asynchronously; the
+    all_done finalizer retries XCom pull briefly and degrades fail-closed to
+    status='FAILED' (never passing SLO or notification) if the event lags.
+    """
     ti = context.get("task_instance")
     dag_run = context.get("dag_run")
     exc = context.get("exception")
+    err_class = type(exc).__name__ if exc is not None else None
+    is_timeout = bool(err_class and "timeout" in err_class.lower())
+    task_id = getattr(ti, "task_id", None)
     payload = {
         "event_type": "SOAK_TASK_FAILED",
         "phase": "m5",
         "dag_id": getattr(dag_run, "dag_id", DAG_ID),
         "run_id": getattr(dag_run, "run_id", None),
-        "task_id": getattr(ti, "task_id", None),
+        "task_id": task_id,
         "try_number": getattr(ti, "try_number", None),
-        "error_class": type(exc).__name__ if exc is not None else None,
+        "error_class": err_class,
+        "timed_out": is_timeout,
     }
+    if ti is not None and callable(getattr(ti, "xcom_push", None)):
+        try:
+            ti.xcom_push(
+                key="soak_terminal_event",
+                value={
+                    "task_id": task_id,
+                    "error_class": err_class,
+                    "timed_out": is_timeout,
+                },
+            )
+        except Exception:
+            pass
     _LOGGER.error("DATAFORGE_SOAK_FAILURE %s", json.dumps(payload, sort_keys=True))
 
 
@@ -109,6 +154,8 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
     params={
         "dq_mode": Param("warn", type="string", enum=["warn", "block"]),
         "dry_run": Param(True, type="boolean"),
+        "is_recovery": Param(False, type="boolean"),
+        "allow_off_slo_diagnostic": Param(False, type="boolean"),
     },
     default_args={
         "owner": "dataforge-m5-soak",
@@ -129,12 +176,24 @@ def dataforge_daily_platform() -> None:
         context = get_current_context()
         dag_run = context["dag_run"]
         params = context.get("params", {})
-        logical_dt = context["logical_date"].date()
+        raw_logical = context.get("logical_date")
+        run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled")
+        is_recovery = bool(params.get("is_recovery", False))
+        allow_off_slo_diag = bool(params.get("allow_off_slo_diagnostic", False))
+        clock_decision = classify_soak_run(
+            logical_date=raw_logical,
+            run_type=run_type,
+            is_recovery=is_recovery,
+            allow_off_slo_diagnostic=allow_off_slo_diag,
+        )
+        logical_dt = (
+            raw_logical.date()
+            if raw_logical is not None and hasattr(raw_logical, "date")
+            else date.today()
+        )
         dry_run = bool(params.get("dry_run", True))
         if not dry_run:
-            raise NotImplementedError(
-                "M5.2 live soak task adapters are not yet wired into this M5.1 DAG skeleton"
-            )
+            require_authorized_live_boundaries()
         spec = build_run_spec(
             logical_date=logical_dt if isinstance(logical_dt, date) else date.today(),
             dag_run_id=str(dag_run.run_id),
@@ -142,19 +201,30 @@ def dataforge_daily_platform() -> None:
             dry_run=dry_run,
             domains=DOMAINS,
         )
-        return {
+        dl_ict = clock_decision.slo_deadline_ict
+        dl_utc = clock_decision.slo_deadline_utc
+        envelope = {
             "run_id": spec.run_id,
             "dag_run_id": spec.dag_run_id,
             "logical_date": spec.logical_date.isoformat(),
             "business_date": spec.business_date.isoformat(),
-            "slo_deadline_ict": spec.slo_deadline_ict.isoformat()
-            if spec.slo_deadline_ict
-            else None,
-            "slo_deadline_utc": spec.slo_deadline_utc.isoformat().replace("+00:00", "Z")
-            if spec.slo_deadline_utc
-            else None,
+            "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "run_classification": clock_decision.run_classification,
+            "slo_qualifying": clock_decision.slo_qualifying,
+            "is_late_recovery": clock_decision.is_late_recovery,
+            "slo_deadline_ict": dl_ict.isoformat() if dl_ict is not None else None,
+            "slo_deadline_utc": (
+                dl_utc.isoformat().replace("+00:00", "Z") if dl_utc is not None else None
+            ),
             "dq_mode": spec.dq_mode,
             "dry_run": spec.dry_run,
+            "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+            "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
+            "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),
+        }
+        return {
+            **envelope,
+            "run_envelope": dict(envelope),
         }
 
     run_spec = resolve_soak_run()
@@ -163,16 +233,27 @@ def dataforge_daily_platform() -> None:
     for domain in DOMAINS:
         previous = run_spec
         for task_id in domain_tasks[domain]:
+            task_kwargs: dict[str, Any] = {
+                "task_id": task_id,
+                "execution_timeout": timedelta(minutes=20),
+            }
+            if task_id == "weather_cloud_run":
+                task_kwargs["pool"] = "cloud_run_submissions"
 
-            @task(task_id=task_id, execution_timeout=timedelta(minutes=20))
-            def domain_stage(spec_payload: dict[str, Any], _stage: str = task_id) -> dict[str, Any]:
-                _require_skeleton_dry_run(spec_payload)
-                return {
-                    "stage": _stage,
-                    "run_id": spec_payload["run_id"],
-                    "dry_run": True,
-                    "status": "DRY_RUN_SKELETON",
-                }
+            @task(**task_kwargs)
+            def domain_stage(
+                upstream_payload: dict[str, Any], _stage: str = task_id
+            ) -> dict[str, Any]:
+                boundaries = _get_boundaries(upstream_payload)
+                if _stage == "commerce_generator_daily":
+                    return boundaries.generate_daily_commerce(upstream_payload)
+                if _stage == "commerce_pg16_load":
+                    return boundaries.load_pg16_commerce(upstream_payload, upstream_payload)
+                if _stage == "commerce_incremental_extract_bronze":
+                    return boundaries.extract_bronze_commerce(upstream_payload, upstream_payload)
+                if _stage == "weather_cloud_run":
+                    return boundaries.invoke_weather_cloud_run(upstream_payload)
+                raise ValueError(f"unsupported stage: {_stage}")
 
             previous = domain_stage(previous)
         domain_outputs.append(previous)
@@ -181,57 +262,68 @@ def dataforge_daily_platform() -> None:
     def dbt_candidate_build(
         spec_payload: dict[str, Any], upstream: list[dict[str, Any]]
     ) -> dict[str, Any]:
-        _require_skeleton_dry_run(spec_payload)
-        return {
-            "run_id": spec_payload["run_id"],
-            "upstream": len(upstream),
-            "target": "m_soak",
-            "dry_run": True,
-            "status": "DRY_RUN_SKELETON",
-        }
+        return _get_boundaries(spec_payload).run_dbt_soak_candidate(spec_payload, upstream)
 
     @task(task_id="dq_gates_shadow", execution_timeout=timedelta(minutes=10))
     def dq_gates_shadow(build_result: dict[str, Any]) -> dict[str, Any]:
-        _require_skeleton_dry_run(build_result)
-        return {
-            **build_result,
-            "g0": "DRY_RUN",
-            "g1": "DRY_RUN",
-            "g2": "DRY_RUN",
-            "mode": "warn",
-            "status": "DRY_RUN_SKELETON",
-        }
+        return _get_boundaries(build_result).evaluate_dq_gates(build_result, build_result)
 
     @task(task_id="wap_publish", retries=0, execution_timeout=timedelta(minutes=10))
     def wap_publish(gate_result: dict[str, Any]) -> dict[str, Any]:
-        _require_skeleton_dry_run(gate_result)
-        return {**gate_result, "published": False, "status": "DRY_RUN_SKELETON"}
+        return _get_boundaries(gate_result).publish_wap(gate_result, gate_result)
 
-    @task(task_id="write_run_metadata", execution_timeout=timedelta(minutes=5))
+    @task(
+        task_id="write_run_metadata",
+        trigger_rule="all_done",
+        execution_timeout=timedelta(minutes=5),
+    )
     def write_run_metadata(
-        spec_payload: dict[str, Any], publish_result: dict[str, Any]
+        spec_payload: dict[str, Any] | None = None,
+        publish_result: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        _require_skeleton_dry_run(spec_payload)
-        logical = date.fromisoformat(spec_payload["logical_date"])
-        return run_local_dry_run(
-            logical,
-            dag_run_id=spec_payload["dag_run_id"],
-            dq_mode=spec_payload["dq_mode"],
-        )["run_metadata"] | {"published": publish_result["published"]}
+        ctx = _safe_current_context()
+        terminal_status, terminal_error, upstream_verdicts = derive_upstream_terminal_outcome(
+            ctx,
+            spec_payload_missing=(spec_payload is None),
+            poll_delay_s=0.25,
+        )
+        resolved_spec = (
+            dict(spec_payload)
+            if isinstance(spec_payload, dict)
+            else build_fallback_run_spec(ctx)
+        )
+        if terminal_status is not None:
+            resolved_spec["upstream_status"] = terminal_status
+            resolved_spec["upstream_error"] = terminal_error
+            resolved_spec["upstream_gate_verdicts"] = upstream_verdicts
+        return _get_boundaries(resolved_spec).persist_run_metadata(resolved_spec, publish_result)
 
-    @task(task_id="notify_soak_status", retries=0, execution_timeout=timedelta(minutes=5))
-    def notify_soak_status(metadata: dict[str, Any]) -> dict[str, Any]:
-        if metadata.get("status") != "DRY_RUN_SKELETON":
-            raise NotImplementedError(
-                "M5.2 live notification adapter is not wired into the M5.1 DAG skeleton"
+    @task(
+        task_id="notify_soak_status",
+        retries=0,
+        trigger_rule="all_done",
+        execution_timeout=timedelta(minutes=5),
+    )
+    def notify_soak_status(metadata: dict[str, Any] | None) -> dict[str, Any]:
+        dry_run = bool(metadata.get("dry_run", False)) if isinstance(metadata, dict) else False
+        status = metadata.get("status") if isinstance(metadata, dict) else None
+        if not dry_run and status != "DRY_RUN_SKELETON":
+            require_authorized_live_boundaries()
+        try:
+            event = _get_boundaries(metadata or {"dry_run": True}).notify_status(metadata)
+        except Exception:
+            _LOGGER.error(
+                "DATAFORGE_SOAK_HEARTBEAT_FAILURE %s",
+                json.dumps(
+                    {
+                        "event_type": "SOAK_HEARTBEAT",
+                        "run_id": metadata.get("run_id") if isinstance(metadata, dict) else None,
+                        "status": status or "FAILED",
+                    },
+                    sort_keys=True,
+                ),
             )
-        event = {
-            "event_type": "SOAK_HEARTBEAT",
-            "phase": "m5",
-            "run_id": metadata["run_id"],
-            "status": metadata["status"],
-            "skeleton": True,
-        }
+            raise
         _LOGGER.info("DATAFORGE_SOAK_HEARTBEAT %s", json.dumps(event, sort_keys=True))
         return event
 

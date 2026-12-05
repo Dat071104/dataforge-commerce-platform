@@ -1,0 +1,140 @@
+unit_tests:
+  - name: mart_ops_slo_daily_enforces_fixed_denominator_and_non_rewritable_recovery
+    model: mart_ops_slo_daily
+    overrides:
+      vars:
+        soak_t0_date: '2026-12-05'
+    given:
+      - input: source('soak_dq', 'run_metadata')
+        rows:
+          - run_id: r-d0
+            dag_run_id: scheduled__2026-12-05
+            logical_date: '2026-12-05'
+            business_date: '2026-12-04'
+            run_classification: SCHEDULED
+            slo_qualifying: true
+            is_late_recovery: false
+            published_at: '2026-12-05 02:40:00+00:00'
+            slo_deadline_utc: '2026-12-05 03:00:00+00:00'
+            completeness_ok: true
+            expected_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            actual_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            enforced_safety_verdict: PASS
+            shadow_dq_verdict: WARN
+            publication_version: v-d0
+            status: SUCCESS
+            billed_bytes: 1024
+            estimated_cost_usd: 0.12
+          - run_id: r-d1-missed-slo
+            dag_run_id: scheduled__2026-12-06
+            logical_date: '2026-12-06'
+            business_date: '2026-12-05'
+            run_classification: SCHEDULED
+            slo_qualifying: false
+            is_late_recovery: true
+            published_at: '2026-12-06 03:20:00+00:00'
+            slo_deadline_utc: '2026-12-06 03:00:00+00:00'
+            completeness_ok: true
+            expected_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            actual_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            enforced_safety_verdict: PASS
+            shadow_dq_verdict: PASS
+            publication_version: v-d1
+            status: SUCCESS
+            billed_bytes: 2048
+            estimated_cost_usd: 0.14
+          - run_id: r-d1-recovery
+            dag_run_id: manual__2026-12-06-rec
+            logical_date: '2026-12-06'
+            business_date: '2026-12-05'
+            run_classification: RECOVERY
+            slo_qualifying: false
+            is_late_recovery: true
+            published_at: '2026-12-06 04:00:00+00:00'
+            slo_deadline_utc: '2026-12-06 03:00:00+00:00'
+            completeness_ok: true
+            expected_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            actual_controls_json: '{"commerce_orders": 120, "weather_rows": 3}'
+            enforced_safety_verdict: PASS
+            shadow_dq_verdict: PASS
+            publication_version: v-d1r
+            status: SUCCESS
+            billed_bytes: 1000
+            estimated_cost_usd: 0.10
+          - run_id: r-d2-drill-only
+            dag_run_id: manual__2026-12-07-drill
+            logical_date: '2026-12-07'
+            business_date: '2026-12-06'
+            run_classification: DRILL
+            slo_qualifying: false
+            is_late_recovery: false
+            published_at: null
+            slo_deadline_utc: '2026-12-07 03:00:00+00:00'
+            completeness_ok: false
+            enforced_safety_verdict: FAIL
+            shadow_dq_verdict: PASS
+            publication_version: dryrun
+            status: FAILED
+            billed_bytes: 512
+            estimated_cost_usd: 0.01
+    expect:
+      rows:
+        - soak_date: '2026-12-05'
+          is_good_slo_day: true
+          scheduled_day_status: GOOD
+          shadow_dq_verdict: WARN
+          cumulative_bad_days: 0
+        - soak_date: '2026-12-06'
+          is_good_slo_day: false
+          scheduled_day_status: BAD_LATE_RECOVERY
+          late_recovery_count: 2
+          cumulative_bad_days: 1
+        - soak_date: '2026-12-07'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          drill_runs_count: 1
+          cumulative_bad_days: 2
+        - soak_date: '2026-12-08'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 3
+        - soak_date: '2026-12-09'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 4
+        - soak_date: '2026-12-10'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 5
+        - soak_date: '2026-12-11'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 6
+        - soak_date: '2026-12-12'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 7
+        - soak_date: '2026-12-13'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 8
+        - soak_date: '2026-12-14'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 9
+        - soak_date: '2026-12-15'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 10
+        - soak_date: '2026-12-16'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 11
+        - soak_date: '2026-12-17'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 12
+        - soak_date: '2026-12-18'
+          is_good_slo_day: false
+          scheduled_day_status: MISSING_METADATA
+          cumulative_bad_days: 13
