@@ -1,0 +1,627 @@
+"""Client-fake integration tests for all nine LiveSoakBoundaries methods and the DAG path."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json as json_module
+import re
+import sys
+from copy import deepcopy
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from google.api_core.exceptions import NotFound
+from google.cloud import bigquery
+
+from dataforge.incremental.batch import canonical_json
+from dataforge.incremental.source import SequenceBatch
+from dataforge.soak import live as live_module
+from dataforge.soak.live import LiveSoakBoundaries
+from tests.test_m5_soak_live import _FakeStorageClient
+from tests.test_m5_soak_skeleton import _install_airflow_sdk_stub
+
+
+class _Table:
+    def __init__(
+        self,
+        table_id: str,
+        schema: list[Any],
+        *,
+        expires: Any = None,
+        labels: dict[str, str] | None = None,
+    ) -> None:
+        self.project, self.dataset_id, self.table_id = table_id.split(".")
+        self.schema = list(schema)
+        self.expires = expires
+        self.labels = dict(labels or {})
+        self.time_partitioning: Any = None
+        self.clustering_fields: list[str] | None = None
+        self.num_rows = 0
+
+
+class _Job:
+    def __init__(self, rows: list[dict[str, Any]] | None = None, *, job_id: str) -> None:
+        self.rows = rows or []
+        self.job_id = job_id
+        self.errors = None
+        self.total_bytes_billed = 64
+        self.slot_millis = 12
+
+    def result(self, *, timeout: int) -> list[dict[str, Any]]:
+        assert timeout == 900
+        return self.rows
+
+
+class _BigQueryFake:
+    def __init__(self, project_id: str) -> None:
+        self.project_id = project_id
+        self.tables: dict[str, _Table] = {}
+        self.rows: dict[str, list[dict[str, Any]]] = {}
+        self.checkpoint = 0
+        self.pointer: dict[str, Any] | None = None
+        self.metadata_rows: dict[tuple[str, int], dict[str, Any]] = {}
+        self.query_count = 0
+
+    @staticmethod
+    def _qualified(table: Any) -> str:
+        return f"{table.project}.{table.dataset_id}.{table.table_id}"
+
+    @staticmethod
+    def _table_refs(sql: str) -> list[str]:
+        return re.findall(r"`([^`]+)`", sql)
+
+    def add_table(self, table_id: str, schema: list[Any], rows: list[dict[str, Any]] | None = None) -> _Table:
+        table = _Table(table_id, schema)
+        self.tables[table_id] = table
+        self.rows[table_id] = deepcopy(rows or [])
+        table.num_rows = len(self.rows[table_id])
+        return table
+
+    def get_table(self, table_id: str) -> _Table:
+        table = self.tables.get(table_id)
+        if table is None:
+            raise NotFound("fake table does not exist")
+        table.num_rows = len(self.rows.get(table_id, []))
+        return table
+
+    def create_table(self, table: Any, *, exists_ok: bool = False) -> _Table:
+        table_id = self._qualified(table)
+        if table_id in self.tables:
+            if exists_ok:
+                return self.tables[table_id]
+            raise RuntimeError("fake table already exists")
+        created = _Table(
+            table_id,
+            list(table.schema),
+            expires=getattr(table, "expires", None),
+            labels=dict(getattr(table, "labels", None) or {}),
+        )
+        created.time_partitioning = getattr(table, "time_partitioning", None)
+        created.clustering_fields = getattr(table, "clustering_fields", None)
+        self.tables[table_id] = created
+        self.rows[table_id] = []
+        return created
+
+    def update_table(self, table: _Table, _fields: list[str]) -> _Table:
+        self.tables[self._qualified(table)] = table
+        return table
+
+    def delete_table(self, table_id: str, *, not_found_ok: bool = False) -> None:
+        if table_id not in self.tables and not not_found_ok:
+            raise NotFound("fake table does not exist")
+        self.tables.pop(table_id, None)
+        self.rows.pop(table_id, None)
+
+    def load_table_from_json(self, rows: list[dict[str, Any]], table_id: str, *, job_config: Any) -> _Job:
+        incoming = list(rows)
+        if job_config.write_disposition == bigquery.WriteDisposition.WRITE_TRUNCATE:
+            self.rows[table_id] = incoming
+        else:
+            self.rows.setdefault(table_id, []).extend(incoming)
+        self.get_table(table_id).num_rows = len(self.rows[table_id])
+        return self._job([])
+
+    def copy_table(self, source_id: str, target_id: str, *, job_config: Any) -> _Job:
+        assert job_config.write_disposition == bigquery.WriteDisposition.WRITE_EMPTY
+        self.rows[target_id] = deepcopy(self.rows[source_id])
+        self.get_table(target_id).num_rows = len(self.rows[target_id])
+        return self._job([])
+
+    def _job(self, rows: list[dict[str, Any]] | None = None) -> _Job:
+        self.query_count += 1
+        return _Job(rows, job_id=f"fake-bq-{self.query_count}")
+
+    def query(self, sql: str, *, job_config: Any, location: str) -> _Job:
+        assert job_config.maximum_bytes_billed == 50 * 1024 * 1024 * 1024
+        assert location == "us-central1"
+        refs = self._table_refs(sql)
+        if "STRING_AGG(row_json" in sql:
+            payload = "\n".join(
+                sorted(json_module.dumps(row, sort_keys=True, separators=(",", ":"), default=str) for row in self.rows.get(refs[0], []))
+            )
+            return self._job([{"content_hash": hashlib.sha256(payload.encode()).hexdigest().upper()}])
+        if "SELECT committed_seq FROM" in sql:
+            return self._job([{"committed_seq": self.checkpoint}] if self.checkpoint else [])
+        if "raw_max_seq" in sql:
+            orders = self.rows.get(f"{self.project_id}.m_soak_raw.commerce_orders", [])
+            payments = self.rows.get(f"{self.project_id}.m_soak_raw.commerce_payment_events", [])
+            high = max([0, *(int(row.get("change_seq", 0)) for row in orders + payments)])
+            return self._job([{"raw_max_seq": high, "committed_seq": self.checkpoint}])
+        if "source_rows AS" in sql:
+            source_id, mart_id = refs[:2]
+            business_date = re.search(r"DATE\('([^']+)'\)", sql).group(1)
+            source_rows = [row for row in self.rows.get(source_id, []) if row["order_date"] == business_date and not row["is_deleted"]]
+            mart_rows = [row for row in self.rows.get(mart_id, []) if row["order_date"] == business_date]
+            return self._job([{
+                "source_order_count": len(source_rows),
+                "mart_order_count": sum(int(row["order_count"]) for row in mart_rows),
+                "source_net_sales_vnd": sum((Decimal(str(row["order_net_amount"])) for row in source_rows), Decimal(0)),
+                "mart_net_sales_vnd": sum((Decimal(str(row["net_sales_vnd"])) for row in mart_rows), Decimal(0)),
+            }])
+        if "dup_cnt" in sql:
+            rows = self.rows.get(refs[0], [])
+            keys = (
+                [row["order_id"] for row in rows]
+                if "GROUP BY order_id" in sql
+                else [(row["order_date"], row["province_id"]) for row in rows]
+            )
+            return self._job([{"dup_cnt": len(keys) - len(set(keys))}])
+        if "COUNT(*) AS cnt" in sql:
+            table_id = refs[0]
+            rows = self.rows.get(table_id, [])
+            if table_id.endswith("weather_landing"):
+                obs = re.search(r"observation_date = DATE\('([^']+)'\)", sql).group(1)
+                biz = re.search(r"business_date = DATE\('([^']+)'\)", sql).group(1)
+                count = sum(row["observation_date"] == obs and row["business_date"] == biz for row in rows)
+            else:
+                day = re.search(r"order_date = DATE\('([^']+)'\)", sql).group(1)
+                count = sum(row["order_date"] == day and not row["is_deleted"] for row in rows)
+            return self._job([{"cnt": count}])
+        if "SELECT run_id" in sql and "wap_publication_pointer" in sql:
+            return self._job([dict(self.pointer)] if self.pointer else [])
+        if "BEGIN TRANSACTION" in sql and "wap_publication_pointer" in sql:
+            self.pointer = dict(self.rows[refs[-1]][0])
+            return self._job([])
+        if "MERGE" in sql:
+            target_id, stage_id = refs[:2]
+            staged = self.rows.get(stage_id, [])
+            if target_id.endswith("commerce_checkpoints") and staged:
+                self.checkpoint = int(staged[0]["committed_seq"])
+            elif target_id.endswith("commerce_orders"):
+                self._merge(target_id, staged, "order_id")
+            elif target_id.endswith("commerce_payment_events"):
+                self._merge(target_id, staged, "payment_id")
+            elif target_id.endswith("run_metadata") and staged:
+                row = dict(staged[0])
+                self.metadata_rows[(str(row["run_id"]), int(row["attempt"]))] = row
+            return self._job([])
+        raise AssertionError(f"unhandled fake BigQuery SQL: {sql[:140]}")
+
+    def _merge(self, table_id: str, incoming: list[dict[str, Any]], key: str) -> None:
+        current = {str(row[key]): row for row in self.rows.get(table_id, [])}
+        for row in incoming:
+            current[str(row[key])] = dict(row)
+        self.rows[table_id] = list(current.values())
+        self.get_table(table_id).num_rows = len(self.rows[table_id])
+
+
+class _FakePgJournal:
+    def __init__(self) -> None:
+        self.operations: list[dict[str, Any]] = []
+        self.connection_count = 0
+
+    def append_changes(self, operations: list[dict[str, Any]], *, dsn: str) -> list[dict[str, Any]]:
+        assert dsn == "postgresql://fake"
+        self.connection_count += 1
+        self.operations.extend(deepcopy(operations))
+        return list(operations)
+
+    def read_normal_batch(
+        self,
+        committed: int,
+        *,
+        max_events: int,
+        upper_bound: int | None,
+        dsn: str,
+    ) -> SequenceBatch:
+        assert dsn == "postgresql://fake"
+        high = len(self.operations) if upper_bound is None else upper_bound
+        page = self.operations[committed:high][:max_events]
+        events = []
+        for sequence, operation in enumerate(page, start=committed + 1):
+            payload_sha = hashlib.sha256(canonical_json(operation["payload"]).encode()).hexdigest()
+            events.append(SimpleNamespace(
+                change_seq=sequence,
+                change_id=operation["change_id"],
+                source_table=operation["source_table"],
+                business_key=operation["business_key"],
+                operation=operation["operation"],
+                source_updated_at=operation["source_updated_at"],
+                business_event_at=operation["business_event_at"],
+                schema_version=1,
+                payload=operation["payload"],
+                payload_sha256=payload_sha,
+            ))
+        return SequenceBatch(tuple(events), len(self.operations) if upper_bound is None else upper_bound)
+
+
+class _FakeWeatherHttp:
+    def __init__(self, bq: _BigQueryFake, storage: _FakeStorageClient, project_id: str, bucket: str) -> None:
+        self.bq = bq
+        self.storage = storage
+        self.project_id = project_id
+        self.bucket = bucket
+        self.posts: list[dict[str, Any]] = []
+        self.lists = 0
+        self.gets: list[str] = []
+
+    def post(self, url: str, *, headers: dict[str, str], json: dict[str, Any], timeout: int) -> _FakeResponse:
+        assert headers["Authorization"] == "Bearer fake-token"
+        assert timeout == 30 and url.endswith(":run") and json == {}
+        self.posts.append({"url": url, "json": json})
+        dispatch_objects = [
+            payload["payload"]
+            for name, payload in self.storage.bucket(self.bucket).objects.items()
+            if name.startswith("manifests/weather/dispatch/") and name.endswith("/manifest.json")
+        ]
+        dispatch = json_module.loads(dispatch_objects[-1])
+        table_id = f"{self.project_id}.m_soak_raw.weather_landing"
+        schema = [
+            bigquery.SchemaField("province_id", "STRING"),
+            bigquery.SchemaField("observation_date", "DATE"),
+            bigquery.SchemaField("business_date", "DATE"),
+            bigquery.SchemaField("precipitation_mm", "FLOAT64"),
+            bigquery.SchemaField("temp_max_c", "FLOAT64"),
+            bigquery.SchemaField("source", "STRING"),
+            bigquery.SchemaField("model", "STRING"),
+            bigquery.SchemaField("request_id", "STRING"),
+            bigquery.SchemaField("source_sha256", "STRING"),
+            bigquery.SchemaField("manifest_uri", "STRING"),
+            bigquery.SchemaField("manifest_generation", "INT64"),
+            bigquery.SchemaField("landed_at", "TIMESTAMP"),
+        ]
+        weather_table = self.bq.add_table(table_id, schema, [
+            {
+                "province_id": province,
+                "observation_date": dispatch["observation_date"],
+                "business_date": dispatch["business_date"],
+                "precipitation_mm": 1.0,
+                "temp_max_c": 25.0,
+                "source": "open_meteo_era5",
+                "model": "era5",
+                "request_id": f"request-{province}",
+                "source_sha256": "a" * 64,
+                "manifest_uri": "gs://fake/bronze/weather/fake.parquet",
+                "manifest_generation": 1,
+                "landed_at": "2026-12-05T02:00:00Z",
+            }
+            for province in dispatch["provinces"]
+        ])
+        weather_table.expires = datetime.fromisoformat(dispatch["r_timestamp"].replace("Z", "+00:00"))
+        return _FakeResponse({"metadata": {"name": f"projects/{self.project_id}/locations/us-central1/jobs/m5-weather-m5token1/executions/run-a"}})
+
+    def get(self, url: str, *, headers: dict[str, str], timeout: int) -> _FakeResponse:
+        assert headers["Authorization"] == "Bearer fake-token" and timeout == 20
+        if "/executions?" in url:
+            self.lists += 1
+            return _FakeResponse({"executions": []})
+        self.gets.append(url)
+        return _FakeResponse({"conditions": [{"type": "Completed", "state": "CONDITION_SUCCEEDED"}], "succeededCount": 1, "failedCount": 0})
+
+
+class _FakeResponse:
+    status_code = 200
+
+    def __init__(self, body: dict[str, Any]) -> None:
+        self.body = body
+
+    def json(self) -> dict[str, Any]:
+        return self.body
+
+
+class _FakeLogSink:
+    def __init__(self) -> None:
+        self.entries: list[tuple[dict[str, Any], str, str]] = []
+
+    def write_payload_batch(self, entries: list[tuple[dict[str, Any], str, str]]) -> None:
+        self.entries.extend(entries)
+
+
+class _FakeDbtRunner:
+    def __init__(self, bq: _BigQueryFake, project_id: str) -> None:
+        self.bq = bq
+        self.project_id = project_id
+        self.commands: list[list[str]] = []
+
+    def __call__(self, cmd: list[str], env: dict[str, str], _target_path: Path) -> tuple[int, str, str, dict[str, Any]]:
+        self.commands.append(cmd)
+        assert "--profiles-dir" in cmd
+        assert env["DBT_PROFILES_DIR"] == cmd[cmd.index("--profiles-dir") + 1]
+        if cmd[1] == "build":
+            orders_table = f"{self.project_id}.m_soak_raw.commerce_orders"
+            weather_table = f"{self.project_id}.m_soak_raw.weather_landing"
+            grouped: dict[tuple[str, str], dict[str, Any]] = {}
+            for row in self.bq.rows.get(orders_table, []):
+                if row["is_deleted"]:
+                    continue
+                key = (str(row["order_date"]), str(row["province_id"]))
+                result = grouped.setdefault(key, {"order_date": key[0], "province_id": key[1], "order_count": 0, "net_sales_vnd": Decimal(0), "observation_date": None, "precipitation_mm": None, "temp_max_c": None})
+                result["order_count"] += 1
+                result["net_sales_vnd"] += Decimal(str(row["order_net_amount"]))
+            weather = {(str(row["business_date"]), str(row["province_id"])): row for row in self.bq.rows.get(weather_table, [])}
+            for key, row in grouped.items():
+                found = weather.get(key)
+                if found:
+                    row["observation_date"] = str(found["observation_date"])
+                    row["precipitation_mm"] = found["precipitation_mm"]
+                    row["temp_max_c"] = found["temp_max_c"]
+            relation = f"{self.project_id}.m_soak_marts.mart_soak_commerce_weather_daily"
+            schema = [
+                bigquery.SchemaField("order_date", "DATE"),
+                bigquery.SchemaField("province_id", "STRING"),
+                bigquery.SchemaField("order_count", "INT64"),
+                bigquery.SchemaField("net_sales_vnd", "NUMERIC"),
+                bigquery.SchemaField("observation_date", "DATE"),
+                bigquery.SchemaField("precipitation_mm", "FLOAT64"),
+                bigquery.SchemaField("temp_max_c", "FLOAT64"),
+            ]
+            self.bq.add_table(relation, schema, list(grouped.values()))
+            run_results = {"results": [{"relation_name": f"`{self.project_id}`.`m_soak_marts`.`mart_soak_commerce_weather_daily`", "adapter_response": {"job_id": "fake-dbt-build-job", "bytes_billed": 64, "slot_ms": 4}}]}
+        else:
+            relation = f"{self.project_id}.m_soak_marts.mart_ops_slo_daily"
+            self.bq.add_table(relation, [bigquery.SchemaField("soak_date", "DATE")], [{"soak_date": "2026-12-05"}])
+            run_results = {"results": [{"relation_name": relation, "adapter_response": {"job_id": "fake-dbt-slo-job", "bytes_billed": 8, "slot_ms": 1}}]}
+        return 0, "fake dbt success", "", run_results
+
+
+def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_module = importlib.import_module("dags.dataforge_daily_platform")
+
+    project = "demo-project"
+    token = "m5token1"
+    bucket_name = f"{project}-dataforge-m5-{token}"
+    retention = "2027-01-01T00:00:00Z"
+    storage = _FakeStorageClient()
+    bq = _BigQueryFake(project)
+    pg = _FakePgJournal()
+    http = _FakeWeatherHttp(bq, storage, project, bucket_name)
+    sink = _FakeLogSink()
+    dbt_runner = _FakeDbtRunner(bq, project)
+
+    operations = [
+        {
+            "source_table": "orders",
+            "business_key": "OD20261204-0000001",
+            "operation": "I",
+            "payload": {
+                "order_id": "OD20261204-0000001",
+                "customer_id": "CD00000042-0000001",
+                "order_date": "2026-12-04",
+                "province_id": "HCM",
+                "status": "processing",
+                "order_net_amount": "125.25",
+            },
+            "source_updated_at": "2026-12-04T09:00:00Z",
+            "business_event_at": "2026-12-04T09:00:00Z",
+            "change_id": "fake-daily-order-insert",
+        },
+        {
+            "source_table": "orders",
+            "business_key": "OD20261204-0000001",
+            "operation": "U",
+            "payload": {
+                "order_id": "OD20261204-0000001",
+                "customer_id": "CD00000042-0000001",
+                "order_date": "2026-12-04",
+                "province_id": "HCM",
+                "status": "delivered",
+                "order_net_amount": "125.25",
+            },
+            "source_updated_at": "2026-12-04T10:00:00Z",
+            "business_event_at": "2026-12-04T10:00:00Z",
+            "change_id": "fake-daily-order-update",
+        },
+        {
+            "source_table": "payment_events",
+            "business_key": "PD20261204-0000001",
+            "operation": "I",
+            "payload": {
+                "payment_id": "PD20261204-0000001",
+                "order_id": "OD20261204-0000001",
+                "payment_date": "2026-12-04",
+                "amount": "125.25",
+                "status": "success",
+                "method": "card",
+            },
+            "source_updated_at": "2026-12-04T11:00:00Z",
+            "business_event_at": "2026-12-04T11:00:00Z",
+            "change_id": "fake-daily-payment-insert",
+        },
+    ]
+
+    def fake_generator(_seed: int, business_date: date, _profile: Any) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+        assert business_date == date(2026, 12, 4)
+        return deepcopy(operations), 0, {"orders": 1}
+
+    def fake_append_changes(rows: list[dict[str, Any]], *, dsn: str) -> list[dict[str, Any]]:
+        return pg.append_changes(rows, dsn=dsn)
+
+    monkeypatch.setattr(live_module, "build_daily_operations", fake_generator)
+    monkeypatch.setattr(live_module, "seed_pg16_commerce_baseline", lambda *_args, **_kwargs: {"seeded_orders": 5, "seeded_payments": 5, "already_seeded": 1})
+    monkeypatch.setattr(live_module.op_source, "append_changes", fake_append_changes)
+    monkeypatch.setattr(live_module.op_source, "read_normal_batch", pg.read_normal_batch)
+
+    boundaries = LiveSoakBoundaries(
+        project_id=project,
+        run_token=token,
+        bucket_name=bucket_name,
+        source_dsn="postgresql://fake",
+        r_timestamp=retention,
+        soak_start_date="2026-12-05",
+        dbt_project_dir=str(tmp_path / "dbt"),
+        dbt_profiles_dir=str(tmp_path / "profiles"),
+        dbt_bin="dbt-fake",
+        storage_client=storage,
+        bigquery_client=bq,
+        cloud_run_http=http,
+        cloud_logging_sink=sink,  # type: ignore[arg-type]
+        dbt_runner=dbt_runner,
+        access_token_fn=lambda: "fake-token",
+    )
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
+    monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", "disabled")
+    monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", project)
+    monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", token)
+    monkeypatch.setenv("DATAFORGE_SOAK_R_TIMESTAMP", retention)
+    monkeypatch.setenv("DATAFORGE_HEAD_SHA", "a" * 40)
+    monkeypatch.setenv("DATAFORGE_IMAGE_DIGEST", "sha256:" + "b" * 64)
+    monkeypatch.setattr(dag_module, "require_authorized_live_boundaries", lambda: boundaries)
+    monkeypatch.setattr(dag_module, "emit_soak_structured_log", lambda payload, **_kwargs: payload)
+
+    ict = __import__("zoneinfo").ZoneInfo("Asia/Ho_Chi_Minh")
+    context = {
+        "dag_run": SimpleNamespace(
+            run_id="manual__live_fake", run_type="manual", conf={"dry_run": False}, state="success"
+        ),
+        "logical_date": datetime(2026, 12, 5, 9, 0, tzinfo=ict),
+        "params": {"dry_run": False, "dq_mode": "warn", "allow_off_slo_diagnostic": True},
+        "task_instance": SimpleNamespace(try_number=1),
+    }
+    monkeypatch.setattr(dag_module, "get_current_context", lambda: context)
+    tasks = captured["tasks"]
+
+    spec = tasks["resolve_soak_run"].fn()
+    generated = tasks["commerce_generator_daily"].fn(spec)
+    assert "operations" not in generated  # only manifest references cross XCom
+    loaded = tasks["commerce_pg16_load"].fn(generated)
+    extracted = tasks["commerce_incremental_extract_bronze"].fn(loaded)
+    weather = tasks["weather_cloud_run"].fn(spec)
+    built = tasks["dbt_candidate_build"].fn(spec, [extracted, weather])
+    gated = tasks["dq_gates_shadow"].fn(built)
+    published = tasks["wap_publish"].fn(gated)
+    metadata = tasks["write_run_metadata"].fn(spec, published)
+    notified = tasks["notify_soak_status"].fn(metadata)
+
+    assert extracted["events_extracted"] == 3
+    assert extracted["expected_controls"] == {"commerce_orders": 1, "weather_rows": 3}
+    assert weather["execution_name"].endswith("/executions/run-a")
+    assert len(http.posts) == 1
+    assert built["candidate_table"].startswith(f"{project}.m_soak_marts.candidate_")
+    assert gated["enforced_safety_verdict"] == "PASS"
+    assert gated["shadow_dq_verdict"] == "PASS"
+    assert published["wap_action"] == "PUBLISHED"
+    assert bq.pointer and bq.pointer["candidate_table"] == built["candidate_table"]
+    assert metadata["status"] == "SUCCESS"
+    assert metadata["head_sha"] == "a" * 40
+    assert metadata["image_digest"] == "sha256:" + "b" * 64
+    assert notified["event_type"] == "SOAK_HEARTBEAT"
+    assert any(name.startswith("bronze/commerce/") for name in storage.bucket(bucket_name).objects)
+    assert any("/run_id=" + spec["run_id"] + "/manifest.json" in name for name in storage.bucket(bucket_name).objects)
+    assert all(table.expires.isoformat() == "2027-01-01T00:00:00+00:00" for table in bq.tables.values())
+    assert all("--profiles-dir" in command for command in dbt_runner.commands)
+    failed_record = boundaries.persist_run_metadata(
+        {
+            **spec,
+            "attempt": 2,
+            "upstream_status": "FAILED",
+            "upstream_error": "fake upstream failure",
+        },
+        None,
+    )
+    assert failed_record["status"] == "FAILED"
+    assert bq.metadata_rows[(spec["run_id"], 2)]["error"] == "fake upstream failure"
+    assert any(entry[0]["event_type"] == "SOAK_HEARTBEAT" for entry in sink.entries)
+
+
+@pytest.mark.parametrize("event_count", (17_000, 43_000))
+def test_commerce_extraction_pages_through_measured_daily_event_counts(
+    monkeypatch: pytest.MonkeyPatch,
+    event_count: int,
+) -> None:
+    project = "demo-project"
+    business_date = date(2026, 12, 4)
+    storage = _FakeStorageClient()
+    bq = _BigQueryFake(project)
+    pg = _FakePgJournal()
+    timestamp = f"{business_date.isoformat()}T09:00:00Z"
+    pg.operations = [
+        {
+            "source_table": "orders",
+            "business_key": f"OD{business_date:%Y%m%d}-{index:07d}",
+            "operation": "I",
+            "payload": {
+                "order_id": f"OD{business_date:%Y%m%d}-{index:07d}",
+                "customer_id": "CD00000042-0000001",
+                "order_date": business_date.isoformat(),
+                "province_id": "HCM",
+                "status": "processing",
+                "order_net_amount": "125.25",
+            },
+            "source_updated_at": timestamp,
+            "business_event_at": timestamp,
+            "change_id": f"measured-{index:07d}-I",
+        }
+        for index in range(1, event_count + 1)
+    ]
+    monkeypatch.setattr(live_module.op_source, "read_normal_batch", pg.read_normal_batch)
+    boundaries = LiveSoakBoundaries(
+        project_id=project,
+        run_token="m5token1",
+        bucket_name=f"{project}-dataforge-m5-m5token1",
+        source_dsn="postgresql://fake",
+        r_timestamp="2027-01-01T00:00:00Z",
+        soak_start_date="2026-12-05",
+        storage_client=storage,
+        bigquery_client=bq,
+    )
+
+    result = boundaries.extract_bronze_commerce(
+        {
+            "run_id": f"measured-{event_count}",
+            "business_date": business_date.isoformat(),
+        },
+        {"expected_controls": {"commerce_orders": event_count, "weather_rows": 3}},
+    )
+
+    assert result["events_extracted"] == event_count
+    assert result["rows_extracted"] == event_count
+    assert len(result["batch_ids"]) == (event_count + 9_999) // 10_000
+    assert bq.checkpoint == event_count
+
+
+def test_live_run_metadata_fails_closed_without_vm_provenance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DATAFORGE_HEAD_SHA", raising=False)
+    monkeypatch.delenv("DATAFORGE_IMAGE_DIGEST", raising=False)
+    boundaries = LiveSoakBoundaries(
+        project_id="demo-project",
+        run_token="m5token1",
+        bucket_name="demo-project-dataforge-m5-m5token1",
+        r_timestamp="2027-01-01T00:00:00Z",
+        storage_client=_FakeStorageClient(),
+        bigquery_client=_BigQueryFake("demo-project"),
+    )
+
+    with pytest.raises(live_module.SoakBoundaryError, match="VM-provided head SHA and image digest"):
+        boundaries.persist_run_metadata(
+            {
+                "run_id": "a" * 24,
+                "dag_run_id": "manual__no_provenance",
+                "logical_date": "2026-12-05",
+                "business_date": "2026-12-04",
+                "dry_run": False,
+                "run_envelope": {"dry_run": False},
+            },
+            None,
+        )

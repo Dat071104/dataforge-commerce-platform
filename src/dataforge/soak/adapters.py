@@ -24,6 +24,7 @@ from dataforge.soak.platform import (
     validate_soak_dataset,
 )
 from dataforge.soak.slo_report import evaluate_run_completeness
+from dataforge.weather import CITY_LOCATIONS
 
 _GCP_PROJECT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 _SOAK_RUN_TOKEN_RE = re.compile(r"^[a-z0-9]{8}$")
@@ -359,6 +360,7 @@ class MockSoakBoundaries:
     ) -> dict[str, Any]:
         commerce_rows = 0
         weather_rows = 0
+        expected_controls = dict(envelope.get("expected_controls") or {})
         job_ids: list[str] = []
         for item in upstreams:
             if not isinstance(item, dict):
@@ -366,16 +368,28 @@ class MockSoakBoundaries:
             stage = str(item.get("stage", ""))
             if stage == "commerce_incremental_extract_bronze":
                 commerce_rows = int(item.get("rows_extracted", 0))
+                raw_expected = item.get("expected_controls")
+                if isinstance(raw_expected, dict):
+                    expected_controls.update(raw_expected)
             elif stage == "weather_cloud_run":
                 weather_rows = int(item.get("weather_rows", 0))
+                raw_expected = item.get("expected_controls")
+                if isinstance(raw_expected, dict):
+                    expected_controls.update(raw_expected)
                 if item.get("job_name"):
                     job_ids.append(str(item["job_name"]))
             if item.get("job_id"):
                 job_ids.append(str(item["job_id"]))
-        expected_controls = dict(
-            envelope.get("expected_controls")
-            or {"commerce_orders": 120, "weather_rows": 3}
-        )
+        if "commerce_orders" not in expected_controls:
+            from dataforge.generator_v2.daily import expected_daily_order_count
+            from dataforge.generator_v2.profiles import PROFILES
+            from dataforge.weather import CITY_LOCATIONS
+
+            business_date = date.fromisoformat(str(envelope["business_date"]))
+            expected_controls["commerce_orders"] = expected_daily_order_count(
+                business_date, PROFILES["daily"]
+            )
+            expected_controls.setdefault("weather_rows", len(CITY_LOCATIONS))
         actual_controls = {
             "commerce_orders": commerce_rows,
             "weather_rows": weather_rows,
@@ -399,7 +413,12 @@ class MockSoakBoundaries:
         return payload
 
     def generate_daily_commerce(self, spec: dict[str, Any]) -> dict[str, Any]:
-        expected_orders = 120
+        from dataforge.generator_v2.daily import expected_daily_order_count
+        from dataforge.generator_v2.profiles import PROFILES
+
+        expected_orders = expected_daily_order_count(
+            date.fromisoformat(str(spec["business_date"])), PROFILES["daily"]
+        )
         evaluate_pre_materialization_scalar(expected_orders, source_name="commerce_generator_daily")
         return self._record(
             "commerce_generator_daily",
@@ -407,6 +426,10 @@ class MockSoakBoundaries:
                 **spec,
                 "stage": "commerce_generator_daily",
                 "orders_generated": expected_orders,
+                "expected_controls": {
+                    "commerce_orders": expected_orders,
+                    "weather_rows": len(CITY_LOCATIONS),
+                },
                 "status": "DRY_RUN_SKELETON",
             },
         )
@@ -449,7 +472,8 @@ class MockSoakBoundaries:
                 **spec,
                 "stage": "weather_cloud_run",
                 "job_name": "m5-weather-m5token1",
-                "weather_rows": 3,
+                "weather_rows": len(CITY_LOCATIONS),
+                "expected_controls": {"weather_rows": len(CITY_LOCATIONS)},
                 "status": "DRY_RUN_SKELETON",
             },
         )
@@ -568,10 +592,7 @@ class MockSoakBoundaries:
             published_at: str | None = None
             publication_version = "unpublished"
             layer_counts = dict(spec.get("layer_counts") or {"raw": 0, "core": 0, "marts": 0, "dq": 0})
-            expected_controls = dict(
-                envelope.get("expected_controls")
-                or {"commerce_orders": 120, "weather_rows": 3}
-            )
+            expected_controls = dict(envelope.get("expected_controls") or {})
             actual_controls = dict(
                 spec.get("actual_controls") or {"commerce_orders": 0, "weather_rows": 0}
             )
@@ -812,7 +833,7 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         "slo_deadline_utc": dl_utc_str,
         "dq_mode": str(params.get("dq_mode", "warn")),
         "dry_run": bool(params.get("dry_run", True)),
-        "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+        "expected_controls": {},
         "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
         "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),
         "resolver_failed": True,

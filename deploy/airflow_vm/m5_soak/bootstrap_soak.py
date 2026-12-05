@@ -34,6 +34,7 @@ SECRET_FILE_NAMES = {
 _TOKEN_RE = re.compile(r"^[a-z0-9]{8}$")
 _PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 _START_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_HEAD_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 class SoakBootstrapError(RuntimeError):
@@ -231,8 +232,15 @@ def _compose_environment(
     cloud_enabled: str,
     soak_start_date: str = DEFAULT_SOAK_START_DATE,
     r_timestamp: str | None = None,
+    live_schedule: str = "disabled",
+    head_sha: str = "",
+    image_digest: str = "",
 ) -> dict[str, str]:
     validated_start_date = validate_soak_start_date(soak_start_date)
+    if live_schedule not in {"enabled", "disabled"}:
+        raise SoakBootstrapError("DATAFORGE_SOAK_LIVE_SCHEDULE metadata must be enabled or disabled")
+    if live_schedule == "enabled" and cloud_enabled != "true":
+        raise SoakBootstrapError("scheduled live mode requires the weather Cloud Run gate to be enabled")
     env = {
         "AIRFLOW_IMAGE": image,
         "DATAFORGE_GCP_PROJECT_ID": project_id,
@@ -241,9 +249,15 @@ def _compose_environment(
         "DATAFORGE_SOAK_EXECUTION_MODE": "authorized_vm",
         "DATAFORGE_SOAK_START_DATE": validated_start_date,
         "DATAFORGE_WEATHER_CLOUD_ENABLED": cloud_enabled,
+        "DATAFORGE_SOAK_LIVE_SCHEDULE": live_schedule,
+        "DATAFORGE_HEAD_SHA": head_sha,
+        "DATAFORGE_IMAGE_DIGEST": image_digest,
         "DATAFORGE_SECRET_DIR": SECRET_DIR.as_posix(),
         "DATAFORGE_PG_DATA_DIR": PG_DATA_DIR.as_posix(),
         "DATAFORGE_AIRFLOW_LOGS_DIR": AIRFLOW_LOGS_DIR.as_posix(),
+        "DATAFORGE_DBT_PROFILES_DIR": "/opt/dataforge/dbt/dataforge",
+        "DBT_DATAFORGE_PROJECT_ID": project_id,
+        "DBT_DATAFORGE_LOCATION": "us-central1",
         "PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
         "HOME": os.environ.get("HOME", "/root"),
     }
@@ -327,6 +341,13 @@ def _start() -> None:
     _verify_filesystems()
     _write_secret_files(secret_values)
     r_timestamp = _metadata("instance/attributes/soak-r-timestamp", optional=True)
+    live_schedule = _metadata("instance/attributes/dataforge-soak-live-schedule", optional=True) or "disabled"
+    head_sha = _metadata("instance/attributes/dataforge-head-sha", optional=True) or ""
+    if not _HEAD_SHA_RE.fullmatch(head_sha):
+        raise SoakBootstrapError("VM metadata missing a valid dataforge-head-sha")
+    image_digest = "sha256:" + image.rsplit("@", 1)[-1].removeprefix("sha256:")
+    if not re.fullmatch(r"[0-9a-f]{64}", image_digest):
+        raise SoakBootstrapError("Airflow image metadata does not contain a valid sha256 digest")
     runtime_env = _compose_environment(
         project_id=project_id,
         email=email,
@@ -335,6 +356,9 @@ def _start() -> None:
         cloud_enabled=cloud_enabled,
         soak_start_date=soak_start_date,
         r_timestamp=r_timestamp,
+        live_schedule=live_schedule,
+        head_sha=head_sha,
+        image_digest=image_digest,
     )
     try:
         _run_compose(["up", "--detach", "--remove-orphans", "--no-build", "postgres"], runtime_env)

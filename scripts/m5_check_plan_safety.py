@@ -146,7 +146,7 @@ def _matches_any(address: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
 
 def _planned_script_sha(script_path: Path, ref: str | None) -> str:
     if not ref:
-        return hashlib.sha256(script_path.read_bytes()).hexdigest()
+        raise ValueError("a git ref is required to hash a reviewed startup script")
     relative = script_path.relative_to(REPO_ROOT).as_posix()
     result = subprocess.run(
         ["git", "show", f"{ref}:{relative}"],
@@ -166,6 +166,47 @@ def _nested_list(value: Any, *keys: str) -> Any:
             return None
         current = current[0].get(key)
     return current
+
+
+def _configuration_resource(plan_doc: dict[str, Any], address: str) -> dict[str, Any] | None:
+    """Find a resource's configuration node, including resources nested in child modules."""
+    config = plan_doc.get("configuration")
+    root_module = config.get("root_module") if isinstance(config, dict) else None
+    target = address.removesuffix("[0]")
+
+    def visit(module: Any) -> dict[str, Any] | None:
+        if not isinstance(module, dict):
+            return None
+        resources = module.get("resources") or []
+        if isinstance(resources, list):
+            for resource in resources:
+                if isinstance(resource, dict) and resource.get("address") == target:
+                    return resource
+        children = module.get("module_calls") or {}
+        if isinstance(children, dict):
+            for child in children.values():
+                found = visit(child.get("module") if isinstance(child, dict) else None)
+                if found is not None:
+                    return found
+        return None
+
+    return visit(root_module)
+
+
+def _canonical_whitespace(value: str) -> str:
+    return re.sub(r"\s+", " ", value.strip())
+
+
+def _aware_r_timestamp(value: Any) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        from datetime import datetime
+
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() is not None
 
 
 def _expected_action(address: str, stage: str) -> set[tuple[str, ...]] | None:
@@ -207,6 +248,7 @@ def _check_plan_contract(
     notification_channel: str | None,
     ci_pr_member: str | None,
     compute_service_agent_member: str | None,
+    head_sha: str | None,
     ref: str | None,
 ) -> list[str]:
     errors: list[str] = []
@@ -217,6 +259,21 @@ def _check_plan_contract(
         change = item.get("change")
         raw_after = change.get("after") if isinstance(change, dict) else None
         after_by_address[address] = raw_after if isinstance(raw_after, dict) else {}
+
+    required_addresses = {
+        "google_compute_instance.soak_airflow[0]",
+        "google_compute_disk.soak_data[0]",
+        "google_storage_bucket.soak_data[0]",
+        "google_cloud_run_v2_job.weather[0]",
+        "google_project_iam_custom_role.weather_job_runner[0]",
+        "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]",
+        'google_logging_metric.soak["dq_failure"]',
+        'google_logging_metric.soak["heartbeat"]',
+        'google_logging_metric.soak["cost"]',
+    }
+    present_addresses = {str(item.get("address", "")) for item in changes}
+    if stage in {"c2", "d"} and required_addresses - present_addresses:
+        errors.append(f"c2/d plan omits required M5 runtime resources: {sorted(required_addresses - present_addresses)}")
 
     for item in changes:
         address = str(item.get("address", ""))
@@ -240,15 +297,30 @@ def _check_plan_contract(
 
     vm_addr = "google_compute_instance.soak_airflow[0]"
     vm = after_by_address.get(vm_addr)
-    if vm is not None:
+    if vm is None:
+        errors.append(f"c2/d requires {vm_addr} in the plan")
+    else:
         raw_metadata = vm.get("metadata")
         metadata: dict[str, Any] = raw_metadata if isinstance(raw_metadata, dict) else {}
         if vm.get("machine_type") != "e2-standard-2":
             errors.append(f"{vm_addr} machine_type must remain e2-standard-2")
+        token = str(metadata.get("dataforge-soak-token") or "")
+        if not token or vm.get("tags") != [f"dataforge-m5-{token}"]:
+            errors.append(f"{vm_addr} tags must contain only the run-scoped M5 network tag")
+        if vm.get("can_ip_forward") is not False:
+            errors.append(f"{vm_addr} can_ip_forward must remain false")
+        shielded = vm.get("shielded_instance_config") or []
+        if any(
+            _nested_list(shielded, field) is not True
+            for field in ("enable_secure_boot", "enable_vtpm", "enable_integrity_monitoring")
+        ):
+            errors.append(f"{vm_addr} requires Secure Boot, vTPM and integrity monitoring")
         if metadata.get("block-project-ssh-keys") != "TRUE":
             errors.append(f"{vm_addr} requires block-project-ssh-keys=TRUE")
         if metadata.get("enable-oslogin") != "TRUE":
             errors.append(f"{vm_addr} requires enable-oslogin=TRUE")
+        if "ssh-keys" in metadata or "serial-port-enable" in metadata:
+            errors.append(f"{vm_addr} must not set ssh-keys or enable the serial console in metadata")
         if vm.get("desired_status") not in (None, "TERMINATED"):
             errors.append(f"{vm_addr} desired_status must not start the VM")
         networks = vm.get("network_interface") or []
@@ -259,6 +331,8 @@ def _check_plan_contract(
         if not expected_sa or vm_sa != expected_sa:
             errors.append(f"{vm_addr} must use the planned M5 Airflow service account")
         scheduling = vm.get("scheduling") or []
+        if _nested_list(scheduling, "instance_termination_action") != "STOP":
+            errors.append(f"{vm_addr} termination action must be STOP")
         run_duration = _nested_list(scheduling, "max_run_duration")
         seconds = _nested_list(run_duration, "seconds") if isinstance(run_duration, list) else None
         if seconds != 14400:
@@ -267,12 +341,41 @@ def _check_plan_contract(
             errors.append(f"{vm_addr} must not attach a schedule in c2")
         if stage == "c2" and metadata.get("dataforge-weather-cloud-enabled") != "false":
             errors.append(f"{vm_addr} must keep the weather execution gate false in c2")
+        if stage == "c2" and metadata.get("dataforge-soak-live-schedule") != "disabled":
+            errors.append(f"{vm_addr} must keep DATAFORGE_SOAK_LIVE_SCHEDULE disabled in c2")
         if stage == "c2" and metadata.get("dataforge-vm-mode") != "runtime":
             errors.append(f"{vm_addr} must be runtime mode in c2")
+        if stage == "d" and (
+            metadata.get("dataforge-weather-cloud-enabled") != "true"
+            or metadata.get("dataforge-soak-live-schedule") != "enabled"
+        ):
+            errors.append(f"{vm_addr} stage d must activate weather and scheduled live execution")
+        if metadata.get("dataforge-vm-mode") == "runtime":
+            data_disk = after_by_address.get("google_compute_disk.soak_data[0]") or {}
+            disk_link = data_disk.get("self_link")
+            attached_disks = vm.get("attached_disk") or []
+            if (
+                not isinstance(disk_link, str)
+                or not any(
+                    isinstance(disk, dict)
+                    and disk.get("device_name") == "dataforge-soak-data"
+                    and disk.get("source") == disk_link
+                    for disk in attached_disks
+                )
+            ):
+                errors.append(f"{vm_addr} must attach the planned persistent M5 data disk")
+        if not _aware_r_timestamp(metadata.get("soak-r-timestamp")):
+            errors.append(f"{vm_addr} requires an absolute configured soak-r-timestamp")
         if airflow_digest and metadata.get("dataforge-airflow-image") != airflow_digest:
             errors.append(f"{vm_addr} Airflow image does not match --airflow-digest")
         if not airflow_digest:
             errors.append("c2/d requires --airflow-digest")
+        if not head_sha:
+            errors.append("c2/d requires --head-sha from the reviewed build receipt")
+        elif re.fullmatch(r"[0-9a-f]{40}", head_sha) is None:
+            errors.append("--head-sha must be a lowercase 40-character git SHA")
+        elif metadata.get("dataforge-head-sha") != head_sha:
+            errors.append(f"{vm_addr} head SHA does not match --head-sha")
         if metadata.get("dataforge-vm-mode") == "runtime":
             build_keys = [k for k, value in metadata.items() if k.startswith("dataforge-build-") and value is not None]
             if build_keys:
@@ -286,7 +389,7 @@ def _check_plan_contract(
             actual_script = metadata.get("startup-script")
             actual_sha = hashlib.sha256(actual_script.encode("utf-8")).hexdigest() if isinstance(actual_script, str) else ""
             if actual_sha != expected_sha:
-                errors.append(f"{vm_addr} startup-script does not match git ref {ref or 'working tree'}")
+                errors.append(f"{vm_addr} startup-script does not match git ref {ref}")
 
     for address, item in ((str(i.get("address", "")), i) for i in changes):
         change = item.get("change") or {}
@@ -322,9 +425,74 @@ def _check_plan_contract(
                 errors.append(f"{address} image does not match --weather-digest")
             if not weather_digest:
                 errors.append("c2/d requires --weather-digest")
+            vm = after_by_address.get("google_compute_instance.soak_airflow[0]") or {}
+            vm_metadata = vm.get("metadata") or {}
+            token = str(vm_metadata.get("dataforge-soak-token") or "")
+            bucket_name = (after_by_address.get("google_storage_bucket.soak_data[0]") or {}).get("name")
+            job_env = {
+                str(entry.get("name")): entry.get("value")
+                for entry in (container.get("env") or [])
+                if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+            }
+            expected_env = {
+                "DATAFORGE_SOAK_BUCKET": bucket_name,
+                "DATAFORGE_SOAK_RAW_DATASET": "m_soak_raw",
+                "DATAFORGE_SOAK_DQ_DATASET": "m_soak_dq",
+                "DATAFORGE_SOAK_R_TIMESTAMP": vm_metadata.get("soak-r-timestamp"),
+            }
+            if len(job_env) != len(container.get("env") or []) or job_env != expected_env:
+                errors.append(f"{address} env must use only the planned M5 bucket, datasets and R timestamp")
+            if any(
+                isinstance(entry, dict) and entry.get("value_source")
+                for entry in (container.get("env") or [])
+            ):
+                errors.append(f"{address} env must use literal plan values, without secret/dynamic value sources")
+            if not bucket_name or not token or bucket_name != f"{after.get('project')}-dataforge-m5-{token}":
+                errors.append(f"{address} must target the run-scoped M5 bucket")
+            if not _aware_r_timestamp(job_env.get("DATAFORGE_SOAK_R_TIMESTAMP")):
+                errors.append(f"{address} requires the absolute configured R timestamp")
+            for token_key in ("run_execution_token", "start_execution_token"):
+                if after.get(token_key) is not None or (change.get("after_unknown") or {}).get(token_key):
+                    errors.append(f"{address} must not set {token_key}")
+
+        if address.startswith('google_logging_metric.soak['):
+            metric_key_match = re.search(r'\["([a-z_]+)"\]$', address)
+            metric_key = metric_key_match.group(1) if metric_key_match else ""
+            vm = after_by_address.get("google_compute_instance.soak_airflow[0]") or {}
+            vm_metadata = vm.get("metadata") or {}
+            token = str(vm_metadata.get("dataforge-soak-token") or "")
+            project = str(after.get("project") or "")
+            event_filter = {
+                "dq_failure": '(jsonPayload.event_type="DQ_GATE_FAILED" OR jsonPayload.event_type="SOAK_DEADLINE_MISSED")',
+                "heartbeat": 'jsonPayload.event_type="SOAK_HEARTBEAT"',
+                "cost": 'jsonPayload.event_type="SOAK_COST_EVENT"',
+            }.get(metric_key)
+            expected_filter = (
+                f'logName="projects/{project}/logs/dataforge-m5-{token}"\n'
+                f"AND {event_filter}\nAND jsonPayload.phase=\"m5\""
+                if event_filter and project and token
+                else ""
+            )
+            if (
+                not expected_filter
+                or after.get("name") != f"m5_{token}_{metric_key}"
+                or _canonical_whitespace(str(after.get("filter") or ""))
+                != _canonical_whitespace(expected_filter)
+            ):
+                errors.append(f"{address} name/filter must match the exact M5 {metric_key or 'unknown'} metric contract")
         if address == "google_project_iam_custom_role.weather_job_runner[0]":
-            if set(after.get("permissions") or []) != {"run.jobs.run", "run.executions.get"}:
-                errors.append(f"{address} permissions must equal run.jobs.run and run.executions.get")
+            vm_metadata = (after_by_address.get("google_compute_instance.soak_airflow[0]") or {}).get("metadata") or {}
+            token = str(vm_metadata.get("dataforge-soak-token") or "")
+            if not token or after.get("role_id") != f"m5WeatherRun{token}":
+                errors.append(f"{address} role_id must be the exact run-scoped M5 weather role id")
+            if set(after.get("permissions") or []) != {
+                "run.jobs.run",
+                "run.executions.get",
+                "run.executions.list",
+            }:
+                errors.append(
+                    f"{address} permissions must equal run.jobs.run, run.executions.get and run.executions.list"
+                )
         if address == "google_project_iam_custom_role.schedule_start_stop[0]":
             if set(after.get("permissions") or []) != {"compute.instances.start", "compute.instances.stop"}:
                 errors.append(f"{address} permissions must equal compute.instances.start and compute.instances.stop")
@@ -371,7 +539,36 @@ def _check_plan_contract(
             suffix = address.split(".", 2)[-1].split("[", 1)[0]
             expected_role = role_by_address.get(suffix)
             if address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
-                expected_role = (after_by_address.get("google_project_iam_custom_role.weather_job_runner[0]") or {}).get("name")
+                role_unknown = (change.get("after_unknown") or {}).get("role") is True
+                role_resource_address = "google_project_iam_custom_role.weather_job_runner[0]"
+                role_resource = next(
+                    (candidate for candidate in changes if candidate.get("address") == role_resource_address),
+                    None,
+                )
+                role_resource_change = role_resource.get("change") or {} if isinstance(role_resource, dict) else {}
+                role_resource_after = role_resource_change.get("after") or {}
+                vm_metadata = (after_by_address.get(vm_addr) or {}).get("metadata") or {}
+                expected_role_id = f"m5WeatherRun{vm_metadata.get('dataforge-soak-token', '')}"
+                role_configuration = _configuration_resource(plan_doc, address)
+                expressions = role_configuration.get("expressions") or {} if role_configuration else {}
+                role_expression = expressions.get("role") or {}
+                role_references = role_expression.get("references") or []
+                exact_reference = f"{role_resource_address}.name"
+                if role_unknown:
+                    created_same_plan = (
+                        tuple(role_resource_change.get("actions") or ()) == ("create",)
+                        and role_resource_after.get("role_id") == expected_role_id
+                        and set(role_resource_after.get("permissions") or [])
+                        == {"run.jobs.run", "run.executions.get", "run.executions.list"}
+                        and role_resource_after.get("project") == after.get("project")
+                    )
+                    if not created_same_plan or exact_reference not in role_references:
+                        errors.append(
+                            f"{address} may have an unknown role only when it references the exact same-plan M5 custom role"
+                        )
+                    expected_role = ""
+                else:
+                    expected_role = (after_by_address.get(role_resource_address) or {}).get("name")
             if address == "google_compute_instance_iam_member.schedule_service_agent[0]":
                 expected_role = (after_by_address.get("google_project_iam_custom_role.schedule_start_stop[0]") or {}).get("name")
             if role != expected_role or member != expected_member:
@@ -383,6 +580,19 @@ def _check_plan_contract(
                 errors.append("c2/d requires --notification-channel to validate alert routing")
             elif channels != [notification_channel]:
                 errors.append(f"notification channel is not allowlisted for {address}")
+
+    expected_metrics = {
+        'google_logging_metric.soak["dq_failure"]',
+        'google_logging_metric.soak["heartbeat"]',
+        'google_logging_metric.soak["cost"]',
+    }
+    present_metrics = {
+        str(item.get("address", ""))
+        for item in changes
+        if str(item.get("address", "")).startswith("google_logging_metric.soak[")
+    }
+    if expected_metrics - present_metrics:
+        errors.append(f"c2/d requires all three M5 logging metrics: missing {sorted(expected_metrics - present_metrics)}")
 
     return errors
 
@@ -396,7 +606,8 @@ def check_plan_safety(
     notification_channel: str | None = None,
     ci_pr_member: str | None = None,
     compute_service_agent_member: str | None = None,
-    ref: str | None = None,
+    head_sha: str | None = None,
+    ref: str | None = "HEAD",
 ) -> list[str]:
     """Return invariant violations found in a Terraform plan JSON object."""
     violations: list[str] = []
@@ -556,7 +767,11 @@ def check_plan_safety(
                     violations.append(
                         f"{address} must omit metadata['dataforge-airflow-image'] in stage {stage}"
                     )
-                expected_sha = hashlib.sha256(_BUILD_SCRIPT_PATH.read_bytes()).hexdigest()
+                try:
+                    expected_sha = _planned_script_sha(_BUILD_SCRIPT_PATH, ref)
+                except ValueError as exc:
+                    violations.append(str(exc))
+                    expected_sha = ""
                 actual_sha = (
                     hashlib.sha256(startup_script.encode("utf-8")).hexdigest()
                     if isinstance(startup_script, str)
@@ -581,7 +796,11 @@ def check_plan_safety(
                         violations.append(
                             f"{address} forbids stage c1 build metadata keys in stage {stage}: {build_keys}"
                         )
-                    expected_rt_sha = hashlib.sha256(_RUNTIME_SCRIPT_PATH.read_bytes()).hexdigest()
+                    try:
+                        expected_rt_sha = _planned_script_sha(_RUNTIME_SCRIPT_PATH, ref)
+                    except ValueError as exc:
+                        violations.append(str(exc))
+                        expected_rt_sha = ""
                     actual_rt_sha = (
                         hashlib.sha256(startup_script.encode("utf-8")).hexdigest()
                         if isinstance(startup_script, str)
@@ -644,6 +863,7 @@ def check_plan_safety(
                 notification_channel=notification_channel,
                 ci_pr_member=ci_pr_member,
                 compute_service_agent_member=compute_service_agent_member,
+                head_sha=head_sha,
                 ref=ref,
             )
         )
@@ -664,10 +884,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--notification-channel", help="Exact existing Monitoring channel allowed for M5 alerts")
     parser.add_argument("--ci-pr-member", help="Exact existing W9 service account allowed on the CI scratch dataset")
     parser.add_argument("--compute-service-agent-member", help="Exact existing Compute Engine service-agent member for the schedule binding")
+    parser.add_argument("--head-sha", help="Exact 40-hex source commit recorded in runtime VM metadata")
     parser.add_argument("--ref", help="Git ref supplying the startup script whose hash is approved")
     args = parser.parse_args(argv)
-    if args.stage in {"c2", "d"} and not args.ref:
-        print("PLAN_SAFETY_FAIL: c2/d require --ref so startup-script bytes come from an immutable git ref", file=sys.stderr)
+    if args.stage in {"c1", "c1r", "c2", "d"} and not args.ref:
+        print("PLAN_SAFETY_FAIL: staged VM checks require --ref so startup-script bytes come from an immutable git ref", file=sys.stderr)
+        return 1
+    if args.stage in {"c2", "d"} and not args.head_sha:
+        print("PLAN_SAFETY_FAIL: c2/d require --head-sha from the reviewed build receipt", file=sys.stderr)
         return 1
     doc = json.loads(args.plan_json.read_text(encoding="utf-8"))
     violations = check_plan_safety(
@@ -678,6 +902,7 @@ def main(argv: list[str] | None = None) -> int:
         notification_channel=args.notification_channel,
         ci_pr_member=args.ci_pr_member,
         compute_service_agent_member=args.compute_service_agent_member,
+        head_sha=args.head_sha,
         ref=args.ref,
     )
     if violations:

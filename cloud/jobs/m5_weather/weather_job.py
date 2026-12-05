@@ -47,7 +47,7 @@ QUERY_TIMEOUT_SECONDS = 900
 _BUCKET_RE = re.compile(r"^([a-z][a-z0-9-]{4,28}[a-z0-9])-dataforge-m5-([a-z0-9]{8})$")
 _ALLOWED_SOAK_RAW_DATASET = "m_soak_raw"
 _ALLOWED_SOAK_DQ_DATASET = "m_soak_dq"
-_DEFAULT_R_DAYS = 21
+_RUN_ID_RE = re.compile(r"^[0-9a-f]{24}$")
 
 PARQUET_SCHEMA = pa.schema(
     [
@@ -117,12 +117,11 @@ def _sha256(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def parse_r_expiration(raw_value: str | None = None, *, now: datetime | None = None) -> datetime:
-    """Resolve the absolute R table expiration timestamp (defaults safely to now + 21d)."""
+def parse_r_expiration(raw_value: str | None = None) -> datetime:
+    """Resolve the required absolute R table expiration timestamp from config."""
     cleaned = (raw_value or "").strip()
     if not cleaned:
-        ref = now or datetime.now(timezone.utc)
-        return ref + timedelta(days=_DEFAULT_R_DAYS)
+        raise M5WeatherJobError("DATAFORGE_SOAK_R_TIMESTAMP is required for the M5 weather job")
     try:
         parsed = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
     except ValueError as exc:
@@ -204,8 +203,13 @@ def validate_provinces(raw: str | list[str] | tuple[str, ...]) -> list[str]:
     return provinces
 
 
-def dispatch_manifest_object_name(dispatch_date: date) -> str:
-    return f"manifests/weather/dispatch/dispatch_date={dispatch_date.isoformat()}/manifest.json"
+def dispatch_manifest_object_name(dispatch_date: date, business_date: date, run_id: str) -> str:
+    if not _RUN_ID_RE.fullmatch(run_id):
+        raise M5WeatherJobError("dispatch run_id must be a 24-character lowercase hex key")
+    return (
+        f"manifests/weather/dispatch/dispatch_date={dispatch_date.isoformat()}"
+        f"/business_date={business_date.isoformat()}/run_id={run_id}/manifest.json"
+    )
 
 
 def _read_dispatch_manifest(
@@ -213,30 +217,54 @@ def _read_dispatch_manifest(
     *,
     dispatch_date: date,
     today: date,
-) -> tuple[date, date, list[str], datetime | None]:
-    object_name = dispatch_manifest_object_name(dispatch_date)
+) -> tuple[date, date, list[str], datetime, str, datetime]:
+    prefix = f"manifests/weather/dispatch/dispatch_date={dispatch_date.isoformat()}/"
     try:
-        blob = bucket.blob(object_name)
-        blob.reload()
-        doc = json.loads(blob.download_as_bytes())
+        blobs = list(bucket.list_blobs(prefix=prefix))
     except Exception as exc:
-        if type(exc).__name__ == "NotFound" or getattr(exc, "code", None) == 404:
-            raise M5WeatherJobError(
-                "DAG-written M5 weather dispatch manifest is required; refusing to infer business_date"
-            ) from None
-        raise M5WeatherJobError(f"failed to read weather dispatch manifest {object_name}: {exc}") from exc
-
-    if not isinstance(doc, dict):
-        raise M5WeatherJobError("weather dispatch manifest must be a JSON object")
+        raise M5WeatherJobError(f"failed to list DAG-written weather dispatch manifests: {exc}") from exc
+    candidates: list[tuple[datetime, dict[str, Any]]] = []
+    for blob in blobs:
+        object_name = str(getattr(blob, "name", ""))
+        if not object_name.endswith("/manifest.json"):
+            continue
+        try:
+            blob.reload()
+            raw_doc = json.loads(blob.download_as_bytes())
+        except Exception as exc:
+            raise M5WeatherJobError(f"failed to read weather dispatch manifest {object_name}: {exc}") from exc
+        if not isinstance(raw_doc, dict):
+            raise M5WeatherJobError("weather dispatch manifest must be a JSON object")
+        if raw_doc.get("dispatch_date") != dispatch_date.isoformat():
+            raise M5WeatherJobError("dispatch manifest path/date mismatch")
+        run_id = str(raw_doc.get("run_id", ""))
+        if not _RUN_ID_RE.fullmatch(run_id):
+            raise M5WeatherJobError("dispatch manifest has an invalid run_id")
+        created_raw = str(raw_doc.get("dispatch_created_at", ""))
+        try:
+            created_at = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise M5WeatherJobError("dispatch manifest has an invalid dispatch_created_at") from exc
+        if created_at.tzinfo is None:
+            raise M5WeatherJobError("dispatch_created_at must be timezone-aware")
+        candidates.append((created_at.astimezone(timezone.utc), raw_doc))
+    if not candidates:
+        raise M5WeatherJobError(
+            "DAG-written M5 weather dispatch manifest is required; refusing to infer business_date"
+        )
+    dispatch_created_at, doc = max(candidates, key=lambda pair: pair[0])
     obs_date = validate_observation_date(str(doc.get("observation_date", "")), today=today)
-    raw_biz = str(doc.get("business_date") or obs_date.isoformat())
+    raw_biz = str(doc.get("business_date", ""))
     try:
         biz_date = date.fromisoformat(raw_biz)
     except ValueError as exc:
         raise M5WeatherJobError(f"invalid business_date in dispatch manifest: {raw_biz!r}") from exc
+    if object_name != dispatch_manifest_object_name(dispatch_date, biz_date, run_id):
+        raise M5WeatherJobError("dispatch manifest path must include its business_date and run_id")
     provinces = validate_provinces(doc.get("provinces") or ["HCM", "HN", "DN"])
-    r_exp = parse_r_expiration(doc.get("r_timestamp")) if doc.get("r_timestamp") else None
-    return obs_date, biz_date, provinces, r_exp
+    r_exp = parse_r_expiration(str(doc.get("r_timestamp", "")))
+    run_id = str(doc["run_id"])
+    return obs_date, biz_date, provinces, r_exp, run_id, dispatch_created_at
 
 
 def _upload_if_absent(
@@ -399,19 +427,11 @@ def run_m5_weather_job(
         storage_client = storage.Client(project=config.project_id)
     bucket = storage_client.bucket(config.bucket)
 
-    obs_date, biz_date, provinces, manifest_r = _read_dispatch_manifest(
+    obs_date, biz_date, provinces, manifest_r, run_id, _dispatch_created_at = _read_dispatch_manifest(
         bucket, dispatch_date=today_hcm, today=today_hcm
     )
-    if manifest_r is not None:
-        config = M5WeatherConfig(
-            project_id=config.project_id,
-            run_token=config.run_token,
-            bucket=config.bucket,
-            raw_dataset=config.raw_dataset,
-            dq_dataset=config.dq_dataset,
-            r_expiration=manifest_r,
-            region=config.region,
-        )
+    if manifest_r != config.r_expiration:
+        raise M5WeatherJobError("dispatch manifest R does not match DATAFORGE_SOAK_R_TIMESTAMP")
 
     with TemporaryDirectory(prefix="m5_weather_") as tmp_dir:
         scratch = Path(tmp_dir)
@@ -530,6 +550,7 @@ def run_m5_weather_job(
         USING `{stage_table_id}` AS src
         ON target.province_id = src.province_id
            AND target.observation_date = src.observation_date
+           AND target.business_date = src.business_date
            AND target.source = src.source
            AND target.model = src.model
         WHEN MATCHED THEN UPDATE SET
@@ -562,6 +583,8 @@ def run_m5_weather_job(
         "region": config.region,
         "bucket": config.bucket,
         "landing_table": config.landing_table,
+        "run_id": run_id,
+        "execution_id": os.environ.get("CLOUD_RUN_EXECUTION", ""),
         "observation_date": obs_date.isoformat(),
         "business_date": biz_date.isoformat(),
         "provinces": provinces,
@@ -576,7 +599,10 @@ def run_m5_weather_job(
     _upload_if_absent(
         bucket,
         bucket_name=config.bucket,
-        object_name=f"manifests/weather/executions/observation_date={obs_date.isoformat()}/request_id={request_id}/landing_receipt.json",
+        object_name=(
+            f"manifests/weather/executions/business_date={biz_date.isoformat()}"
+            f"/run_id={run_id}/landing_receipt.json"
+        ),
         payload=_canonical_json(receipt),
         content_type="application/json",
     )

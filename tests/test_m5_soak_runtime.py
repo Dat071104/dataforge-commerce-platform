@@ -91,7 +91,15 @@ def test_b_r1_b_r3_small_end_to_end_dag_dry_run_and_cli(
     )
     required_props = {p["name"] for p in contract["schema"][0]["properties"] if p.get("required")}
     assert required_props.issubset(meta.keys())
-    assert json.loads(meta["actual_controls_json"]) == {"commerce_orders": 120, "weather_rows": 3}
+    from dataforge.generator_v2.daily import expected_daily_order_count
+    from dataforge.generator_v2.profiles import PROFILES
+    from dataforge.weather import CITY_LOCATIONS
+
+    expected_local_orders = expected_daily_order_count(date.fromisoformat(spec["business_date"]), PROFILES["daily"])
+    assert json.loads(meta["actual_controls_json"]) == {
+        "commerce_orders": expected_local_orders,
+        "weather_rows": len(CITY_LOCATIONS),
+    }
 
     assert platform.main(["--dry-run", "--logical-date", "2026-12-05"]) == 0
     cli_payload = json.loads(capsys.readouterr().out)

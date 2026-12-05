@@ -5,13 +5,19 @@ from __future__ import annotations
 import importlib
 import json
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from cloud.jobs.m5_weather.weather_job import M5WeatherJobError, _read_dispatch_manifest
+from cloud.jobs.m5_weather.weather_job import (
+    M5WeatherJobError,
+    _read_dispatch_manifest,
+    dispatch_manifest_object_name,
+    parse_r_expiration,
+)
 from dataforge.soak.adapters import (
     SoakBoundaryError,
     emit_soak_structured_log,
@@ -19,11 +25,159 @@ from dataforge.soak.adapters import (
 )
 from dataforge.soak.live import (
     LiveSoakBoundaries,
+    _medium_order_net_amounts,
+    parse_soak_relation_name,
     resolve_r_expiration,
     validate_soak_object_name,
     validate_soak_table_id,
 )
 from tests.test_m5_soak_skeleton import _install_airflow_sdk_stub
+
+
+class _FakePreconditionFailed(Exception):
+    code = 412
+
+
+class _FakeNotFound(Exception):
+    code = 404
+
+
+class _FakeBlob:
+    def __init__(self, bucket: "_FakeBucket", name: str) -> None:
+        self.bucket = bucket
+        self.name = name
+        self.generation: int | None = None
+        self.size: int | None = None
+        self.crc32c: str | None = None
+        self.metadata: dict[str, str] | None = None
+
+    def reload(self) -> None:
+        stored = self.bucket.objects.get(self.name)
+        if stored is None:
+            raise _FakeNotFound()
+        self.generation = stored["generation"]
+        self.size = len(stored["payload"])
+        self.crc32c = "fake-crc"
+        self.metadata = stored["metadata"]
+
+    def download_as_bytes(self) -> bytes:
+        self.reload()
+        return self.bucket.objects[self.name]["payload"]
+
+    def upload_from_string(
+        self,
+        payload: bytes,
+        *,
+        content_type: str,
+        if_generation_match: int,
+        checksum: str,
+    ) -> None:
+        del content_type, checksum
+        if if_generation_match != 0:
+            raise AssertionError("fake storage only permits create-only writes")
+        if self.name in self.bucket.objects:
+            raise _FakePreconditionFailed()
+        self.bucket.generation += 1
+        self.bucket.objects[self.name] = {
+            "generation": self.bucket.generation,
+            "payload": payload if isinstance(payload, bytes) else payload.encode(),
+            "metadata": dict(self.metadata or {}),
+        }
+        self.reload()
+
+
+class _FakeBucket:
+    def __init__(self) -> None:
+        self.objects: dict[str, dict[str, Any]] = {}
+        self.generation = 1000
+
+    def blob(self, name: str, generation: int | None = None) -> _FakeBlob:
+        del generation
+        return _FakeBlob(self, name)
+
+
+class _FakeStorageClient:
+    def __init__(self) -> None:
+        self._buckets: dict[str, _FakeBucket] = {}
+
+    def bucket(self, name: str) -> _FakeBucket:
+        return self._buckets.setdefault(name, _FakeBucket())
+
+
+class _FakeQueryJob:
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self._rows = rows
+        self.job_id = "fake-weather-count-job"
+        self.total_bytes_billed = 0
+        self.slot_millis = 0
+
+    def result(self, *, timeout: int) -> list[dict[str, Any]]:
+        assert timeout == 900
+        return self._rows
+
+
+class _FakeBigQueryClient:
+    def query(self, sql: str, *, job_config: object, location: str) -> _FakeQueryJob:
+        del job_config, location
+        assert "m_soak_raw.weather_landing" in sql
+        return _FakeQueryJob([{"cnt": 3}])
+
+
+class _FakeResponse:
+    status_code = 200
+
+    def __init__(self, body: dict[str, Any]) -> None:
+        self.body = body
+
+    def json(self) -> dict[str, Any]:
+        return self.body
+
+
+class _FakeCloudRunHttp:
+    def __init__(self) -> None:
+        self.posts: list[dict[str, Any]] = []
+        self.execution_gets: list[str] = []
+        self.list_gets = 0
+        self.executions: list[dict[str, Any]] = []
+
+    def post(self, url: str, *, headers: dict[str, str], json: dict[str, Any], timeout: int) -> _FakeResponse:
+        del headers
+        assert timeout == 30
+        assert url.endswith(":run")
+        assert json == {}  # no per-run container overrides
+        self.posts.append({"url": url, "body": json})
+        self.executions.append(
+            {
+                "name": "projects/demo-project/locations/us-central1/jobs/m5-weather-m5token1/executions/run-a",
+                "createTime": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+        )
+        return _FakeResponse(
+            {
+                "done": True,
+                "metadata": {
+                    "name": "projects/demo-project/locations/us-central1/jobs/m5-weather-m5token1/executions/run-a"
+                },
+                "response": {
+                    "name": "projects/demo-project/locations/us-central1/jobs/m5-weather-m5token1/executions/wrong-response"
+                },
+            }
+        )
+
+    def get(self, url: str, *, headers: dict[str, str], timeout: int) -> _FakeResponse:
+        del headers
+        if "/executions?" in url:
+            self.list_gets += 1
+            return _FakeResponse({"executions": list(self.executions)})
+        assert timeout == 20
+        self.execution_gets.append(url)
+        return _FakeResponse(
+            {
+                "conditions": [{"type": "Completed", "state": "CONDITION_SUCCEEDED"}],
+                "succeededCount": 1,
+                "failedCount": 0,
+            }
+        )
 
 
 class _LiveRecorder:
@@ -75,6 +229,7 @@ def test_authorized_vm_factory_returns_live_boundary_and_keeps_guards(monkeypatc
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
     monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", "demo-project")
     monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", "m5token1")
+    monkeypatch.setenv("DATAFORGE_SOAK_R_TIMESTAMP", "2027-01-01T00:00:00Z")
     monkeypatch.delenv("DATAFORGE_SOAK_TARGET_DATASET", raising=False)
 
     boundaries = require_authorized_live_boundaries()
@@ -116,6 +271,37 @@ def test_live_boundary_contract_and_destination_expiry_are_explicit() -> None:
         validate_soak_table_id("demo-project.m_soak_bad.orders", project_id="demo-project")
     with pytest.raises(SoakBoundaryError, match="outside"):
         validate_soak_object_name("retained/table.parquet")
+
+
+def test_medium_seed_amount_is_derived_from_generated_order_items() -> None:
+    values = _medium_order_net_amounts(
+        [
+            ("item-1", "order-1", "product-1", "2", "100.00", "0.1000"),
+            ("item-2", "order-1", "product-2", "1", "50.00", "0.0000"),
+        ]
+    )
+    assert str(values["order-1"]) == "230.00"
+    assert _medium_order_net_amounts([]) == {}
+
+
+@pytest.mark.parametrize(
+    "relation_name",
+    (
+        "`demo-project`.`m_soak_marts`.`mart_soak_commerce_weather_daily`",
+        "demo-project.m_soak_marts.mart_soak_commerce_weather_daily",
+    ),
+)
+def test_dbt_relation_parser_accepts_supported_bigquery_formats(relation_name: str) -> None:
+    assert parse_soak_relation_name(relation_name, project_id="demo-project") == (
+        "demo-project.m_soak_marts.mart_soak_commerce_weather_daily"
+    )
+
+
+def test_dbt_relation_parser_rejects_foreign_or_protected_relations() -> None:
+    with pytest.raises(SoakBoundaryError, match="mismatch"):
+        parse_soak_relation_name("foreign-project.m_soak_marts.mart_x", project_id="demo-project")
+    with pytest.raises(ValueError, match="protected|outside"):
+        parse_soak_relation_name("demo-project.silver.orders", project_id="demo-project")
 
 
 def test_live_fake_boundaries_execute_entire_dag_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -171,6 +357,61 @@ def test_live_fake_boundaries_execute_entire_dag_path(monkeypatch: pytest.Monkey
     assert notification["stage"] == "notify_soak_status"
 
 
+@pytest.mark.parametrize(
+    ("mode", "schedule_flag", "conf", "expected_dry_run"),
+    (
+        ("authorized_vm", "enabled", None, False),
+        ("authorized_vm", "enabled", {"dry_run": True}, True),
+        ("authorized_vm", "enabled", {"dry_run": False}, False),
+        ("authorized_vm", "disabled", None, True),
+        ("authorized_vm", "disabled", {"dry_run": True}, True),
+        ("authorized_vm", "disabled", {"dry_run": False}, False),
+        ("local", "enabled", None, True),
+        ("local", "enabled", {"dry_run": True}, True),
+        ("local", "disabled", {"dry_run": False}, False),
+        ("local", "enabled", {"dry_run": False}, False),
+        ("local", "disabled", None, True),
+        ("local", "disabled", {"dry_run": True}, True),
+    ),
+)
+def test_effective_dry_run_is_shared_by_resolver_and_callbacks(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    schedule_flag: str,
+    conf: dict[str, Any] | None,
+    expected_dry_run: bool,
+) -> None:
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    logged_dry_run: list[bool] = []
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", mode)
+    monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", schedule_flag)
+    monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", "demo-project")
+    monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", "m5token1")
+    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: object())
+    monkeypatch.setattr(
+        dag_mod,
+        "emit_soak_structured_log",
+        lambda _payload, *, dry_run=False, **_kwargs: logged_dry_run.append(dry_run),
+    )
+    run_conf = conf or {}
+    context = {
+        "dag_run": SimpleNamespace(run_id="scheduled__dry_resolution", run_type="scheduled", conf=run_conf),
+        "logical_date": datetime(2026, 12, 5, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")),
+        "params": {"dry_run": True, "dq_mode": "warn"},
+        "task_instance": SimpleNamespace(task_id="test_task", try_number=2),
+        "exception": RuntimeError("synthetic callback test"),
+    }
+    monkeypatch.setattr(dag_mod, "get_current_context", lambda: context)
+
+    spec = captured["tasks"]["resolve_soak_run"].fn()
+    assert spec["dry_run"] is expected_dry_run
+    dag_mod.local_soak_failure_log(context)
+    dag_mod.local_soak_deadline_log(context=context)
+    assert logged_dry_run == [expected_dry_run, expected_dry_run]
+
+
 def test_live_log_insert_ids_distinguish_task_attempts() -> None:
     class _Sink:
         def __init__(self) -> None:
@@ -198,7 +439,8 @@ def test_m5_weather_source_has_no_week7_target_references() -> None:
 
 def test_weather_job_requires_and_uses_dag_written_dispatch_manifest() -> None:
     class _Blob:
-        def __init__(self, document: bytes | None) -> None:
+        def __init__(self, name: str, document: bytes | None) -> None:
+            self.name = name
             self.document = document
 
         def reload(self) -> None:
@@ -213,34 +455,139 @@ def test_weather_job_requires_and_uses_dag_written_dispatch_manifest() -> None:
         def __init__(self, document: bytes | None) -> None:
             self.document = document
 
-        def blob(self, _name: str) -> _Blob:
-            return _Blob(self.document)
+        def blob(self, name: str) -> _Blob:
+            return _Blob(name, self.document)
+
+        def list_blobs(self, *, prefix: str) -> list[_Blob]:
+            if self.document is None:
+                return []
+            return [_Blob(f"{prefix}business_date=2026-12-04/run_id={'a' * 24}/manifest.json", self.document)]
 
     dispatch_day = date(2026, 12, 5)
+    assert dispatch_manifest_object_name(dispatch_day, date(2026, 12, 4), "a" * 24) == (
+        f"manifests/weather/dispatch/dispatch_date={dispatch_day.isoformat()}"
+        f"/business_date=2026-12-04/run_id={'a' * 24}/manifest.json"
+    )
     r_value = "2027-01-01T00:00:00Z"
     document = json.dumps(
         {
+            "dispatch_date": dispatch_day.isoformat(),
             "observation_date": "2026-11-28",
             "business_date": "2026-12-04",
+            "run_id": "a" * 24,
+            "dispatch_created_at": "2026-12-05T02:00:00Z",
             "provinces": ["HCM", "HN", "DN"],
             "r_timestamp": r_value,
         }
     ).encode()
-    observation, business, provinces, expiration = _read_dispatch_manifest(
+    observation, business, provinces, expiration, run_id, dispatched = _read_dispatch_manifest(
         _Bucket(document), dispatch_date=dispatch_day, today=dispatch_day
     )
     assert observation == date(2026, 11, 28)
     assert business == date(2026, 12, 4)
     assert provinces == ["HCM", "HN", "DN"]
     assert expiration == datetime(2027, 1, 1, tzinfo=timezone.utc)
+    assert run_id == "a" * 24
+    assert dispatched == datetime(2026, 12, 5, 2, 0, tzinfo=timezone.utc)
 
     with pytest.raises(M5WeatherJobError, match="manifest is required"):
         _read_dispatch_manifest(_Bucket(None), dispatch_date=dispatch_day, today=dispatch_day)
+
+    with pytest.raises(M5WeatherJobError, match="required"):
+        parse_r_expiration(None)
+    with pytest.raises(SoakBoundaryError, match="required"):
+        resolve_r_expiration(None)
 
 
 def test_weather_dispatch_is_started_without_cloud_run_overrides() -> None:
     root = __import__("pathlib").Path(__file__).resolve().parents[1]
     source = (root / "src" / "dataforge" / "soak" / "live.py").read_text(encoding="utf-8")
-    assert "# Never pass container overrides" in source
     assert "json={}, timeout=30" in source
     assert "runWithOverrides" not in source
+
+
+def test_cloud_run_operation_name_and_task_retry_reuse_the_same_execution() -> None:
+    http = _FakeCloudRunHttp()
+    http.executions.append(
+        {
+            "name": "projects/demo-project/locations/us-central1/jobs/m5-weather-m5token1/executions/run-prior",
+            "createTime": (datetime.now(timezone.utc) - timedelta(minutes=1))
+            .isoformat()
+            .replace("+00:00", "Z"),
+        }
+    )
+    storage = _FakeStorageClient()
+    boundaries = LiveSoakBoundaries(
+        project_id="demo-project",
+        run_token="m5token1",
+        bucket_name="demo-project-dataforge-m5-m5token1",
+        r_timestamp="2027-01-01T00:00:00Z",
+        storage_client=storage,
+        bigquery_client=_FakeBigQueryClient(),
+        cloud_run_http=http,
+        access_token_fn=lambda: "fake-token",
+    )
+    spec = {
+        "run_id": "a" * 24,
+        "logical_date": "2026-12-05",
+        "business_date": "2026-12-04",
+        "dry_run": False,
+        "try_number": 1,
+    }
+
+    first = boundaries.invoke_weather_cloud_run(spec)
+    launch_markers = [
+        name
+        for name in storage.bucket("demo-project-dataforge-m5-m5token1").objects
+        if name.endswith("/launch.json")
+    ]
+    assert len(launch_markers) == 1
+    storage.bucket("demo-project-dataforge-m5-m5token1").objects.pop(launch_markers[0])
+    second = boundaries.invoke_weather_cloud_run({**spec, "try_number": 2})
+
+    expected_execution = (
+        "projects/demo-project/locations/us-central1/jobs/m5-weather-m5token1/executions/run-a"
+    )
+    assert first["execution_name"] == expected_execution
+    assert second["execution_name"] == expected_execution
+    assert len(http.posts) == 1
+    assert http.list_gets >= 1
+    assert len(http.execution_gets) == 2
+    assert any(name.endswith("/submission.json") for name in storage.bucket("demo-project-dataforge-m5-m5token1").objects)
+    dispatch_objects = [
+        name for name in storage.bucket("demo-project-dataforge-m5-m5token1").objects
+        if name.startswith("manifests/weather/dispatch/")
+    ]
+    assert len(dispatch_objects) == 1
+    assert "business_date=2026-12-04/run_id=" + "a" * 24 in dispatch_objects[0]
+
+
+def test_cloud_run_retry_never_submits_twice_when_execution_list_is_temporarily_empty() -> None:
+    http = _FakeCloudRunHttp()
+    storage = _FakeStorageClient()
+    boundaries = LiveSoakBoundaries(
+        project_id="demo-project",
+        run_token="m5token1",
+        bucket_name="demo-project-dataforge-m5-m5token1",
+        r_timestamp="2027-01-01T00:00:00Z",
+        storage_client=storage,
+        bigquery_client=_FakeBigQueryClient(),
+        cloud_run_http=http,
+        access_token_fn=lambda: "fake-token",
+    )
+    spec = {
+        "run_id": "b" * 24,
+        "logical_date": "2026-12-05",
+        "business_date": "2026-12-04",
+        "dry_run": False,
+        "try_number": 1,
+    }
+    boundaries.invoke_weather_cloud_run(spec)
+    bucket = storage.bucket("demo-project-dataforge-m5-m5token1")
+    launch = next(name for name in bucket.objects if name.endswith("/launch.json"))
+    bucket.objects.pop(launch)
+    http.executions.clear()
+
+    with pytest.raises(SoakBoundaryError, match="refusing a duplicate execution"):
+        boundaries.invoke_weather_cloud_run({**spec, "try_number": 2})
+    assert len(http.posts) == 1

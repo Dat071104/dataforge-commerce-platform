@@ -79,17 +79,18 @@ def _get_boundaries(payload: dict[str, Any]) -> Any:
 
 
 def _context_is_dry_run(context: Any) -> bool:
-    """Read dry_run from this run's configuration; fail safe for callback contexts."""
+    """Resolve dry_run from explicit run conf or the authorized schedule activation flag."""
     if not isinstance(context, dict):
         return True
     dag_run = context.get("dag_run")
     conf = getattr(dag_run, "conf", None)
     if isinstance(conf, dict) and "dry_run" in conf:
         return bool(conf["dry_run"])
-    params = context.get("params")
-    if isinstance(params, dict) and "dry_run" in params:
-        return bool(params["dry_run"])
-    return True
+    live_schedule = (
+        os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() == "authorized_vm"
+        and os.environ.get("DATAFORGE_SOAK_LIVE_SCHEDULE", "").strip() == "enabled"
+    )
+    return not live_schedule
 
 
 def _safe_current_context() -> dict[str, Any]:
@@ -209,7 +210,7 @@ def dataforge_daily_platform() -> None:
             if raw_logical is not None and hasattr(raw_logical, "date")
             else date.today()
         )
-        dry_run = bool(params.get("dry_run", True))
+        dry_run = _context_is_dry_run(context)
         if not dry_run:
             require_authorized_live_boundaries()
         spec = build_run_spec(
@@ -236,7 +237,7 @@ def dataforge_daily_platform() -> None:
             ),
             "dq_mode": spec.dq_mode,
             "dry_run": spec.dry_run,
-            "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+            "expected_controls": {},
             "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
             "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),
         }
@@ -270,7 +271,11 @@ def dataforge_daily_platform() -> None:
                 if _stage == "commerce_incremental_extract_bronze":
                     return boundaries.extract_bronze_commerce(upstream_payload, upstream_payload)
                 if _stage == "weather_cloud_run":
-                    return boundaries.invoke_weather_cloud_run(upstream_payload)
+                    task_context = get_current_context()
+                    weather_spec = dict(upstream_payload)
+                    task_instance = task_context.get("task_instance")
+                    weather_spec["try_number"] = max(1, int(getattr(task_instance, "try_number", 1) or 1))
+                    return boundaries.invoke_weather_cloud_run(weather_spec)
                 raise ValueError(f"unsupported stage: {_stage}")
 
             previous = domain_stage(previous)

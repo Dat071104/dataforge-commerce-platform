@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,7 +38,10 @@ def _resolve_dbt_cli_or_fail_or_skip(
         ]
     )
     finder = which_fn or shutil.which
-    dbt_bin = next((str(p) for p in candidates if p.is_file()), finder("dbt") or "")
+    dbt_on_path = finder("dbt") or ""
+    dbt_bin = dbt_on_path if dbt_on_path and Path(dbt_on_path).is_file() else next(
+        (str(p) for p in candidates if p.is_file()), ""
+    )
     if not dbt_bin:
         if os.environ.get("REQUIRE_DBT_CLI_TESTS") == "1":
             pytest.fail(
@@ -105,3 +109,71 @@ def test_f1_hostile_var_dbt_cli_parse_isolation(tmp_path: Path) -> None:
     for src_id, src in manifest.get("sources", {}).items():
         if src.get("source_name") == "soak_dq":
             assert src["config"]["enabled"] is False, f"{src_id} leaked onto target=dev!"
+
+
+@pytest.mark.dbt_cli
+def test_m5_soak_profile_debug_resolves_configuration_without_cloud_access(tmp_path: Path) -> None:
+    """The shipped oauth profile parses fully before a deliberately offline connection failure."""
+    dbt_bin = _resolve_dbt_cli_or_fail_or_skip()
+    profile_dir = tmp_path / "profiles"
+    profile_dir.mkdir()
+    shutil.copyfile(DBT_ROOT / "profiles.soak.yml", profile_dir / "profiles.yml")
+    target_path = tmp_path / "dbt_target"
+    log_path = tmp_path / "dbt_logs"
+    cloudsdk_dir = tmp_path / "empty_cloudsdk"
+    cloudsdk_dir.mkdir()
+    run_env = {
+        **os.environ,
+        "DBT_DATAFORGE_PROJECT_ID": "offline-soak-test-project",
+        "DBT_DATAFORGE_LOCATION": "us-central1",
+        "DBT_PROFILES_DIR": str(profile_dir),
+        "DBT_TARGET_PATH": str(target_path),
+        "DBT_LOG_PATH": str(log_path),
+        "CLOUDSDK_CONFIG": str(cloudsdk_dir),
+        "GCE_METADATA_HOST": "127.0.0.1",
+    }
+    run_env.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
+    proc = subprocess.run(
+        [
+            dbt_bin,
+            "debug",
+            "--project-dir",
+            str(DBT_ROOT),
+            "--profiles-dir",
+            str(profile_dir),
+            "--target",
+            "soak",
+        ],
+        env=run_env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    output = re.sub(r"\x1b\[[0-9;]*m", "", proc.stdout + "\n" + proc.stderr)
+    assert "profiles.yml file [OK found and valid]" in output
+    assert "dbt_project.yml file [OK found and valid]" in output
+    assert "database: offline-soak-test-project" in output
+    assert "schema: m_soak" in output
+    assert "maximum_bytes_billed: 53687091200" in output
+    assert "Could not find profile" not in output
+    # The only expected failure is dbt's live BigQuery connection check; this test intentionally has no credentials.
+    assert "Connection test: [ERROR]" in output
+    assert proc.returncode != 0
+
+
+def test_m5_soak_profile_is_shipped_in_airflow_image() -> None:
+    dockerfile = (ROOT / "deploy" / "airflow_vm" / "m5_soak" / "Dockerfile.soak").read_text(
+        encoding="utf-8"
+    )
+    profile = (DBT_ROOT / "profiles.soak.yml").read_text(encoding="utf-8")
+    assert "dbt/dataforge/profiles.soak.yml /opt/dataforge/dbt/dataforge/profiles.yml" in dockerfile
+    assert 'RUN test -s /opt/dataforge/dbt/dataforge/profiles.yml' in dockerfile
+    assert "DATAFORGE_DBT_PROFILES_DIR" in dockerfile or "profiles.yml" in dockerfile
+    assert "method: oauth" in profile
+    assert "env_var('DBT_DATAFORGE_PROJECT_ID')" in profile
+    assert "53687091200" in profile
+    assert "offline-soak-test-project" not in profile
+    compose = (ROOT / "deploy" / "airflow_vm" / "m5_soak" / "compose.soak.yaml").read_text(encoding="utf-8")
+    assert "DBT_DATAFORGE_PROJECT_ID: ${DATAFORGE_GCP_PROJECT_ID:-}" in compose
+    assert "DBT_DATAFORGE_LOCATION:" in compose
