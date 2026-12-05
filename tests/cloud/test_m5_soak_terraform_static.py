@@ -1421,16 +1421,48 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert text.count('docker_registry_login "$registry"') == 2  # fresh login before each push
     assert '-H "@${header_file}"' in text
     assert "org.opencontainers.image.revision=${commit_sha}" in text
-    # Observability + BuildKit + Debian docker.io + explicit pinned FROM pulls (no third-party docker apt repo)
+    # Observability + BuildKit + official pinned Docker Engine (bookworm zstd layer fix) + explicit pinned FROM pulls
     assert "exec > >(tee /dev/console) 2>&1" in text
     assert ">/dev/console" not in text
     assert "export DOCKER_BUILDKIT=1" in text
-    assert "docker version" in text and "docker info" in text
+    assert "docker version" in text and "docker buildx version" in text and "docker info" in text
     assert "docker_pull_airflow_base" in text and "docker_pull_weather_base" in text
     assert "docker_build_with_fallback" in text
     assert "https://mirror.gcr.io" in text and "/etc/docker/daemon.json" in text
     assert "systemctl restart docker" in text
-    assert "docker.io" in text and "download.docker.com" not in text
+    # Official Docker apt repo pinned by full GPG fingerprint + pinned package versions + legacy docker.io removal
+    assert 'DOCKER_APT_KEY_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"' in text
+    assert 'DOCKER_APT_REPO_URL="https://download.docker.com/linux/debian"' in text
+    assert 'DOCKER_APT_SUITE="bookworm"' in text and 'DOCKER_APT_COMPONENT="stable"' in text
+    assert re.search(r'^DOCKER_CE_VERSION="5:28\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
+    assert re.search(r'^DOCKER_CE_CLI_VERSION="5:28\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
+    assert re.search(r'^CONTAINERD_IO_VERSION="1\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
+    assert re.search(r'^DOCKER_BUILDX_PLUGIN_VERSION="0\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
+    assert ":latest" not in text
+    assert '"docker-ce=${DOCKER_CE_VERSION}"' in text
+    assert '"docker-ce-cli=${DOCKER_CE_CLI_VERSION}"' in text
+    assert '"containerd.io=${CONTAINERD_IO_VERSION}"' in text
+    assert '"docker-buildx-plugin=${DOCKER_BUILDX_PLUGIN_VERSION}"' in text
+    assert not re.search(r'apt-get\s+install[^\n]*\b(docker-ce|docker-ce-cli|containerd\.io|docker-buildx-plugin)(?!=)', text)
+    assert "for legacy_pkg in docker.io containerd runc;" in text
+    assert 'apt-get remove --yes "${legacy_pkgs[@]}"' in text
+    assert text.index("verify_and_install_docker_apt_key") < text.index("write_docker_apt_source_list")
+    key_fn_body = text.split("verify_and_install_docker_apt_key() {", 1)[1].split("\n}\n", 1)[0]
+    assert "--show-keys --with-colons" in key_fn_body
+    assert key_fn_body.index("if primary_fprs != [expected]:") < key_fn_body.index("--dearmor")
+    ensure_fn_body = text.split("ensure_build_packages() {", 1)[1].split("\n}\n", 1)[0]
+    assert 'is_pkg_version_installed "docker-buildx-plugin" "$DOCKER_BUILDX_PLUGIN_VERSION"' in ensure_fn_body
+    assert 'apt-get remove --yes "${legacy_pkgs[@]}"' in ensure_fn_body
+    assert ensure_fn_body.index('apt-get remove --yes "${legacy_pkgs[@]}"') < ensure_fn_body.index('"docker-ce=${DOCKER_CE_VERSION}"')
+    for timed_cmd in (
+        "timeout 60 curl",
+        "timeout 30 gpg",
+        "timeout 60 systemctl",
+        "timeout 5m apt-get remove",
+        "timeout 5m apt-get update",
+        "timeout 10m apt-get install",
+    ):
+        assert timed_cmd in text, f"missing bounded timeout on {timed_cmd}"
     # D1: the bundle is verified from inside the freshly initialized repo, never from the startup cwd.
     unpack_body = text.split("unpack_verified_bundle() {", 1)[1].split("\n}\n", 1)[0]
     assert "git bundle verify" not in unpack_body
@@ -1472,6 +1504,18 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
         "mountpoint": "#!/usr/bin/env bash\nexit 0\n",
         "mount": "#!/usr/bin/env bash\nexit 0\n",
         "systemctl": "#!/usr/bin/env bash\nexit 0\n",
+        "gpg": "#!/usr/bin/env bash\nexit 0\n",
+        "dpkg-query": (
+            "#!/usr/bin/env bash\n"
+            'pkg="${@: -1}"\n'
+            'case "$pkg" in\n'
+            '  docker-ce) printf "install ok installed\\t5:28.5.2-1~debian.12~bookworm\\n"; exit 0 ;;\n'
+            '  docker-ce-cli) printf "install ok installed\\t5:28.5.2-1~debian.12~bookworm\\n"; exit 0 ;;\n'
+            '  containerd.io) printf "install ok installed\\t1.7.29-1~debian.12~bookworm\\n"; exit 0 ;;\n'
+            '  docker-buildx-plugin) printf "install ok installed\\t0.29.1-1~debian.12~bookworm\\n"; exit 0 ;;\n'
+            "  *) exit 1 ;;\n"
+            "esac\n"
+        ),
         "sha256sum": f"#!/usr/bin/env bash\necho \"{real_digest}  $1\"\n",
         "shutdown": "#!/usr/bin/env bash\necho \"shutdown $*\" >> \"$TEST_STATE_DIR/shutdown.log\"\n",
         "docker": "#!/usr/bin/env bash\necho \"docker $*\" >> \"$TEST_STATE_DIR/docker.log\"\nexit 0\n",
@@ -1932,6 +1976,116 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     b5_dl_receipt = json.loads((b5_dl_state / "uploaded.json").read_text(encoding="utf-8"))
     assert "404" in b5_dl_receipt["log_tail"]
     assert "secret-bearer-b5" not in b5_dl_receipt["log_tail"]
+
+    # Official Docker apt upgrade path (attempt 3 boot disk with legacy docker.io present + wrong GPG key rejection)
+    up_shims = tmp_path / "up_shims"
+    up_shims.mkdir()
+    _write_lf_script(
+        up_shims / "dpkg",
+        "#!/usr/bin/env bash\nif [[ \"$1\" == \"--print-architecture\" ]]; then echo amd64; exit 0; fi\nexit 0\n",
+    )
+    _write_lf_script(
+        up_shims / "dpkg-query",
+        "#!/usr/bin/env bash\n"
+        'pkg="${@: -1}"\n'
+        'if [[ "$pkg" == "docker.io" || "$pkg" == "containerd" || "$pkg" == "runc" ]]; then\n'
+        '  echo "install ok installed"; exit 0\n'
+        "fi\n"
+        "exit 1\n",
+    )
+    _write_lf_script(
+        up_shims / "systemctl",
+        '#!/usr/bin/env bash\necho "systemctl $*" >> "$TEST_STATE_DIR/up_calls.log"\nexit 0\n',
+    )
+    _write_lf_script(
+        up_shims / "apt-get",
+        '#!/usr/bin/env bash\necho "apt-get $*" >> "$TEST_STATE_DIR/up_calls.log"\nexit 0\n',
+    )
+    _write_lf_script(
+        up_shims / "curl",
+        "#!/usr/bin/env bash\n"
+        'prev=""; out=""\n'
+        'for a in "$@"; do\n'
+        '  if [[ "$prev" == "-o" ]]; then out="$a"; fi\n'
+        '  prev="$a"\n'
+        "done\n"
+        'if [[ -n "$out" ]]; then printf "FAKE-KEY" > "$out"; fi\n'
+        "exit 0\n",
+    )
+    _write_lf_script(
+        up_shims / "gpg",
+        "#!/usr/bin/env bash\n"
+        'args="$*"\n'
+        'echo "gpg $args" >> "$TEST_STATE_DIR/up_calls.log"\n'
+        'if [[ "$args" == *"--with-colons"* ]]; then\n'
+        '  fpr="${TEST_GPG_FPR:-9DC858229FC7DD38854AE2D88D81803C0EBFCD88}"\n'
+        '  printf "tru::1:1700000000:0:3:1:5\\npub:-:4096:1:8D81803C0EBFCD88:1487797392:::-:::scSC:\\nfpr:::::::::%s:\\n" "$fpr"\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [[ "$args" == *"--dearmor"* ]]; then\n'
+        '  prev=""; out=""\n'
+        '  for a in "$@"; do if [[ "$prev" == "-o" ]]; then out="$a"; fi; prev="$a"; done\n'
+        '  printf "DEARMORED" > "$out"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 0\n",
+    )
+
+    def _run_upgrade(fpr: str, sub: str) -> subprocess.CompletedProcess[str]:
+        sd = tmp_path / sub
+        sd.mkdir(exist_ok=True)
+        keyring_f = sd / "keyrings" / "docker.gpg"
+        list_f = sd / "sources.list.d" / "docker.list"
+        up_cmd = (
+            path_setup
+            + "if command -v cygpath >/dev/null 2>&1; then "
+            + 'export PATH="$(cygpath -u "$TEST_UP_SHIMS"):$PATH"; '
+            + 'KR="$(cygpath -u "$TEST_KR")"; DL="$(cygpath -u "$TEST_DL")"; '
+            + "else "
+            + 'export PATH="$TEST_UP_SHIMS:$PATH"; KR="$TEST_KR"; DL="$TEST_DL"; fi; '
+            + 'source "$SCRIPT_U"; '
+            + 'DOCKER_APT_KEYRING="$KR"; DOCKER_APT_LIST="$DL"; '
+            + "ensure_build_packages"
+        )
+        return subprocess.run(
+            [bash_exe, "-c", up_cmd],
+            env={
+                **shim_env,
+                "TEST_UP_SHIMS": str(up_shims),
+                "TEST_STATE_DIR": str(sd),
+                "TEST_KR": str(keyring_f),
+                "TEST_DL": str(list_f),
+                "TEST_GPG_FPR": fpr,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    res_up_ok = _run_upgrade("9DC858229FC7DD38854AE2D88D81803C0EBFCD88", "up_ok")
+    assert res_up_ok.returncode == 0, res_up_ok.stdout + res_up_ok.stderr
+    up_calls = (tmp_path / "up_ok" / "up_calls.log").read_text(encoding="utf-8").splitlines()
+    remove_idx = next(i for i, line in enumerate(up_calls) if "apt-get remove --yes docker.io containerd runc" in line)
+    colons_idx = next(i for i, line in enumerate(up_calls) if "gpg --batch --show-keys --with-colons" in line)
+    dearmor_idx = next(i for i, line in enumerate(up_calls) if "gpg --batch --yes --dearmor" in line)
+    install_idx = next(i for i, line in enumerate(up_calls) if "apt-get install --yes --no-install-recommends docker-ce=" in line)
+    assert remove_idx < install_idx and colons_idx < dearmor_idx < install_idx
+    assert "docker-ce=5:28.5.2-1~debian.12~bookworm" in up_calls[install_idx]
+    assert "docker-ce-cli=5:28.5.2-1~debian.12~bookworm" in up_calls[install_idx]
+    assert "containerd.io=1.7.29-1~debian.12~bookworm" in up_calls[install_idx]
+    assert "docker-buildx-plugin=0.29.1-1~debian.12~bookworm" in up_calls[install_idx]
+    assert (tmp_path / "up_ok" / "keyrings" / "docker.gpg").is_file()
+    docker_list_txt = (tmp_path / "up_ok" / "sources.list.d" / "docker.list").read_text(encoding="utf-8")
+    assert "https://download.docker.com/linux/debian bookworm stable" in docker_list_txt
+    assert "arch=amd64 signed-by=" in docker_list_txt
+
+    res_up_bad_fpr = _run_upgrade("0000000000000000000000000000000000000000", "up_bad")
+    assert res_up_bad_fpr.returncode != 0
+    assert "Build rejected" in (res_up_bad_fpr.stdout + res_up_bad_fpr.stderr)
+    assert not (tmp_path / "up_bad" / "keyrings" / "docker.gpg").exists()
+    assert not (tmp_path / "up_bad" / "sources.list.d" / "docker.list").exists()
+    bad_calls = (tmp_path / "up_bad" / "up_calls.log").read_text(encoding="utf-8")
+    assert "--dearmor" not in bad_calls and "apt-get install" not in bad_calls
 
 
 def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_alert() -> None:
