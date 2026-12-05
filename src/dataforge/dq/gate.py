@@ -10,18 +10,25 @@ import sys
 from collections.abc import Mapping, Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
 from .data_diff import float_equal_with_null_parity
-from .idempotency import IdempotencyStore, check_landing_idempotency
+from .idempotency import (
+    IdempotencyStore,
+    JsonlIdempotencyStore,
+    check_landing_idempotency,
+    record_landed_request_ids,
+)
 from .overrides import (
     DEFAULT_OVERRIDES_PATH,
     CheckOverride,
     apply_check_override,
     build_override_map,
+    is_non_overridable_check_id,
     load_check_overrides,
+    reject_non_overridable_check,
 )
 from .results import (
     DQResult,
@@ -241,6 +248,7 @@ def run_landing_gate(
     overrides: Sequence[CheckOverride | Mapping[str, Any]] | Mapping[str, CheckOverride] | None = None,
     idempotency_store: IdempotencyStore | None = None,
     published_baseline: Any | None = None,
+    history_frame: Any | None = None,
     now_utc: datetime | None = None,
 ) -> GateReport:
     """Run catalog-owned G1 checks with GX and persist a summary per check."""
@@ -265,6 +273,38 @@ def run_landing_gate(
         resolved_overrides = load_check_overrides(overrides_path, now=now_utc)
     else:
         resolved_overrides = {}
+
+    for override_check_id in resolved_overrides:
+        reject_non_overridable_check(override_check_id)
+
+    if len(frame) == 0:
+        empty_result = add_result_context(
+            make_result(
+                run_id=run_id,
+                check_id="SAFETY_EMPTY_SOURCE",
+                layer="G1",
+                severity="P1",
+                status="FAIL",
+                observed={"row_count": 0},
+                threshold={"min_rows": 1},
+                failing_rows=1,
+                contract_version=contract_version,
+            ),
+            dataset=dataset,
+            event_date=observation_date.isoformat(),
+            publish_action="BLOCK",
+        )
+        sink = result_sink or cloud_sink_from_env()
+        sink.write([empty_result])
+        return GateReport(
+            run_id=run_id,
+            layer="G1",
+            dataset=dataset,
+            observation_date=observation_date.isoformat(),
+            enforce=enforce,
+            results=(empty_result,),
+            blocked=True,
+        )
 
     if idempotency_store is not None:
         idempotency = check_landing_idempotency(
@@ -603,7 +643,7 @@ def run_landing_gate(
     if "stuck_value" in checks:
         results.append(
             _evaluate_stuck_value(
-                frame,
+                history_frame if history_frame is not None else frame,
                 stuck_cfg=checks["stuck_value"],
                 run_id=run_id,
                 contract_version=contract_version,
@@ -627,7 +667,9 @@ def run_landing_gate(
         ]
 
     blocking_failure = any(
-        item.severity == "P1" and item.status == "FAIL" for item in results
+        (item.severity == "P1" and item.status == "FAIL")
+        or (item.status == "FAIL" and is_non_overridable_check_id(item.check_id))
+        for item in results
     )
     blocked = enforce == "block" and blocking_failure
     has_warning = any(item.status in {"FAIL", "WARN"} for item in results)
@@ -723,6 +765,68 @@ def _read_bigquery_frame(
     return frame, fields
 
 
+def _read_bigquery_history_and_baseline(
+    project: str,
+    dataset: str,
+    observation_date: date,
+    fields: dict[str, Any],
+    *,
+    history_days: int = 14,
+    baseline_dataset: str | None = None,
+) -> tuple[Any | None, Any | None]:
+    """Load bounded multi-date lookback and optional prior baseline for A6 detectors."""
+    from google.cloud import bigquery
+
+    require_isolated_dataset(dataset)
+    if project != "dataforge-p7-lab-d0f725":
+        raise ValueError("DQ gate reads are restricted to the approved DataForge project")
+    client = bigquery.Client(project=project)
+    history_frame: Any | None = None
+    if history_days > 1:
+        start_date = observation_date - timedelta(days=history_days - 1)
+        hist_sql = (
+            f"SELECT * FROM `{project}.{dataset}.weather_landing` "
+            "WHERE observation_date BETWEEN @start_date AND @end_date"
+        )
+        hist_cfg = bigquery.QueryJobConfig(
+            query_parameters=[
+                bigquery.ScalarQueryParameter("start_date", "DATE", start_date),
+                bigquery.ScalarQueryParameter("end_date", "DATE", observation_date),
+            ],
+            maximum_bytes_billed=1024**3,
+            labels={"application": "dataforge", "phase": "week9", "action": "dq-gate-history"},
+        )
+        history_frame = _align_bigquery_dtypes(
+            client.query(hist_sql, job_config=hist_cfg, location="us-central1").to_dataframe(
+                create_bqstorage_client=False
+            ),
+            fields,
+        )
+    baseline_frame: Any | None = None
+    if baseline_dataset:
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", baseline_dataset) is None:
+            raise ValueError("invalid baseline_dataset identifier")
+        base_sql = (
+            f"SELECT * FROM `{project}.{baseline_dataset}.weather_landing` "
+            "WHERE observation_date BETWEEN DATE_SUB(@observation_date, INTERVAL 30 DAY) "
+            "AND @observation_date"
+        )
+        base_cfg = bigquery.QueryJobConfig(
+            query_parameters=[
+                bigquery.ScalarQueryParameter("observation_date", "DATE", observation_date),
+            ],
+            maximum_bytes_billed=1024**3,
+            labels={"application": "dataforge", "phase": "week9", "action": "dq-gate-baseline"},
+        )
+        baseline_frame = _align_bigquery_dtypes(
+            client.query(base_sql, job_config=base_cfg, location="us-central1").to_dataframe(
+                create_bqstorage_client=False
+            ),
+            fields,
+        )
+    return history_frame, baseline_frame
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -730,6 +834,14 @@ def main(argv: list[str] | None = None) -> int:
     gate.add_argument("--layer", choices=["landing"], required=True)
     gate.add_argument("--dataset", required=True)
     gate.add_argument("--date", required=True, dest="observation_date")
+    gate.add_argument(
+        "--idempotency-store",
+        type=Path,
+        default=None,
+        help="optional path to JSONL request_id idempotency ledger",
+    )
+    gate.add_argument("--history-days", type=int, default=14)
+    gate.add_argument("--baseline-dataset", default=None)
     args = parser.parse_args(argv)
     try:
         parsed_date = date.fromisoformat(args.observation_date)
@@ -738,6 +850,19 @@ def main(argv: list[str] | None = None) -> int:
         require_isolated_dataset(args.dataset)
         project = os.environ.get("DATAFORGE_PROJECT_ID", "dataforge-p7-lab-d0f725")
         frame, schema_fields = _read_bigquery_frame(project, args.dataset, parsed_date)
+        store_path_raw = args.idempotency_store or os.environ.get("DATAFORGE_IDEMPOTENCY_STORE_PATH")
+        idempotency_store: JsonlIdempotencyStore | None = (
+            JsonlIdempotencyStore(Path(store_path_raw)) if store_path_raw else None
+        )
+        baseline_ds = args.baseline_dataset or os.environ.get("DATAFORGE_BASELINE_DATASET")
+        history_frame, baseline_frame = _read_bigquery_history_and_baseline(
+            project,
+            args.dataset,
+            parsed_date,
+            schema_fields,
+            history_days=args.history_days,
+            baseline_dataset=baseline_ds,
+        )
         report = run_landing_gate(
             frame,
             dataset=args.dataset,
@@ -745,7 +870,13 @@ def main(argv: list[str] | None = None) -> int:
             # Fail closed: a missing DQ_ENFORCE must not publish P1 failures (RFC-001 review #3).
             enforce=os.environ.get("DQ_ENFORCE", "block"),
             schema_fields=schema_fields,
+            idempotency_store=idempotency_store,
+            published_baseline=baseline_frame,
+            history_frame=history_frame,
         )
+        is_noop = len(report.results) == 1 and report.results[0].status == "NOOP"
+        if idempotency_store is not None and not report.blocked and not is_noop:
+            record_landed_request_ids(frame, idempotency_store)
     except Exception as exc:
         print(json.dumps({"status": "ERROR", "error": str(exc)}, sort_keys=True), file=sys.stderr)
         return 2

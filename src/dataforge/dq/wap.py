@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from .gate import GateReport, run_landing_gate
 from .idempotency import IdempotencyStore, record_landed_request_ids
+from .overrides import is_non_overridable_check_id
 from .results import MemoryResultSink, ResultSink, make_result, require_isolated_dataset
 
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -96,8 +97,13 @@ def write_audit_publish(
     failed_p1 = [
         result.check_id
         for result in gate_report.results
-        if result.severity == "P1" and result.status == "FAIL"
+        if result.status == "FAIL"
+        and (result.severity == "P1" or is_non_overridable_check_id(result.check_id))
     ]
+    non_overridable_block = len(candidate_frame) == 0 or any(
+        result.status == "FAIL" and is_non_overridable_check_id(result.check_id)
+        for result in gate_report.results
+    )
     base_manifest = {
         "run_id": run_id,
         "created_at_utc": _utc_now(),
@@ -108,7 +114,7 @@ def write_audit_publish(
         "enforcement": gate_report.enforce,
     }
 
-    if gate_report.blocked:
+    if gate_report.blocked or non_overridable_block:
         quarantine_dir = root / "quarantine" / run_id
         quarantine_dir.mkdir(parents=True, exist_ok=False)
         quarantine_candidate = quarantine_dir / "candidate.parquet"

@@ -83,10 +83,14 @@ def test_local_sinks_persist_only_result_summaries(tmp_path):
     assert parsed["failing_rows"] == 0
 
 
-def test_dq_writer_rejects_non_w9_project_or_dataset(monkeypatch):
+def test_dq_writer_rejects_non_w9_project_or_dataset_and_allows_pr_scratch(monkeypatch):
     monkeypatch.setenv("DATAFORGE_DQ_DATASET", "weather_mini3")
     with pytest.raises(ValueError, match="only be written to dataforge_dq"):
         cloud_sink_from_env()
+    monkeypatch.setenv("DATAFORGE_DQ_DATASET", "dbt_ci_pr_77")
+    monkeypatch.setenv("DATAFORGE_PROJECT_ID", "dataforge-p7-lab-d0f725")
+    pr_sink = cloud_sink_from_env()
+    assert pr_sink.table_id == "dataforge-p7-lab-d0f725.dbt_ci_pr_77.dq_results"
     monkeypatch.setenv("DATAFORGE_DQ_DATASET", "dataforge_dq")
     monkeypatch.setenv("DATAFORGE_PROJECT_ID", "another-project")
     with pytest.raises(ValueError, match="approved DataForge project"):

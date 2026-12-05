@@ -20,6 +20,38 @@ DEFAULT_OVERRIDES_PATH = REPO_ROOT / "quality" / "gx" / "check_overrides.yml"
 MAX_OVERRIDE_DURATION = timedelta(days=7)
 ALLOWED_ACTIONS = frozenset({"downgrade_p2"})
 _CHECK_ID_PATTERN = re.compile(r"^[A-Z0-9]+(?:\.[A-Z0-9_]+)+$")
+NON_OVERRIDABLE_CHECK_IDS: frozenset[str] = frozenset(
+    {
+        "G1.LANDING.SCHEMA",
+        "G1.LANDING.SCHEMA_ADDITIVE",
+        "G1.LANDING.PROVINCE_ID_NOT_NULL",
+        "G1.LANDING.GRAIN_UNIQUE",
+        "G1.LANDING.ROWS_PER_DATE",
+        "G1.LANDING.IDEMPOTENCY_REPLAY",
+        "G1.LANDING.NON_EMPTY",
+        "G2.WEATHER.GRAIN_UNIQUE",
+        "G2.MODEL.STG_WEEK5_RUN_EVENTS.EVENT_ID_NOT_NULL",
+        "G2.MODEL.STG_WEEK5_RUN_EVENTS.EVENT_ID_UNIQUE",
+        "G2.MODEL.STG_WEEK5_PIPELINE_CHECKPOINTS.SOURCE_ID_NOT_NULL",
+        "G2.MODEL.STG_WEEK5_PIPELINE_CHECKPOINTS.SOURCE_ID_UNIQUE",
+        "CI.PII.PUBLIC_MART_GUARD",
+        "CI.CONTRACT_BREAKING",
+        "SAFETY_EMPTY_SOURCE",
+        "SAFETY_DUPLICATE_PK",
+        "SAFETY_PROTECTED_DATASET",
+        "SAFETY_TYPE_DRIFT",
+        "SAFETY_CURSOR_CONFLICT",
+    }
+)
+_NON_OVERRIDABLE_SUFFIXES = (
+    ".SCHEMA",
+    ".SCHEMA_ADDITIVE",
+    ".GRAIN_UNIQUE",
+    ".PROVINCE_ID_NOT_NULL",
+    ".ROWS_PER_DATE",
+    ".IDEMPOTENCY_REPLAY",
+    ".NON_EMPTY",
+)
 
 
 class OverrideValidationError(ValueError):
@@ -90,6 +122,25 @@ def reject_global_rollback(target: str) -> None:
         )
 
 
+def is_non_overridable_check_id(check_id: str) -> bool:
+    """Return True if a check guards schema, grain, row-count safety, isolation, or contracts."""
+    normalized = check_id.strip().upper()
+    return (
+        normalized in NON_OVERRIDABLE_CHECK_IDS
+        or normalized.startswith("SAFETY_")
+        or normalized.endswith(_NON_OVERRIDABLE_SUFFIXES)
+    )
+
+
+def reject_non_overridable_check(check_id: str) -> None:
+    """Refuse any override targeting a safety, schema, grain, or isolation check (F1)."""
+    normalized = check_id.strip().upper()
+    if is_non_overridable_check_id(normalized):
+        raise OverrideValidationError(
+            f"safety check {normalized!r} is non-overridable and cannot be downgraded"
+        )
+
+
 def parse_override_entry(
     raw: Mapping[str, Any],
     *,
@@ -99,6 +150,7 @@ def parse_override_entry(
     reference_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     check_id = _require_non_empty_text(raw.get("check_id"), "check_id")
     reject_global_rollback(check_id)
+    reject_non_overridable_check(check_id)
     if not _CHECK_ID_PATTERN.fullmatch(check_id):
         raise OverrideValidationError(
             f"override check_id must name one specific catalog check, got {check_id!r}"
@@ -207,6 +259,8 @@ def apply_check_override(
     override = overrides.get(result.check_id)
     if override is None:
         return result
+    reject_non_overridable_check(result.check_id)
+    reject_non_overridable_check(override.check_id)
     reference_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if override.expires_at <= reference_now or override.expires_at - override.reviewed_at > MAX_OVERRIDE_DURATION:
         raise OverrideValidationError(f"override for {result.check_id} is expired or exceeds 7 days")
@@ -237,17 +291,46 @@ def apply_check_override(
     )
 
 
+def export_dbt_overrides_payload(
+    path: Path = DEFAULT_OVERRIDES_PATH,
+    *,
+    now: datetime | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Validate the reviewed YAML file and export dbt-ready override audit entries."""
+    overrides = load_check_overrides(path, now=now)
+    return {
+        check_id: {
+            "source": "quality/gx/check_overrides.yml",
+            "check_id": check_id,
+            "action": ov.action,
+            "owner": ov.owner,
+            "issue": ov.issue,
+            "reason": ov.reason,
+            "reviewed_at": ov.reviewed_at.astimezone(timezone.utc)
+            .isoformat(timespec="seconds")
+            .replace("+00:00", "Z"),
+            "expires_at": ov.expires_at.astimezone(timezone.utc)
+            .isoformat(timespec="seconds")
+            .replace("+00:00", "Z"),
+        }
+        for check_id, ov in sorted(overrides.items())
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--path", type=Path, default=DEFAULT_OVERRIDES_PATH)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--emit-dbt-json", action="store_true")
     args = parser.parse_args(argv)
     try:
         overrides = load_check_overrides(args.path)
     except (OSError, yaml.YAMLError, OverrideValidationError) as exc:
         print(json.dumps({"status": "FAIL", "error": str(exc)}, sort_keys=True), file=sys.stderr)
         return 1
-    if args.check:
+    if args.emit_dbt_json:
+        print(json.dumps(export_dbt_overrides_payload(args.path), sort_keys=True))
+    elif args.check:
         print(
             json.dumps(
                 {

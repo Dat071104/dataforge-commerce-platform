@@ -1,6 +1,7 @@
 """Positive and negative fixture tests for all M5.3 (C-R1..C-R4) reliability actions."""
 from __future__ import annotations
 
+import datetime as datetime_mod
 import json
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -39,18 +40,25 @@ from dataforge.dq.observability import (
     CloudLoggingEventSink,
     DQEvent,
     deliver_alerts,
+    dq_events_from_results,
     evaluate_slo_freshness_event,
 )
 from dataforge.dq.overrides import (
     DEFAULT_OVERRIDES_PATH,
+    NON_OVERRIDABLE_CHECK_IDS,
     CheckOverride,
     OverrideValidationError,
+    apply_check_override,
     build_override_map,
+    export_dbt_overrides_payload,
     load_check_overrides,
     parse_override_entry,
     reject_global_rollback,
 )
-from dataforge.dq.results import MemoryResultSink
+from dataforge.dq.overrides import (
+    main as overrides_cli_main,
+)
+from dataforge.dq.results import MemoryResultSink, make_result
 from dataforge.dq.wap import initialize_published, write_audit_publish
 from scripts import w9_pr_lifecycle, week9_fault_inject
 from scripts.week9_pii_guard import scan_manifest
@@ -139,9 +147,10 @@ def test_a2_per_check_override_downgrades_one_check_and_audits_in_dq_results(
 @pytest.mark.parametrize("check_id", ["M5-A2-OVERRIDE-NEGATIVE"], ids=lambda v: v)
 def test_a2_rejects_expired_over_7d_missing_owner_and_global_rollback(
     check_id: str,
+    tmp_path: Path,
     clean_frame: pd.DataFrame,
 ) -> None:
-    del check_id, clean_frame
+    del check_id
     base = {
         "check_id": "G1.LANDING.PROVINCE_DOMAIN",
         "action": "downgrade_p2",
@@ -174,7 +183,85 @@ def test_a2_rejects_expired_over_7d_missing_owner_and_global_rollback(
     with pytest.raises(OverrideValidationError, match="duplicate"):
         build_override_map([base, base], now=NOW_FIXED)
 
-    # dbt macro A2 audit integration check (requires owner/issue/reason/expires_at)
+    # F1: Safety/schema/grain/row-count/isolation check IDs are NEVER overridable (load OR gate time).
+    for protected_id in (
+        "G1.LANDING.SCHEMA",
+        "G1.LANDING.GRAIN_UNIQUE",
+        "G1.LANDING.PROVINCE_ID_NOT_NULL",
+        "G1.LANDING.ROWS_PER_DATE",
+        "G1.LANDING.IDEMPOTENCY_REPLAY",
+        "CI.PII.PUBLIC_MART_GUARD",
+        "CI.CONTRACT_BREAKING",
+        "SAFETY_EMPTY_SOURCE",
+        "SAFETY_DUPLICATE_PK",
+    ):
+        assert protected_id in NON_OVERRIDABLE_CHECK_IDS
+        with pytest.raises(OverrideValidationError, match="non-overridable"):
+            parse_override_entry({**base, "check_id": protected_id}, now=NOW_FIXED)
+
+    # F1 probe reproduction: schema-drifted batch missing source_sha256 + override on SCHEMA must stay blocked.
+    bad_schema_frame = clean_frame.drop(columns=["source_sha256"])
+    schema_ov = CheckOverride(
+        check_id="G1.LANDING.SCHEMA",
+        action="downgrade_p2",
+        reason="attempt bypass",
+        owner="oncall",
+        issue="#101",
+        reviewed_at=NOW_FIXED - timedelta(hours=1),
+        expires_at=NOW_FIXED + timedelta(days=5),
+    )
+    with pytest.raises(OverrideValidationError, match="non-overridable"):
+        run_landing_gate(
+            bad_schema_frame,
+            dataset="w9_drill",
+            observation_date=date(2026, 12, 5),
+            enforce="block",
+            result_sink=MemoryResultSink(),
+            overrides=[schema_ov],
+            now_utc=NOW_FIXED,
+        )
+    schema_res = make_result(
+        run_id="r-f1",
+        check_id="G1.LANDING.SCHEMA",
+        layer="G1",
+        severity="P1",
+        status="FAIL",
+        observed={"missing": "source_sha256"},
+        threshold={},
+        failing_rows=1,
+        contract_version="1.0.0",
+    )
+    with pytest.raises(OverrideValidationError, match="non-overridable"):
+        apply_check_override(schema_res, {"G1.LANDING.SCHEMA": schema_ov}, now=NOW_FIXED)
+
+    # Empty batch or unblocked-forged GateReport with failed non-overridable check must still BLOCK in WAP.
+    wap_root = tmp_path / "f1_sub" / "w9_drill"
+    before_hash = initialize_published(wap_root, clean_frame)
+    forged_report = SimpleNamespace(
+        run_id="forged-run",
+        layer="G1",
+        dataset="w9_drill",
+        observation_date="2026-12-05",
+        enforce="block",
+        blocked=False,
+        results=(schema_res,),
+    )
+    pub = write_audit_publish(wap_root, "f1-schema-probe", bad_schema_frame, forged_report, result_sink=MemoryResultSink())  # type: ignore[arg-type]
+    assert pub["action"] == "BLOCK"
+    assert pub["gold_sha256_after"] == before_hash
+
+    empty_report = run_landing_gate(
+        clean_frame.iloc[0:0],
+        dataset="w9_drill",
+        observation_date=date(2026, 12, 5),
+        enforce="block",
+        result_sink=MemoryResultSink(),
+    )
+    assert empty_report.blocked is True
+    assert empty_report.results[0].check_id == "SAFETY_EMPTY_SOURCE"
+
+    # F2: dbt macro rejects raw var('dq_check_overrides'), validates expiry/7d/denylist vs run_started_at,
+    # records override_reason, and keeps truthful severity/status in dq_results.
     macro_text = (ROOT / "dbt" / "dataforge" / "macros" / "dq_write_results.sql").read_text(
         encoding="utf-8"
     )
@@ -183,8 +270,104 @@ def test_a2_rejects_expired_over_7d_missing_owner_and_global_rollback(
     )
     assert "dq_check_overrides" in macro_text
     assert "dq_a2_override_observed" in macro_text
+    assert "DATAFORGE_REVIEWED_OVERRIDES_JSON" in macro_text
     assert "override_applied" in a2_macro
+    assert "override_reason" in a2_macro
     assert "override_expires_at" in a2_macro
+
+    jinja_env = Environment()
+    a2_mod = jinja_env.from_string(a2_macro).make_module(
+        {
+            "exceptions": SimpleNamespace(
+                raise_compiler_error=lambda msg: (_ for _ in ()).throw(RuntimeError(msg))
+            ),
+            "modules": SimpleNamespace(datetime=datetime_mod),
+            "run_started_at": NOW_FIXED,
+        }
+    )
+    # Expired entry in dbt macro MUST raise compiler error.
+    with pytest.raises(RuntimeError, match="expired"):
+        a2_mod.dq_a2_override_observed(
+            "fail",
+            2,
+            "dbt_ci_pr_77",
+            "2026-12-05",
+            {
+                "source": "quality/gx/check_overrides.yml",
+                "check_id": "G2.WEATHER.RAIN_PRECIP_CONSISTENCY",
+                "action": "downgrade_p2",
+                "owner": "oncall",
+                "issue": "#99",
+                "reason": "stale override",
+                "reviewed_at": "2026-12-01T00:00:00Z",
+                "expires_at": "2026-12-04T00:00:00Z",
+            },
+            "G2.WEATHER.RAIN_PRECIP_CONSISTENCY",
+            "P1",
+            NOW_FIXED,
+        )
+    # Raw entry without reviewed YAML provenance MUST raise compiler error.
+    with pytest.raises(RuntimeError, match="quality/gx/check_overrides.yml"):
+        a2_mod.dq_a2_override_observed(
+            "fail",
+            2,
+            "dbt_ci_pr_77",
+            "2026-12-05",
+            {
+                "owner": "oncall",
+                "issue": "#99",
+                "reason": "cli var",
+                "reviewed_at": "2026-12-05T00:00:00Z",
+                "expires_at": "2026-12-06T00:00:00Z",
+            },
+            "G2.WEATHER.RAIN_PRECIP_CONSISTENCY",
+            "P1",
+            NOW_FIXED,
+        )
+    # Denylisted check_id MUST raise compiler error.
+    with pytest.raises(RuntimeError, match="non-overridable"):
+        a2_mod.dq_a2_override_observed(
+            "fail",
+            1,
+            "dbt_ci_pr_77",
+            "2026-12-05",
+            {
+                "source": "quality/gx/check_overrides.yml",
+                "check_id": "G1.LANDING.SCHEMA",
+                "action": "downgrade_p2",
+                "owner": "oncall",
+                "issue": "#99",
+                "reason": "bypass",
+                "reviewed_at": "2026-12-05T00:00:00Z",
+                "expires_at": "2026-12-06T00:00:00Z",
+            },
+            "G1.LANDING.SCHEMA",
+            "P1",
+            NOW_FIXED,
+        )
+    # Valid reviewed entry records override_reason + keeps truthful FALSE applied when test ran as fail/P1.
+    ov_yaml = tmp_path / "valid_overrides.yml"
+    ov_yaml.write_text(
+        yaml.safe_dump({"version": 1, "overrides": [{**base, "check_id": "G2.WEATHER.RAIN_PRECIP_CONSISTENCY"}]}),
+        encoding="utf-8",
+    )
+    exported = export_dbt_overrides_payload(ov_yaml, now=NOW_FIXED)
+    assert overrides_cli_main(["--path", str(DEFAULT_OVERRIDES_PATH), "--emit-dbt-json"]) == 0
+    rendered_obs = str(
+        a2_mod.dq_a2_override_observed(
+            "fail",
+            2,
+            "dbt_ci_pr_77",
+            "2026-12-05",
+            exported["G2.WEATHER.RAIN_PRECIP_CONSISTENCY"],
+            "G2.WEATHER.RAIN_PRECIP_CONSISTENCY",
+            "P1",
+            NOW_FIXED,
+        )
+    )
+    assert "Temporary vendor issue" in rendered_obs
+    assert "FALSE AS override_applied" in rendered_obs
+    assert "'P1' AS effective_severity" in rendered_obs
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +404,21 @@ def test_a1_freshness_aligns_with_1000_ict_slo_positive_and_negative(check_id: s
     assert fail_event.severity == "P1"
     assert fail_event.published is False
 
+    # F11: Yesterday's publish at 09:10 ICT evaluated BEFORE today's 10:00 ICT deadline (09:30 ICT, age=24.33h)
+    # must NOT emit a pre-deadline false P1.
+    eval_before_slo = datetime(2026, 12, 5, 9, 30, tzinfo=ICT).astimezone(timezone.utc)
+    yesterday_0910 = datetime(2026, 12, 4, 9, 10, tzinfo=ICT).astimezone(timezone.utc)
+    pre_deadline_event = evaluate_slo_freshness_event(
+        yesterday_0910, dataset="w9_drill", run_date=run_d, run_id="r3", now_utc=eval_before_slo
+    )
+    assert pre_deadline_event.status == "PASS"
+    assert pre_deadline_event.severity == "P2"
+    live_faults_text = (ROOT / "deploy" / "dataops_toolbox" / "week9_live_faults.py").read_text(
+        encoding="utf-8"
+    )
+    assert "72 * 60 * 60" not in live_faults_text
+    assert "26 * 60 * 60" in live_faults_text
+
 
 # ---------------------------------------------------------------------------
 # C-R1: A3 tolerant FLOAT64 + NULL parity data diff (required check)
@@ -255,13 +453,27 @@ def test_a3_tolerant_data_diff_respects_tolerance_and_null_parity(check_id: str)
     assert parity_fail.passed is False
     assert parity_fail.value_mismatches == 1
 
-    # F15 style temp_max_c + 1 -> FAIL unless reviewed ack
+    # F15/F10: row count mismatch and NaN comparisons must both FAIL identically in Python & SQL.
     f15_drift = {**base, "temp_max_c": 31.2}
     f15_fail = compare_weather_mart_rows([base], [f15_drift])
     assert f15_fail.status == "FAIL"
     assert f15_fail.passed is False
     assert evaluate_counts(prod_rows=6, ci_rows=6, prod_only=6, ci_only=6, reviewed_ack=False).passed is False
     assert evaluate_counts(prod_rows=6, ci_rows=6, prod_only=6, ci_only=6, reviewed_ack=True).status == "REVIEWED_PASS"
+    # Row count mismatch (duplicate CI row joining same prod key) must FAIL even when prod_only==0 and ci_only==0.
+    count_mismatch = evaluate_counts(prod_rows=6, ci_rows=7, prod_only=0, ci_only=0, reviewed_ack=False)
+    assert count_mismatch.passed is False
+    assert count_mismatch.status == "FAIL"
+    dup_ci_fail = compare_weather_mart_rows([base], [base, {**base}])
+    assert dup_ci_fail.status == "FAIL"
+    assert dup_ci_fail.passed is False
+    # NaN fails closed in both Python & SQL (matching BigQuery IEEE-754 FLOAT64 behavior).
+    nan_diff = compare_weather_mart_rows(
+        [{**base, "temp_max_c": float("nan")}],
+        [{**base, "temp_max_c": float("nan")}],
+    )
+    assert nan_diff.status == "FAIL"
+    assert nan_diff.passed is False
 
     sql = build_tolerant_mart_diff_sql(
         project_id="dataforge-p7-lab-d0f725",
@@ -271,6 +483,7 @@ def test_a3_tolerant_data_diff_respects_tolerance_and_null_parity(check_id: str)
     )
     assert "ABS(CAST(prod.temp_max_c AS FLOAT64) - CAST(ci.temp_max_c AS FLOAT64)) <= 1e-06" in sql
     assert "prod.temp_max_c IS NULL AND ci.temp_max_c IS NULL" in sql
+    assert "NOT IS_NAN(CAST(prod.temp_max_c AS FLOAT64))" in sql
 
     macro_env = Environment()
     float_eq = (ROOT / "dbt" / "dataforge" / "macros" / "dq_float_equal.sql").read_text(encoding="utf-8")
@@ -283,6 +496,8 @@ def test_a3_tolerant_data_diff_respects_tolerance_and_null_parity(check_id: str)
     workflow_text = (ROOT / ".github" / "workflows" / "week9-dataops.yml").read_text(encoding="utf-8")
     assert "dataforge.dq.data_diff sql" in workflow_text
     assert "dataforge.dq.data_diff check-counts" in workflow_text
+    assert "check-diff-ack" in workflow_text
+    assert "issues/$PR_NUMBER/labels" not in workflow_text
 
 
 # ---------------------------------------------------------------------------
@@ -384,14 +599,60 @@ def test_a6_stuck_value_upstream_revision_and_clean_fn0_zero_alerts(
         def write(self, event):
             self.events.append(event)
 
+    # F12: Derive actual DQEvents from fn0_report.results (non-empty list, testable failure on real fault).
     router = NotificationRouter(
         state_store=MemoryAlertStateStore(),
         slack=NoSlackSend(),  # type: ignore[arg-type]
         digest=MemoryDigestSink(),
     )
-    routes, failures = deliver_alerts([], CaptureSink(), router)
-    assert routes == {}
+    fn0_events = dq_events_from_results(
+        fn0_report.results,
+        dataset="w9_drill",
+        fallback_date=date.today(),
+    )
+    assert len(fn0_events) > 0
+    routes, failures = deliver_alerts(fn0_events, CaptureSink(), router)
+    assert set(routes) <= {"NO_ALERT"}
     assert failures == 0
+
+    # Verify same F-N0 alert pipeline WOULD route/attempt Slack if a P1 FAIL appeared.
+    p1_fault_event = dq_events_from_results(
+        [
+            make_result(
+                run_id="fn0-mutant",
+                check_id="G1.LANDING.PROVINCE_DOMAIN",
+                layer="G1",
+                severity="P1",
+                status="FAIL",
+                observed={"dataset": "w9_drill", "date": date.today().isoformat(), "publish_action": "BLOCK"},
+                threshold={},
+                failing_rows=1,
+                contract_version="1.0.0",
+            )
+        ],
+        dataset="w9_drill",
+        fallback_date=date.today(),
+    )
+    mutant_sink = CaptureSink()
+    m_routes, m_failures = deliver_alerts(p1_fault_event, mutant_sink, router)
+    assert m_routes == {"DELIVERY_FAILED": 1}
+    assert m_failures == 1
+    assert any(ev.check_id == "ALERTING.DELIVERY_FAILED" for ev in mutant_sink.events)
+
+    # F12: Single-date frame + separate multi-day history_frame fires G1.LANDING.STUCK_VALUE through gate API.
+    f16_hist = mutate_landing_frame("F16", clean_frame)
+    single_day = f16_hist.loc[f16_hist["observation_date"] == f16_hist["observation_date"].max()]
+    stuck_report = run_landing_gate(
+        single_day,
+        dataset="w9_drill",
+        observation_date=date.today(),
+        enforce="block",
+        result_sink=MemoryResultSink(),
+        history_frame=f16_hist,
+    )
+    stuck_row = next(r for r in stuck_report.results if r.check_id == "G1.LANDING.STUCK_VALUE")
+    assert stuck_row.status == "WARN"
+    assert stuck_row.failing_rows >= 1
 
 
 # ---------------------------------------------------------------------------
@@ -445,6 +706,100 @@ def test_a8_build_skips_closed_merged_and_cleanup_handles_close_reopen_inflight(
     assert decision_reopen.should_cleanup is False
     assert "reopened" in decision_reopen.reason
 
+    # F8: Timeout waiting for in-flight build exits 1 (red) instead of silently succeeding; workflow timeout > wait.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(w9_pr_lifecycle, "fetch_pull_request", lambda _repo, _pr: closed_pr)
+        mp.setattr(
+            w9_pr_lifecycle,
+            "fetch_workflow_runs",
+            lambda _repo, _wf: [{"id": 1001, "status": "in_progress", "head_sha": "abc123", "pull_requests": [{"number": 77}]}],
+        )
+        exit_code = w9_pr_lifecycle.main(
+            [
+                "wait-cleanup-ready",
+                "--repository",
+                "org/repo",
+                "--pr-number",
+                "77",
+                "--base-repo-id",
+                "42",
+                "--timeout-seconds",
+                "0",
+                "--poll-seconds",
+                "0",
+            ]
+        )
+        assert exit_code == 1
+
+    cleanup_wf = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "week9-cleanup.yml").read_text(encoding="utf-8")
+    )
+    assert cleanup_wf["jobs"]["closed-pr-cleanup"]["timeout-minutes"] > 15
+
+    # F10: Sticky diff ack is invalid when head_sha advances after review.
+    assert (
+        w9_pr_lifecycle.evaluate_diff_review_ack(
+            reviews=[
+                {
+                    "author_association": "MEMBER",
+                    "state": "APPROVED",
+                    "commit_id": "sha_old",
+                    "body": "dq-diff-reviewed sha_old",
+                }
+            ],
+            comments=[],
+            expected_head_sha="sha_new",
+        )
+        is False
+    )
+    assert (
+        w9_pr_lifecycle.evaluate_diff_review_ack(
+            reviews=[
+                {
+                    "author_association": "MEMBER",
+                    "state": "APPROVED",
+                    "commit_id": "sha_new",
+                    "body": "dq-diff-reviewed sha_new",
+                }
+            ],
+            comments=[],
+            expected_head_sha="sha_new",
+        )
+        is True
+    )
+
+    # F3, F7, F9: Static verification of A8 step guards, trusted base scripts, and non-retained DQ writes in cloud-pr.
+    dataops_wf = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "week9-dataops.yml").read_text(encoding="utf-8")
+    )
+    cloud_pr = dataops_wf["jobs"]["cloud-pr"]
+    assert cloud_pr["env"]["DATAFORGE_DQ_DATASET"] != "dataforge_dq"
+    assert "dbt_ci_pr_" in cloud_pr["env"]["DATAFORGE_DQ_DATASET"]
+    cloud_steps = cloud_pr["steps"]
+    step_names = [s.get("name", "") for s in cloud_steps]
+    auth_idx = step_names.index("Authenticate the CI service account with WIF")
+    summary_idx = step_names.index("Persist the sanitized PR summary")
+    for idx in range(auth_idx, summary_idx + 1):
+        step = cloud_steps[idx]
+        if step.get("name") == "Persist skipped PR cost receipt when A8 aborted before cloud writes":
+            continue
+        if_expr = str(step.get("if") or "")
+        assert "steps.build-preflight.outputs.should_proceed == 'true'" in if_expr, step.get("name")
+        assert "steps.pre-dataset-pr-check.outputs.should_proceed == 'true'" in if_expr, step.get("name")
+        if step.get("name") not in {
+            "Authenticate the CI service account with WIF",
+            "Set up Google Cloud CLI",
+            "Verify project and re-check PR before creating the 24-hour PR dataset (A8)",
+            "Persist skipped PR cost receipt when A8 aborted before cloud writes",
+        }:
+            assert "steps.create-pr-dataset.outputs.should_proceed == 'true'" in if_expr, step.get("name")
+    assert any(
+        "_trusted/scripts/w9_pr_lifecycle.py" in str(s.get("run") or "")
+        for s in cloud_steps
+    )
+    diff_step = next(s for s in cloud_steps if s.get("id") == "data-diff")
+    assert "_trusted/src" in str(diff_step.get("run") or "")
+
 
 # ---------------------------------------------------------------------------
 # C-R3: PM1-A1, PM1-A2, PM1-A3
@@ -476,7 +831,16 @@ def test_pm1_a1_reuses_one_credential_and_batches_entries_write_with_retry(check
             self.calls: list[dict[str, object]] = []
 
         def post(self, url, *, headers, json, timeout):
-            self.calls.append({"url": url, "headers": headers, "entries": len(json["entries"]), "timeout": timeout})
+            self.calls.append(
+                {
+                    "url": url,
+                    "headers": headers,
+                    "entries": len(json["entries"]),
+                    "partialSuccess": json.get("partialSuccess"),
+                    "insert_ids": [e.get("insertId") for e in json["entries"]],
+                    "timeout": timeout,
+                }
+            )
             return FakeResp(next(self.statuses))
 
     creds = FakeCreds()
@@ -512,6 +876,29 @@ def test_pm1_a1_reuses_one_credential_and_batches_entries_write_with_retry(check
     assert len(http.calls) == 2
     assert http.calls[0]["entries"] == 12
     assert http.calls[1]["entries"] == 12
+    assert http.calls[0]["partialSuccess"] is True
+    assert len(http.calls[0]["insert_ids"]) == 12  # type: ignore[arg-type]
+    assert http.calls[0]["insert_ids"] == http.calls[1]["insert_ids"]
+
+    # F13: 401 forces credential refresh and retries cleanly; two-batch write stops loudly if batch 2 fails.
+    auth_http = RetryHTTP([401, 200])
+    auth_sink = CloudLoggingEventSink(http=auth_http, credentials_factory=lambda: creds, sleep_fn=lambda _s: None)
+    auth_sink.write_batch(events[:2])
+    assert creds.refresh_calls == 2
+    assert auth_sink.batches_written == 1
+
+    many_events = [events[0] for _ in range(501)]
+    two_batch_http = RetryHTTP([200, 500, 500, 500])
+    two_batch_sink = CloudLoggingEventSink(
+        http=two_batch_http,
+        credentials_factory=lambda: creds,
+        sleep_fn=lambda _s: None,
+    )
+    with pytest.raises(RuntimeError, match="rejected"):
+        two_batch_sink.write_batch(many_events)
+    assert two_batch_sink.batches_written == 1
+    assert two_batch_http.calls[0]["entries"] == 500
+    assert two_batch_http.calls[1]["entries"] == 1
 
     # Negative: persistent 500 failure fails closed cleanly
     fail_http = RetryHTTP([500, 500, 500])
@@ -555,16 +942,79 @@ def test_pm1_a3_landing_idempotency_replay_noop_and_conflict_fail_before_g1(
     del check_id
     root = tmp_path / "w9_drill"
     before_hash = initialize_published(root, clean_frame)
-    single_req = clean_frame.copy()
-    single_req["request_id"] = "req-pm1-a3-001"
-    store = MemoryIdempotencyStore()
-    record_landed_request_ids(single_req, store)
+    # F4 CLI wiring test: main() with --idempotency-store persists ledger on run 1 pass and replays NO_OP on run 2.
+    ledger_path = tmp_path / "gate_idempotency.jsonl"
+    monkeypatch.setattr(gate_module, "_read_bigquery_frame", lambda _p, _d, _dt: (clean_frame, {}))
+    monkeypatch.setattr(
+        gate_module,
+        "_read_bigquery_history_and_baseline",
+        lambda *_a, **_kw: (clean_frame, None),
+    )
+    monkeypatch.setattr(gate_module, "cloud_sink_from_env", lambda: MemoryResultSink())
+    monkeypatch.setenv("DATAFORGE_DQ_DATASET", "dbt_ci_pr_77")
+    cli_rc1 = gate_module.main(
+        [
+            "gate",
+            "--layer",
+            "landing",
+            "--dataset",
+            "dbt_ci_pr_77",
+            "--date",
+            "2026-12-05",
+            "--idempotency-store",
+            str(ledger_path),
+        ]
+    )
+    assert cli_rc1 == 0
+    assert ledger_path.is_file()
 
-    # Identical replay must return NO_OP BEFORE invoking GX (_gx_batch)!
+    # F4: Identical replay of the unmodified 7-request fixture (weather_7date_slice.parquet)
+    # MUST return NO_OP BEFORE invoking GX (_gx_batch), while conflict on 1 request BLOCKs!
+    assert clean_frame["request_id"].nunique() == 7
+    multi_root = tmp_path / "multi_sub" / "w9_drill"
+    multi_before = initialize_published(multi_root, clean_frame)
+    multi_store = MemoryIdempotencyStore()
+    recorded = record_landed_request_ids(clean_frame, multi_store)
+    assert len(recorded) == 7
+
     def fail_if_gx_called(_frame):
         raise AssertionError("GX must not run when identical request_id is replayed")
 
     monkeypatch.setattr(gate_module, "_gx_batch", fail_if_gx_called)
+    cli_rc2 = gate_module.main(
+        [
+            "gate",
+            "--layer",
+            "landing",
+            "--dataset",
+            "dbt_ci_pr_77",
+            "--date",
+            "2026-12-05",
+            "--idempotency-store",
+            str(ledger_path),
+        ]
+    )
+    assert cli_rc2 == 0
+    multi_sink = MemoryResultSink()
+    multi_report = run_landing_gate(
+        clean_frame,
+        dataset="w9_drill",
+        observation_date=date.today(),
+        enforce="block",
+        result_sink=multi_sink,
+        idempotency_store=multi_store,
+    )
+    assert multi_report.blocked is False
+    assert multi_report.results[0].check_id == IDEMPOTENCY_CHECK_ID
+    assert multi_report.results[0].status == "NOOP"
+    multi_pub = write_audit_publish(multi_root, "pm1-a3-multi-noop", clean_frame, multi_report, result_sink=multi_sink, idempotency_store=multi_store)
+    assert multi_pub["action"] == "NO_OP"
+    assert multi_pub["gold_sha256_after"] == multi_before
+
+    single_req = clean_frame.copy()
+    single_req["request_id"] = "req-pm1-a3-001"
+    store = MemoryIdempotencyStore()
+    record_landed_request_ids(single_req, store)
     replay_sink = MemoryResultSink()
     replay_report = run_landing_gate(
         single_req,
@@ -580,6 +1030,20 @@ def test_pm1_a3_landing_idempotency_replay_noop_and_conflict_fail_before_g1(
     pub = write_audit_publish(root, "pm1-a3-noop", single_req, replay_report, result_sink=replay_sink, idempotency_store=store)
     assert pub["action"] == "NO_OP"
     assert pub["gold_sha256_after"] == before_hash
+
+    # Conflict: same request_id with mutated temp_max_c on multi-request batch must FAIL CLOSED before GX!
+    multi_conflict = clean_frame.copy()
+    multi_conflict.loc[multi_conflict.index[0], "temp_max_c"] = float(multi_conflict.loc[multi_conflict.index[0], "temp_max_c"]) + 2.0
+    mc_report = run_landing_gate(
+        multi_conflict,
+        dataset="w9_drill",
+        observation_date=date.today(),
+        enforce="block",
+        result_sink=MemoryResultSink(),
+        idempotency_store=multi_store,
+    )
+    assert mc_report.blocked is True
+    assert mc_report.results[0].status == "FAIL"
 
     # Conflict: same request_id with mutated temp_max_c must FAIL CLOSED before GX and preserve Gold hash!
     conflict = single_req.copy()
