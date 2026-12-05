@@ -193,6 +193,15 @@ def check_landing_idempotency(
         )
 
     payload_sha = canonical_landing_payload_sha256(frame)
+    per_request_sha: dict[str, str] = {}
+    for rid in non_empty:
+        subframe = (
+            frame
+            if len(non_empty) == 1
+            else frame.loc[frame["request_id"].astype(str).str.strip() == rid]
+        )
+        per_request_sha[rid] = canonical_landing_payload_sha256(subframe)
+
     existing_records: dict[str, IdempotencyRecord] = {}
     for rid in non_empty:
         record = store.get(rid)
@@ -208,45 +217,54 @@ def check_landing_idempotency(
             reason="unseen request_id batch",
         )
 
-    # Identical single/multi-request batch replay: same keys AND exact matching digest -> NO_OP before G1.
-    if len(existing_records) == len(non_empty) and len(non_empty) == 1:
-        rid = non_empty[0]
-        rec = existing_records[rid]
-        if rec.payload_sha256 == payload_sha:
-            result = add_result_context(
-                make_result(
-                    run_id=run_id,
-                    check_id=IDEMPOTENCY_CHECK_ID,
-                    layer="G1",
-                    severity="None",
-                    status="NOOP",
-                    observed={
-                        "request_id": rid,
-                        "payload_sha256": payload_sha,
-                        "prior_recorded_at_utc": rec.recorded_at_utc,
-                        "pre_g1_replay_noop": True,
-                    },
-                    threshold="identical request_id + payload_sha256 is NO_OP before G1",
-                    failing_rows=0,
-                    contract_version=contract_version,
-                ),
-                dataset=dataset,
-                event_date=observation_date,
-                publish_action="PUBLISH",
-            )
-            if result_sink is not None:
-                result_sink.write([result])
-            return IdempotencyVerdict(
-                action="NO_OP",
+    # Identical single/multi-request batch replay: every key exists AND matches its subframe digest -> NO_OP before G1.
+    all_known_match = (len(existing_records) == len(non_empty)) and all(
+        existing_records[rid].payload_sha256 == per_request_sha[rid] for rid in non_empty
+    )
+    if all_known_match:
+        request_id_label = non_empty[0] if len(non_empty) == 1 else ",".join(non_empty)
+        first_recorded_at = existing_records[non_empty[0]].recorded_at_utc
+        result = add_result_context(
+            make_result(
+                run_id=run_id,
+                check_id=IDEMPOTENCY_CHECK_ID,
+                layer="G1",
+                severity="None",
                 status="NOOP",
-                request_id=rid,
-                payload_sha256=payload_sha,
-                reason="identical request_id already landed; skipping G1 and publish as NO_OP",
-                result=result,
-            )
+                observed={
+                    "request_id": request_id_label,
+                    "request_ids": non_empty,
+                    "payload_sha256": payload_sha,
+                    "per_request_sha256": per_request_sha,
+                    "prior_recorded_at_utc": first_recorded_at,
+                    "pre_g1_replay_noop": True,
+                },
+                threshold="identical request_id + payload_sha256 is NO_OP before G1",
+                failing_rows=0,
+                contract_version=contract_version,
+            ),
+            dataset=dataset,
+            event_date=observation_date,
+            publish_action="PUBLISH",
+        )
+        if result_sink is not None:
+            result_sink.write([result])
+        return IdempotencyVerdict(
+            action="NO_OP",
+            status="NOOP",
+            request_id=request_id_label,
+            payload_sha256=payload_sha,
+            reason="identical request_id batch already landed; skipping G1 and publish as NO_OP",
+            result=result,
+        )
 
-    # Conflict: request_id already exists with a different payload digest or partial overlap -> BLOCK.
-    conflict_ids = sorted(existing_records)
+    # Conflict: partial overlap or mismatched payload digest on at least one request_id -> BLOCK.
+    mismatched_ids = sorted(
+        rid
+        for rid in existing_records
+        if existing_records[rid].payload_sha256 != per_request_sha[rid]
+    )
+    conflict_ids = mismatched_ids or sorted(existing_records)
     result = add_result_context(
         make_result(
             run_id=run_id,

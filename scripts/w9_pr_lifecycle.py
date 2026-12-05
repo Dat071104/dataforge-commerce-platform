@@ -70,10 +70,54 @@ def fetch_pull_request(repository: str, pr_number: int) -> dict[str, Any]:
 
 
 def fetch_workflow_runs(repository: str, workflow_file: str = "week9-dataops.yml") -> list[dict[str, Any]]:
-    payload = _gh_api_json(
-        f"repos/{repository}/actions/workflows/{workflow_file}/runs?per_page=100"
-    )
-    return list(payload.get("workflow_runs", []))
+    combined: dict[int, dict[str, Any]] = {}
+    for status in ("in_progress", "queued", "waiting"):
+        payload = _gh_api_json(
+            f"repos/{repository}/actions/workflows/{workflow_file}/runs"
+            f"?event=pull_request_target&status={status}&per_page=100"
+        )
+        for run in payload.get("workflow_runs", []):
+            run_id = int(run.get("id") or 0)
+            if run_id:
+                combined[run_id] = run
+    return list(combined.values())
+
+
+def fetch_pr_reviews(repository: str, pr_number: int) -> list[dict[str, Any]]:
+    payload = _gh_api_json(f"repos/{repository}/pulls/{pr_number}/reviews?per_page=100")
+    return list(payload) if isinstance(payload, list) else []
+
+
+def fetch_pr_comments(repository: str, pr_number: int) -> list[dict[str, Any]]:
+    payload = _gh_api_json(f"repos/{repository}/issues/{pr_number}/comments?per_page=100")
+    return list(payload) if isinstance(payload, list) else []
+
+
+def evaluate_diff_review_ack(
+    *,
+    reviews: list[dict[str, Any]],
+    comments: list[dict[str, Any]],
+    expected_head_sha: str,
+    trusted_associations: frozenset[str] = frozenset({"OWNER", "MEMBER", "COLLABORATOR"}),
+) -> bool:
+    """Require an approval/maintainer ack explicitly bound to the current PR head SHA."""
+    sha = expected_head_sha.strip()
+    if not sha:
+        return False
+    for review in reviews:
+        assoc = str(review.get("author_association") or "").upper()
+        state = str(review.get("state") or "").upper()
+        commit_id = str(review.get("commit_id") or "")
+        body = str(review.get("body") or "")
+        if assoc in trusted_associations and state == "APPROVED" and commit_id == sha:
+            if "dq-diff-reviewed" in body or sha in body:
+                return True
+    for comment in comments:
+        assoc = str(comment.get("author_association") or "").upper()
+        body = str(comment.get("body") or "")
+        if assoc in trusted_associations and "dq-diff-reviewed" in body and sha in body:
+            return True
+    return False
 
 
 def evaluate_pr_open_for_build(
@@ -274,7 +318,21 @@ def main(argv: list[str] | None = None) -> int:
     wait_cleanup.add_argument("--timeout-seconds", type=float, default=DEFAULT_WAIT_TIMEOUT_SECONDS)
     wait_cleanup.add_argument("--poll-seconds", type=float, default=DEFAULT_POLL_INTERVAL_SECONDS)
 
+    diff_ack = subparsers.add_parser("check-diff-ack")
+    diff_ack.add_argument("--repository", required=True)
+    diff_ack.add_argument("--pr-number", type=int, required=True)
+    diff_ack.add_argument("--expected-head-sha", required=True)
+
     args = parser.parse_args(argv)
+    if args.command == "check-diff-ack":
+        ack_valid = evaluate_diff_review_ack(
+            reviews=fetch_pr_reviews(args.repository, args.pr_number),
+            comments=fetch_pr_comments(args.repository, args.pr_number),
+            expected_head_sha=args.expected_head_sha,
+        )
+        _write_github_output({"ack_valid": "true" if ack_valid else "false"})
+        print(json.dumps({"ack_valid": ack_valid, "expected_head_sha": args.expected_head_sha}, sort_keys=True))
+        return 0
     if args.command == "check-pr-open":
         pr = fetch_pull_request(args.repository, args.pr_number)
         decision = evaluate_pr_open_for_build(
@@ -309,6 +367,8 @@ def main(argv: list[str] | None = None) -> int:
         }
     )
     print(json.dumps(cleanup_decision.as_dict(), sort_keys=True))
+    if not cleanup_decision.should_cleanup and cleanup_decision.reason == "same_pr_build_wait_timeout":
+        return 1
     return 0
 
 

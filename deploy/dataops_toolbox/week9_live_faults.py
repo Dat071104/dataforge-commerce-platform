@@ -297,8 +297,8 @@ def run_f07(client: Any, dataset: str, target_root: Path) -> dict[str, str]:
         age = matching[0].get("max_loaded_at_time_ago_in_s")
         if status != "error" or command.returncode == 0:
             raise FaultMissError("F07 stale source did not produce the expected error state")
-        if age is not None and float(age) < 72 * 60 * 60:
-            raise FaultMissError("F07 source age did not exceed the 72-hour threshold")
+        if age is not None and float(age) < 26 * 60 * 60:
+            raise FaultMissError("F07 source age did not exceed the 26-hour error_after threshold")
         detected_at = utc_now()
     finally:
         source_slice(client, dataset)
@@ -307,11 +307,11 @@ def run_f07(client: Any, dataset: str, target_root: Path) -> dict[str, str]:
         "F07",
         injected_at=injected_at,
         detected_at=detected_at,
-        action="P1 BLOCK_NEW_PUBLISH after 72 hours",
+        action="P1 BLOCK_NEW_PUBLISH after 26 hours (10:00 ICT SLO)",
         gold_before=before,
         gold_after=after,
         result="PASS" if before == after else "FAIL",
-        evidence="CI (isolated BigQuery w9_drill source freshness; synthetic 73-hour landed_at)",
+        evidence="CI (isolated BigQuery w9_drill source freshness; synthetic stale landed_at)",
     )
 
 

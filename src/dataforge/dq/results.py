@@ -11,6 +11,7 @@ from uuid import uuid4
 
 RESULT_TABLE = "dataforge_dq.dq_results"
 _DATASET_ALLOWLIST = re.compile(r"^(?:w9_drill|dbt_ci_pr_[A-Za-z0-9_-]+)$")
+_PR_DQ_DATASET_RE = re.compile(r"^dbt_ci_pr_[A-Za-z0-9_-]+$")
 
 
 @dataclass(frozen=True)
@@ -57,12 +58,23 @@ class JsonlResultSink:
 
 
 class BigQueryResultSink:
-    """Append gate summaries to the dedicated W9 DQ dataset only."""
+    """Append gate summaries to dataforge_dq or an isolated dbt_ci_pr_* dataset."""
 
-    def __init__(self, project: str, client: Any | None = None) -> None:
+    def __init__(
+        self,
+        project: str,
+        client: Any | None = None,
+        *,
+        dataset: str = "dataforge_dq",
+    ) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project):
             raise ValueError("DATAFORGE_PROJECT_ID must be a valid project ID")
+        if dataset != "dataforge_dq" and not _PR_DQ_DATASET_RE.fullmatch(dataset):
+            raise ValueError(
+                "DQ results may only be written to dataforge_dq or an isolated dbt_ci_pr_* dataset"
+            )
         self.project = project
+        self.dataset = dataset
         if client is None:
             from google.cloud import bigquery
 
@@ -71,7 +83,7 @@ class BigQueryResultSink:
 
     @property
     def table_id(self) -> str:
-        return f"{self.project}.{RESULT_TABLE}"
+        return f"{self.project}.{self.dataset}.dq_results"
 
     def write(self, results: list[DQResult]) -> None:
         if not results:
@@ -172,12 +184,14 @@ def add_result_context(
 
 def cloud_sink_from_env() -> BigQueryResultSink:
     dataset = os.environ.get("DATAFORGE_DQ_DATASET", "dataforge_dq")
-    if dataset != "dataforge_dq":
-        raise ValueError("DQ results may only be written to dataforge_dq")
+    if dataset != "dataforge_dq" and not _PR_DQ_DATASET_RE.fullmatch(dataset):
+        raise ValueError(
+            "DQ results may only be written to dataforge_dq or an isolated dbt_ci_pr_* dataset"
+        )
     project = os.environ.get("DATAFORGE_PROJECT_ID", "dataforge-p7-lab-d0f725")
     if project != "dataforge-p7-lab-d0f725":
         raise ValueError("DQ result writes are restricted to the approved DataForge project")
-    return BigQueryResultSink(project)
+    return BigQueryResultSink(project, dataset=dataset)
 
 
 def require_isolated_dataset(dataset: str) -> None:

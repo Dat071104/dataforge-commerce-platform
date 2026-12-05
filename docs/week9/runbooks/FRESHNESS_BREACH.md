@@ -2,7 +2,7 @@
 
 ## Symptom and impact
 
-`G2.SOURCE.FRESHNESS` owns F07. The dbt source-freshness thresholds are aligned with the 10:00 ICT SLO (`sources.yml`: **warn after 24 hours (P2)** and **error after 26 hours (P1)**), and `evaluate_slo_freshness_event` evaluates the active **10:00 Asia/Ho_Chi_Minh** SLO publication cutoff. In M5 soak (`cloud/terraform/soak/monitoring.tf`), `m5-<U>-freshness-slo` and `m5-<U>-deadman` (26h / `93600s`) align with the daily `08:15-11:15 ICT` window and stay disabled (`enable_alert_policies=false`) outside `[T0, E]` to avoid off-hours false alerts.
+`G2.SOURCE.FRESHNESS` owns F07. The dbt source-freshness thresholds are aligned with the 10:00 ICT SLO (`sources.yml`: **warn after 24 hours (P2)** and **error after 26 hours (P1)**), and `evaluate_slo_freshness_event` evaluates the active **10:00 Asia/Ho_Chi_Minh** SLO publication cutoff against Gold `published_at`. In M5 soak (`cloud/terraform/soak/monitoring.tf`), `m5-<U>-dq-p1` carries both P1 `DQ_GATE_FAILED` and `SOAK_DEADLINE_MISSED` (emitted by `dags/dataforge_daily_platform.py`), while `m5-<U>-deadman` uses window-aware PromQL gating (`10:05-10:59 ICT` inside `[T0, E)`) so off-hours and post-`E` windows stay auto-inert without manual toggles.
 
 The W7 Airflow VM was intentionally torn down. Until an approved active schedule exists, keep the W9 freshness policy disabled (`enable_dq_freshness_alert=false`) and the dead-man policy disabled. The absence of new runs during an intentional stop is expected.
 
@@ -35,8 +35,8 @@ WHERE observation_date >= DATE_SUB(CURRENT_DATE('Asia/Ho_Chi_Minh'), INTERVAL 60
 ## Decision
 
 - **Expected stopped pipeline / maintenance window:** do nothing operationally; keep freshness and dead-man policies disabled. If policies were enabled before a planned pause, create a time-bounded [Cloud Monitoring snooze](https://docs.cloud.google.com/monitoring/alerts/snooze) for the exact policies, with owner, reason, start, and end time. Remove the pause by allowing the snooze to expire; avoid indefinite snoozes.
-- **P2 at 36 hours while active:** notify the data owner through the Slack route, inspect upstream delay, and recover the missing source date. Do not publish an incomplete date.
-- **P1 at 72 hours while active:** block new publish, escalate to the source owner and integrator, and verify last-good Gold remains unchanged.
+- **P2 at 24 hours while active:** notify the data owner through the Slack route, inspect upstream delay, and recover the missing source date. Do not publish an incomplete date.
+- **P1 at 26 hours (10:00 ICT SLO breach) while active:** block new publish, escalate to the source owner and integrator, and verify last-good Gold remains unchanged.
 - **Rerun/backfill:** rerun once the source is available and the idempotency key is preserved. Backfill only the required missing dates into an authorized isolated dataset after source recovery.
 - **Quarantined candidate:** after the source is corrected and a fresh gate passes, follow [`quarantine-release.md`](quarantine-release.md) for the local harness. A live release requires separate authorization.
 - **No failure in the owner check:** do nothing after capturing the check ID and source freshness result; do not add a G1 landing freshness test.

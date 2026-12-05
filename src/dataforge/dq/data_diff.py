@@ -44,7 +44,8 @@ class DataDiffSummary:
     @property
     def has_diff(self) -> bool:
         return (
-            self.prod_only > 0
+            self.prod_rows != self.ci_rows
+            or self.prod_only > 0
             or self.ci_only > 0
             or self.value_mismatches > 0
         )
@@ -85,7 +86,7 @@ def float_equal_with_null_parity(
     left_f = float(left)  # type: ignore[arg-type]
     right_f = float(right)  # type: ignore[arg-type]
     if math.isnan(left_f) or math.isnan(right_f):
-        return math.isnan(left_f) and math.isnan(right_f)
+        return False
     return abs(left_f - right_f) <= tolerance
 
 
@@ -106,8 +107,10 @@ def compare_weather_mart_rows(
     """Evaluate prod vs CI mart rows using FLOAT64 tolerance and strict NULL parity."""
     if tolerance < 0:
         raise ValueError("tolerance must be non-negative")
-    prod_map = {_row_key(row): row for row in prod_rows}
-    ci_map = {_row_key(row): row for row in ci_rows}
+    prod_list = list(prod_rows)
+    ci_list = list(ci_rows)
+    prod_map = {_row_key(row): row for row in prod_list}
+    ci_map = {_row_key(row): row for row in ci_list}
     prod_keys = set(prod_map)
     ci_keys = set(ci_map)
 
@@ -135,13 +138,14 @@ def compare_weather_mart_rows(
         if not row_matches:
             mismatch_keys.append(key)
 
-    has_diff = bool(prod_only_keys or ci_only_keys or mismatch_keys)
+    row_count_mismatch = len(prod_list) != len(ci_list)
+    has_diff = bool(row_count_mismatch or prod_only_keys or ci_only_keys or mismatch_keys)
     status = "PASS" if not has_diff else ("REVIEWED_PASS" if reviewed_ack else "FAIL")
     return DataDiffSummary(
         check_id=CHECK_ID,
         status=status,
-        prod_rows=len(prod_map),
-        ci_rows=len(ci_map),
+        prod_rows=len(prod_list),
+        ci_rows=len(ci_list),
         prod_only=len(prod_only_keys) + len(mismatch_keys),
         ci_only=len(ci_only_keys) + len(mismatch_keys),
         value_mismatches=len(mismatch_keys),
@@ -155,6 +159,8 @@ def _float_parity_sql(col: str, tolerance: float) -> str:
     return (
         f"((prod.{col} IS NULL AND ci.{col} IS NULL) OR "
         f"(prod.{col} IS NOT NULL AND ci.{col} IS NOT NULL AND "
+        f"NOT IS_NAN(CAST(prod.{col} AS FLOAT64)) AND "
+        f"NOT IS_NAN(CAST(ci.{col} AS FLOAT64)) AND "
         f"ABS(CAST(prod.{col} AS FLOAT64) - CAST(ci.{col} AS FLOAT64)) <= {tolerance}))"
     )
 
@@ -233,7 +239,7 @@ def evaluate_counts(
     reviewed_ack: bool = False,
 ) -> DataDiffSummary:
     """Enforce CI.DATA_DIFF_REVIEW verdict on SQL query counts."""
-    has_diff = prod_only > 0 or ci_only > 0 or value_mismatches > 0
+    has_diff = prod_rows != ci_rows or prod_only > 0 or ci_only > 0 or value_mismatches > 0
     status = "PASS" if not has_diff else ("REVIEWED_PASS" if reviewed_ack else "FAIL")
     return DataDiffSummary(
         check_id=CHECK_ID,

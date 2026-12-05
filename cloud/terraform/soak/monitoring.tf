@@ -2,23 +2,18 @@ locals {
   soak_log_metrics = {
     dq_failure = {
       name        = "m5_${var.run_token}_dq_failure"
-      event_type  = "DQ_GATE_FAILED"
-      description = "Counts M5 soak P1/P2 DQ gate failures."
+      filter_expr = "(jsonPayload.event_type=\"DQ_GATE_FAILED\" OR jsonPayload.event_type=\"SOAK_DEADLINE_MISSED\")"
+      description = "Counts M5 soak P1/P2 DQ gate failures and m5.2 SOAK_DEADLINE_MISSED SLO breaches."
     }
     heartbeat = {
       name        = "m5_${var.run_token}_heartbeat"
-      event_type  = "SOAK_HEARTBEAT"
+      filter_expr = "jsonPayload.event_type=\"SOAK_HEARTBEAT\""
       description = "Counts M5 soak daily DAG completion heartbeats."
     }
     cost = {
       name        = "m5_${var.run_token}_cost"
-      event_type  = "SOAK_COST_EVENT"
+      filter_expr = "jsonPayload.event_type=\"SOAK_COST_EVENT\""
       description = "Counts M5 soak daily cost warning events."
-    }
-    freshness = {
-      name        = "m5_${var.run_token}_freshness_breach"
-      event_type  = "FRESHNESS_BREACH"
-      description = "Counts M5 soak P1 freshness breaches aligned to the 10:00 ICT SLO window."
     }
   }
 }
@@ -31,7 +26,7 @@ resource "google_logging_metric" "soak" {
   description = each.value.description
   filter      = <<-EOT
     logName="projects/${var.project_id}/logs/dataforge-m5-${var.run_token}"
-    AND jsonPayload.event_type="${each.value.event_type}"
+    AND ${each.value.filter_expr}
     AND jsonPayload.phase="m5"
   EOT
 
@@ -46,10 +41,17 @@ resource "google_logging_metric" "soak" {
       value_type  = "STRING"
       description = "Structured event severity."
     }
+
+    labels {
+      key         = "event_type"
+      value_type  = "STRING"
+      description = "Structured M5 event type."
+    }
   }
 
   label_extractors = {
-    severity = "EXTRACT(jsonPayload.severity)"
+    severity   = "EXTRACT(jsonPayload.severity)"
+    event_type = "EXTRACT(jsonPayload.event_type)"
   }
 
   depends_on = [google_project_service.soak]
@@ -67,8 +69,8 @@ resource "google_monitoring_alert_policy" "dq_p1" {
 
   documentation {
     content   = <<-EOT
-      M5 soak P1 data-quality failure detected on isolated m_soak_* datasets.
-      Runbook: https://github.com/Dat071104/dataforge-commerce-platform/blob/main/docs/week9/runbooks/DQ_GATE_FAILED.md
+      M5 soak P1 data-quality failure or 10:00 Asia/Ho_Chi_Minh publication SLO deadline miss (SOAK_DEADLINE_MISSED) detected on isolated m_soak_* datasets.
+      Runbooks: https://github.com/Dat071104/dataforge-commerce-platform/blob/main/docs/week9/runbooks/DQ_GATE_FAILED.md and https://github.com/Dat071104/dataforge-commerce-platform/blob/main/docs/week9/runbooks/FRESHNESS_BREACH.md
     EOT
     mime_type = "text/markdown"
   }
@@ -78,6 +80,27 @@ resource "google_monitoring_alert_policy" "dq_p1" {
 
     condition_threshold {
       filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["dq_failure"].name}\" AND metric.label.severity=\"P1\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+
+      aggregations {
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_DELTA"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+
+      trigger {
+        count = 1
+      }
+    }
+  }
+
+  conditions {
+    display_name = "M5 10:00 ICT SLO deadline missed (SOAK_DEADLINE_MISSED)"
+
+    condition_threshold {
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["dq_failure"].name}\" AND metric.label.event_type=\"SOAK_DEADLINE_MISSED\""
       comparison      = "COMPARISON_GT"
       threshold_value = 0
       duration        = "0s"
@@ -114,78 +137,22 @@ resource "google_monitoring_alert_policy" "deadman" {
 
   documentation {
     content   = <<-EOT
-      No M5 soak completion heartbeat observed within 26 hours across the daily 08:15-11:15 Asia/Ho_Chi_Minh window (24h cadence + 2h jitter buffer, avoiding off-hours false alerts).
-      Verify VM schedule start/stop, Airflow scheduler health, and soak run_metadata.
-      Keep enable_alert_policies=false before T0 and after schedule expiration E (or use a bounded Cloud Monitoring snooze during maintenance).
+      Window-gated M5 soak dead-man alert: evaluates strictly during 10:05-10:59 Asia/Ho_Chi_Minh (03:05-03:59 UTC) inside the active finite window [T0, E) (${var.t0_timestamp} .. ${local.e_timestamp}).
+      Fires if no SOAK_HEARTBEAT arrived in the trailing 4-hour daily run window (06:05-10:59 ICT), remains quiet outside the window, and becomes auto-inert at E without manual intervention.
+      Offline CI tests Terraform validation and simulated VM-off/window/post-E PromQL logic; live Cloud Monitoring PromQL evaluation with the VM off remains UNVERIFIED until Stage c2/d live test.
       Runbook: https://github.com/Dat071104/dataforge-commerce-platform/blob/main/docs/week9/runbooks/DQ_HEARTBEAT.md
     EOT
     mime_type = "text/markdown"
   }
 
   conditions {
-    display_name = "Missing M5 soak heartbeat for 26h"
+    display_name = "Missing M5 soak heartbeat during 10:05-10:59 ICT window inside [T0, E)"
 
-    condition_absent {
-      filter   = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["heartbeat"].name}\""
-      duration = "93600s"
-
-      aggregations {
-        alignment_period     = "60s"
-        per_series_aligner   = "ALIGN_DELTA"
-        cross_series_reducer = "REDUCE_SUM"
-      }
-
-      trigger {
-        count = 1
-      }
-    }
-  }
-
-  alert_strategy {
-    auto_close           = "3600s"
-    notification_prompts = ["OPENED"]
-  }
-
-  user_labels = local.common_labels
-}
-
-resource "google_monitoring_alert_policy" "freshness" {
-  count        = var.enable_monitoring ? 1 : 0
-  project      = var.project_id
-  display_name = "m5-${var.run_token}-freshness-slo"
-  combiner     = "OR"
-  enabled      = var.enable_alert_policies
-  severity     = "ERROR"
-
-  notification_channels = [var.c9_email_notification_channel_name]
-
-  documentation {
-    content   = <<-EOT
-      M5 soak missed the 10:00 Asia/Ho_Chi_Minh publication SLO deadline during an active scheduled window (08:15-11:15 ICT).
-      Evaluated only when enable_alert_policies=true inside [T0, E] so off-hours/stopped windows emit zero false alerts.
-      Runbook: https://github.com/Dat071104/dataforge-commerce-platform/blob/main/docs/week9/runbooks/FRESHNESS_BREACH.md
-    EOT
-    mime_type = "text/markdown"
-  }
-
-  conditions {
-    display_name = "M5 P1 10:00 ICT SLO freshness breach"
-
-    condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["freshness"].name}\" AND metric.label.severity=\"P1\""
-      comparison      = "COMPARISON_GT"
-      threshold_value = 0
-      duration        = "0s"
-
-      aggregations {
-        alignment_period     = "60s"
-        per_series_aligner   = "ALIGN_DELTA"
-        cross_series_reducer = "REDUCE_SUM"
-      }
-
-      trigger {
-        count = 1
-      }
+    condition_prometheus_query_language {
+      query                     = "absent_over_time(logging_googleapis_com:user_${google_logging_metric.soak["heartbeat"].name}[4h]) and on() (hour(vector(time())) == 3 and minute(vector(time())) >= 5 and vector(time()) >= ${local.t0_epoch_seconds} and vector(time()) < ${local.e_epoch_seconds})"
+      duration                  = "300s"
+      evaluation_interval       = "60s"
+      disable_metric_validation = true
     }
   }
 

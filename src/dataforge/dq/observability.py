@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Protocol, cast
 from uuid import uuid4
@@ -15,7 +16,9 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from .results import require_isolated_dataset
+from dataforge.soak.platform import compute_slo_deadline
+
+from .results import DQResult, require_isolated_dataset
 
 PROJECT_ID = "dataforge-p7-lab-d0f725"
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -129,7 +132,7 @@ class CloudLoggingEventSink:
         self.batches_written = 0
         self.retry_count = 0
 
-    def _bearer_token(self) -> str:
+    def _bearer_token(self, *, force_refresh: bool = False) -> str:
         from google.auth import default
         from google.auth.transport.requests import Request
 
@@ -142,7 +145,7 @@ class CloudLoggingEventSink:
                         scopes=["https://www.googleapis.com/auth/cloud-platform"]
                     )
             creds = cast(Any, self._credentials)
-            if not getattr(creds, "valid", False) or not getattr(creds, "token", None):
+            if force_refresh or not getattr(creds, "valid", False) or not getattr(creds, "token", None):
                 creds.refresh(Request())
             token = getattr(creds, "token", None)
             if not isinstance(token, str) or not token:
@@ -152,8 +155,14 @@ class CloudLoggingEventSink:
             raise RuntimeError("Cloud Logging credentials could not be refreshed") from None
 
     def _entry_for(self, event: DQEvent) -> dict[str, Any]:
+        insert_id = hashlib.sha256(
+            f"{event.run_id}:{event.check_id}:{event.event_type}:{event.status}:{event.event_date}".encode(
+                "utf-8"
+            )
+        ).hexdigest()[:32]
         return {
             "logName": f"projects/{self.project}/logs/dataforge-week9-dq",
+            "insertId": insert_id,
             "resource": {
                 "type": "global",
                 "labels": {"project_id": self.project},
@@ -164,7 +173,8 @@ class CloudLoggingEventSink:
 
     def _post_batch(self, batch_entries: list[dict[str, Any]]) -> None:
         token = self._bearer_token()
-        payload = {"entries": batch_entries}
+        payload = {"entries": batch_entries, "partialSuccess": True}
+        refreshed_on_401 = False
         for attempt in range(1, self.max_attempts + 1):
             try:
                 response = self.http.post(
@@ -182,6 +192,11 @@ class CloudLoggingEventSink:
             if 200 <= response.status_code < 300:
                 self.batches_written += 1
                 return
+            if response.status_code == 401 and not refreshed_on_401 and attempt < self.max_attempts:
+                refreshed_on_401 = True
+                self.retry_count += 1
+                token = self._bearer_token(force_refresh=True)
+                continue
             if response.status_code in {429, 500, 502, 503, 504} and attempt < self.max_attempts:
                 self.retry_count += 1
                 self._sleep(min(2.0 ** (attempt - 1), 4.0))
@@ -431,6 +446,27 @@ def event_from_result(
     )
 
 
+def dq_events_from_results(
+    results: Sequence[DQResult],
+    *,
+    dataset: str,
+    fallback_date: date,
+    project: str = PROJECT_ID,
+) -> list[DQEvent]:
+    """Convert recorded DQResult rows into DQEvent payloads for routing verification."""
+    events: list[DQEvent] = []
+    for row in results:
+        event = event_from_result(
+            row.as_row(),
+            dataset=dataset,
+            fallback_date=fallback_date,
+            project=project,
+        )
+        if event is not None:
+            events.append(event)
+    return events
+
+
 def load_weather_contract(path: Path = CONTRACT_PATH) -> dict[str, str]:
     import yaml
 
@@ -618,59 +654,48 @@ WINDOW_START_MINUTE_ICT = 15
 
 
 def evaluate_slo_freshness_event(
-    latest_landed_at: datetime | str | None,
+    latest_published_at: datetime | str | None = None,
     *,
+    latest_landed_at: datetime | str | None = None,
     dataset: str,
     run_date: date,
     run_id: str,
     now_utc: datetime | None = None,
     project: str = PROJECT_ID,
 ) -> DQEvent:
-    """Evaluate freshness against the declared 10:00 ICT publication SLO (RFC-001 A1)."""
+    """Evaluate freshness against the declared 10:00 ICT publication SLO using Gold published_at."""
     require_isolated_dataset(dataset)
     current_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if current_utc.tzinfo is None:
         raise ValueError("now_utc must be timezone-aware")
     current_ict = current_utc.astimezone(SLO_TIMEZONE)
-    window_start_ict = datetime(
-        run_date.year,
-        run_date.month,
-        run_date.day,
-        WINDOW_START_HOUR_ICT,
-        WINDOW_START_MINUTE_ICT,
-        tzinfo=SLO_TIMEZONE,
-    )
-    deadline_ict = datetime(
-        run_date.year,
-        run_date.month,
-        run_date.day,
-        SLO_DEADLINE_HOUR_ICT,
-        SLO_DEADLINE_MINUTE_ICT,
-        tzinfo=SLO_TIMEZONE,
-    )
+    deadline_ict, _ = compute_slo_deadline(run_date)
+    window_start_ict = deadline_ict - timedelta(hours=1, minutes=45)  # 08:15 ICT
 
-    landed_dt: datetime | None
-    if isinstance(latest_landed_at, str):
-        landed_dt = datetime.fromisoformat(latest_landed_at.replace("Z", "+00:00"))
+    raw_ts = latest_published_at if latest_published_at is not None else latest_landed_at
+    published_dt: datetime | None
+    if isinstance(raw_ts, str):
+        published_dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
     else:
-        landed_dt = latest_landed_at
-    if landed_dt is not None and landed_dt.tzinfo is None:
-        landed_dt = landed_dt.replace(tzinfo=timezone.utc)
+        published_dt = raw_ts
+    if published_dt is not None and published_dt.tzinfo is None:
+        published_dt = published_dt.replace(tzinfo=timezone.utc)
 
     age_hours = (
-        round((current_utc - landed_dt.astimezone(timezone.utc)).total_seconds() / 3600, 3)
-        if landed_dt is not None
+        round((current_utc - published_dt.astimezone(timezone.utc)).total_seconds() / 3600, 3)
+        if published_dt is not None
         else None
     )
-    landed_ict = landed_dt.astimezone(SLO_TIMEZONE) if landed_dt is not None else None
+    published_ict = published_dt.astimezone(SLO_TIMEZONE) if published_dt is not None else None
     past_deadline = current_ict >= deadline_ict
 
-    if landed_dt is None or landed_ict is None:
-        passed = not past_deadline
-    elif landed_ict >= window_start_ict:
-        passed = landed_ict <= deadline_ict
+    if not past_deadline:
+        # Before today's 10:00 ICT SLO deadline, only fail if yesterday's publish also missed the 26h bound.
+        passed = True if age_hours is None else age_hours <= 26.0
+    elif published_dt is None or published_ict is None:
+        passed = False
     else:
-        passed = not past_deadline and (age_hours is not None and age_hours <= 24.0)
+        passed = window_start_ict <= published_ict <= deadline_ict
 
     severity = "P2" if passed else "P1"
     status = "PASS" if passed else "FAIL"
@@ -690,8 +715,8 @@ def evaluate_slo_freshness_event(
             "slo_deadline_ict": deadline_ict.isoformat(),
             "window_start_ict": window_start_ict.isoformat(),
             "evaluated_at_ict": current_ict.isoformat(),
-            "latest_landed_at": landed_dt.astimezone(timezone.utc).isoformat()
-            if landed_dt is not None
+            "published_at": published_dt.astimezone(timezone.utc).isoformat()
+            if published_dt is not None
             else None,
             "age_hours": age_hours,
         },
@@ -702,8 +727,8 @@ def evaluate_slo_freshness_event(
         },
         published=True if passed else False,
         failing_rows_query=(
-            f"SELECT MAX(landed_at) AS latest_landed_at, MAX(observation_date) AS latest_observation_date "
-            f"FROM `{project}.{dataset}.weather_landing` "
+            f"SELECT MAX(published_at) AS latest_published_at, MAX(observation_date) AS latest_observation_date "
+            f"FROM `{project}.{dataset}.mart_weather_province_daily` "
             "WHERE observation_date >= DATE_SUB(CURRENT_DATE('Asia/Ho_Chi_Minh'), INTERVAL 60 DAY)"
         ),
     )
