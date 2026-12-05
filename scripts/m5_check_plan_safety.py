@@ -98,9 +98,21 @@ _STAGE_D_EXTRA_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     )
 )
 
+_C1R_ALLOWED_METADATA_KEYS: frozenset[str] = frozenset(
+    {
+        "startup-script",
+        "dataforge-build-commit",
+        "dataforge-build-bundle-uri",
+        "dataforge-build-bundle-sha256",
+        "dataforge-build-receipt-uri",
+        "serial-port-logging-enable",
+    }
+)
+
 _STAGE_ALLOWLISTS: dict[str, tuple[re.Pattern[str], ...]] = {
     "b": _STAGE_B_PATTERNS,
     "c1": _STAGE_B_PATTERNS + _STAGE_C1_EXTRA_PATTERNS,
+    "c1r": _STAGE_B_PATTERNS + _STAGE_C1_EXTRA_PATTERNS,
     "c2": _STAGE_B_PATTERNS + _STAGE_C1_EXTRA_PATTERNS + _STAGE_C2_EXTRA_PATTERNS,
     "d": _STAGE_B_PATTERNS
     + _STAGE_C1_EXTRA_PATTERNS
@@ -137,6 +149,7 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
     if not isinstance(changes, list):
         return ["plan JSON resource_changes is not a list"]
 
+    c1r_vm_updates = 0
     for item in changes:
         if not isinstance(item, dict):
             continue
@@ -186,6 +199,72 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
                 f"stage {stage} allows create/no-op only; rejected {address} with actions={actions}"
             )
 
+        if stage == "c1r":
+            if address != "google_compute_instance.soak_airflow[0]":
+                if actions != ["no-op"]:
+                    violations.append(
+                        f"stage c1r allows no-op only outside soak_airflow[0]; rejected {address} with actions={actions}"
+                    )
+                continue
+            if actions != ["update"]:
+                violations.append(
+                    f"stage c1r requires update in-place on {address}; rejected actions={actions}"
+                )
+                continue
+            c1r_vm_updates += 1
+            if not isinstance(before, dict) or not isinstance(after, dict):
+                violations.append(
+                    f"stage c1r requires before and after attribute maps on {address} to verify metadata-only diff"
+                )
+                continue
+            is_recomputed_fingerprint = (
+                after.get("metadata_fingerprint") is None
+                and isinstance(after_unknown, dict)
+                and after_unknown.get("metadata_fingerprint") is True
+            )
+            allowed_changed = {"metadata"} | ({"metadata_fingerprint"} if is_recomputed_fingerprint else set())
+            changed_attrs = sorted(
+                k for k in (set(before) | set(after)) if k not in allowed_changed and before.get(k) != after.get(k)
+            )
+            if changed_attrs:
+                violations.append(
+                    f"stage c1r forbids non-metadata attribute changes on {address}: {changed_attrs}"
+                )
+            if isinstance(after_unknown, dict):
+                unknown_attrs = sorted(
+                    k for k, v in after_unknown.items() if k not in allowed_changed and bool(v)
+                )
+                if unknown_attrs:
+                    violations.append(
+                        f"stage c1r forbids unknown non-metadata attributes on {address}: {unknown_attrs}"
+                    )
+            before_meta = before.get("metadata") if isinstance(before.get("metadata"), dict) else None
+            after_meta = after.get("metadata") if isinstance(after.get("metadata"), dict) else None
+            if before_meta is None or after_meta is None:
+                violations.append(
+                    f"stage c1r requires both before.metadata and after.metadata maps on {address}"
+                )
+            else:
+                changed_meta_keys = sorted(
+                    k
+                    for k in (set(before_meta) | set(after_meta))
+                    if before_meta.get(k) != after_meta.get(k) and k not in _C1R_ALLOWED_METADATA_KEYS
+                )
+                if changed_meta_keys:
+                    violations.append(
+                        f"stage c1r forbids metadata changes on {address} outside allowed keys: {changed_meta_keys}"
+                    )
+                if isinstance(after_unknown, dict) and isinstance(after_unknown.get("metadata"), dict):
+                    unknown_meta = sorted(
+                        k
+                        for k, v in after_unknown["metadata"].items()
+                        if bool(v) and k not in _C1R_ALLOWED_METADATA_KEYS
+                    )
+                    if unknown_meta:
+                        violations.append(
+                            f"stage c1r forbids unknown disallowed metadata keys on {address}: {unknown_meta}"
+                        )
+
         # Temporary AR writer may be created ONLY in c1; c2/d may only delete it (never keep/create/update).
         if address == "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]":
             if stage in {"c2", "d"} and actions != ["delete"]:
@@ -210,14 +289,14 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
             img = meta_map.get("dataforge-airflow-image")
             vm_mode = meta_map.get("dataforge-vm-mode")
             startup_script = meta_map.get("startup-script")
-            if stage == "c1":
+            if stage in {"c1", "c1r"}:
                 if vm_mode != "build":
                     violations.append(
-                        f"{address} requires metadata['dataforge-vm-mode'] == 'build' in stage c1, got {vm_mode!r}"
+                        f"{address} requires metadata['dataforge-vm-mode'] == 'build' in stage {stage}, got {vm_mode!r}"
                     )
                 if "dataforge-airflow-image" in meta_map and img is not None:
                     violations.append(
-                        f"{address} must omit metadata['dataforge-airflow-image'] in stage c1"
+                        f"{address} must omit metadata['dataforge-airflow-image'] in stage {stage}"
                     )
                 expected_sha = hashlib.sha256(_BUILD_SCRIPT_PATH.read_bytes()).hexdigest()
                 actual_sha = (
@@ -259,7 +338,7 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
                     violations.append(
                         f"{address} carries missing or placeholder dataforge-airflow-image: {img!r}"
                     )
-            if stage in {"b", "c1", "c2"} and isinstance(after, dict):
+            if stage in {"b", "c1", "c1r", "c2"} and isinstance(after, dict):
                 policies = after.get("resource_policies") or []
                 if policies:
                     violations.append(
@@ -281,7 +360,7 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
             if is_placeholder_digest(img):
                 violations.append(f"{address} carries missing or placeholder image: {img!r}")
 
-        if stage in {"b", "c1", "c2"}:
+        if stage in {"b", "c1", "c1r", "c2"}:
             if res_type == "google_compute_resource_policy":
                 violations.append(f"stage {stage} forbids schedule resource {address}")
             if res_type == "google_billing_budget":
@@ -292,6 +371,11 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
                         f"stage {stage} requires alert policy {address} enabled=false"
                     )
 
+    if stage == "c1r" and c1r_vm_updates != 1:
+        violations.append(
+            f"stage c1r requires exactly 1 update in-place of google_compute_instance.soak_airflow[0], got {c1r_vm_updates}"
+        )
+
     return violations
 
 
@@ -300,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("plan_json", type=Path, help="Path to terraform show -json output")
     parser.add_argument(
         "--stage",
-        choices=["b", "c1", "c2", "d"],
+        choices=["b", "c1", "c1r", "c2", "d"],
         default=None,
         help="Optional staged envelope rules to enforce alongside R2/R3/B1 checks.",
     )
