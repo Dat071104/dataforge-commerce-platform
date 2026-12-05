@@ -620,8 +620,8 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     }
     assert m5_check_plan_safety.check_plan_safety(stage_b_ok, stage="b") == []
 
-    # Valid stage (c) runtime with real digests and disabled alerts, no schedule
-    stage_c_ok = {
+    # Valid stage (c1) build-only VM + temporary AR writer, no schedule or weather job
+    stage_c1_ok = {
         "resource_changes": [
             {
                 "address": "google_compute_disk.soak_data[0]",
@@ -631,13 +631,40 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             {
                 "address": "google_compute_instance.soak_airflow[0]",
                 "type": "google_compute_instance",
+                "change": {"actions": ["create"], "after": {"metadata": {}, "resource_policies": []}},
+            },
+            {
+                "address": "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]",
+                "type": "google_artifact_registry_repository_iam_member",
+                "change": {"actions": ["create"], "after": {"role": "roles/artifactregistry.writer"}},
+            },
+        ]
+    }
+    assert m5_check_plan_safety.check_plan_safety(stage_c1_ok, stage="c1") == []
+
+    # Valid stage (c2) runtime with real digests, disabled alerts, temp writer explicitly deleted, no schedule
+    stage_c2_ok = {
+        "resource_changes": [
+            {
+                "address": "google_compute_disk.soak_data[0]",
+                "type": "google_compute_disk",
+                "change": {"actions": ["no-op"], "after": {"size": 40}},
+            },
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
                 "change": {
-                    "actions": ["create"],
+                    "actions": ["update"],
                     "after": {
                         "metadata": {"dataforge-airflow-image": real_airflow},
                         "resource_policies": [],
                     },
                 },
+            },
+            {
+                "address": "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]",
+                "type": "google_artifact_registry_repository_iam_member",
+                "change": {"actions": ["delete"], "after": None},
             },
             {
                 "address": "google_cloud_run_v2_job.weather[0]",
@@ -654,49 +681,100 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             },
         ]
     }
-    assert m5_check_plan_safety.check_plan_safety(stage_c_ok, stage="c") == []
+    assert m5_check_plan_safety.check_plan_safety(stage_c2_ok, stage="c2") == []
 
-    # Reject delete and replace on data disk and m_soak dataset + placeholder digests + active alerts in stage c
+    # Positive test: sanitized complete 39-resource Stage (b) foundation plan + real local Stage (b) JSON when present
+    stage_b_39_addresses = [
+        ('google_bigquery_dataset.soak["m_soak_raw"]', "google_bigquery_dataset"),
+        ('google_bigquery_dataset.soak["m_soak_core"]', "google_bigquery_dataset"),
+        ('google_bigquery_dataset.soak["m_soak_marts"]', "google_bigquery_dataset"),
+        ('google_bigquery_dataset.soak["m_soak_dq"]', "google_bigquery_dataset"),
+        ('google_bigquery_dataset.ci_pr["dbt_ci_pr_77"]', "google_bigquery_dataset"),
+        ("google_storage_bucket.soak_data[0]", "google_storage_bucket"),
+        ("google_artifact_registry_repository.soak[0]", "google_artifact_registry_repository"),
+        ("google_service_account.airflow[0]", "google_service_account"),
+        ("google_service_account.weather[0]", "google_service_account"),
+        ('google_secret_manager_secret.soak["fernet"]', "google_secret_manager_secret"),
+        ('google_secret_manager_secret.soak["metadata_db_password"]', "google_secret_manager_secret"),
+        ('google_secret_manager_secret.soak["admin_password"]', "google_secret_manager_secret"),
+        ('google_secret_manager_secret.soak["source_db_password"]', "google_secret_manager_secret"),
+        ('google_secret_manager_secret_version.soak["fernet"]', "google_secret_manager_secret_version"),
+        ('google_secret_manager_secret_version.soak["metadata_db_password"]', "google_secret_manager_secret_version"),
+        ('google_secret_manager_secret_version.soak["admin_password"]', "google_secret_manager_secret_version"),
+        ('google_secret_manager_secret_version.soak["source_db_password"]', "google_secret_manager_secret_version"),
+        ('google_bigquery_dataset_iam_member.airflow_datasets["m_soak_raw"]', "google_bigquery_dataset_iam_member"),
+        ('google_bigquery_dataset_iam_member.airflow_datasets["m_soak_core"]', "google_bigquery_dataset_iam_member"),
+        ('google_bigquery_dataset_iam_member.airflow_datasets["m_soak_marts"]', "google_bigquery_dataset_iam_member"),
+        ('google_bigquery_dataset_iam_member.airflow_datasets["m_soak_dq"]', "google_bigquery_dataset_iam_member"),
+        ('google_bigquery_dataset_iam_member.weather_datasets["m_soak_raw"]', "google_bigquery_dataset_iam_member"),
+        ('google_bigquery_dataset_iam_member.weather_datasets["m_soak_dq"]', "google_bigquery_dataset_iam_member"),
+        ('google_bigquery_dataset_iam_member.ci_pr_datasets["dbt_ci_pr_77"]', "google_bigquery_dataset_iam_member"),
+        ("google_storage_bucket_iam_member.airflow_bucket_object_creator[0]", "google_storage_bucket_iam_member"),
+        ("google_storage_bucket_iam_member.airflow_bucket_object_viewer[0]", "google_storage_bucket_iam_member"),
+        ("google_storage_bucket_iam_member.weather_bucket_object_creator[0]", "google_storage_bucket_iam_member"),
+        ("google_storage_bucket_iam_member.weather_bucket_object_viewer[0]", "google_storage_bucket_iam_member"),
+        ("google_artifact_registry_repository_iam_member.airflow_ar_reader[0]", "google_artifact_registry_repository_iam_member"),
+        ('google_secret_manager_secret_iam_member.airflow_accessor["fernet"]', "google_secret_manager_secret_iam_member"),
+        ('google_secret_manager_secret_iam_member.airflow_accessor["metadata_db_password"]', "google_secret_manager_secret_iam_member"),
+        ('google_secret_manager_secret_iam_member.airflow_accessor["admin_password"]', "google_secret_manager_secret_iam_member"),
+        ('google_secret_manager_secret_iam_member.airflow_accessor["source_db_password"]', "google_secret_manager_secret_iam_member"),
+        ("google_project_iam_member.airflow_job_user[0]", "google_project_iam_member"),
+        ("google_project_iam_member.weather_job_user[0]", "google_project_iam_member"),
+        ("google_project_iam_member.airflow_log_writer[0]", "google_project_iam_member"),
+        ("google_project_iam_member.weather_log_writer[0]", "google_project_iam_member"),
+        ("google_project_iam_member.airflow_metric_writer[0]", "google_project_iam_member"),
+        ("google_project_iam_member.weather_metric_writer[0]", "google_project_iam_member"),
+    ]
+    assert len(stage_b_39_addresses) == 39
+    assert (
+        m5_check_plan_safety.check_plan_safety(
+            {
+                "resource_changes": [
+                    {"address": addr, "type": rtype, "change": {"actions": ["create"], "after": {}}}
+                    for addr, rtype in stage_b_39_addresses
+                ]
+            },
+            stage="b",
+        )
+        == []
+    )
+    actual_stage_b_json = ROOT / "codex" / "runs" / "M5" / "soak_stage_b_plan.json"
+    if actual_stage_b_json.is_file():
+        assert (
+            m5_check_plan_safety.check_plan_safety(
+                json.loads(actual_stage_b_json.read_text(encoding="utf-8")), stage="b"
+            )
+            == []
+        )
+
+    # B1: Hostile tests for EVERY M5 stateful or identity class across delete, both replace orders, and forget/removed
+    protected_targets = [
+        ('google_bigquery_dataset.soak["m_soak_marts"]', "google_bigquery_dataset"),
+        ('google_bigquery_dataset.ci_pr["dbt_ci_pr_77"]', "google_bigquery_dataset"),
+        ("google_compute_disk.soak_data[0]", "google_compute_disk"),
+        ("google_service_account.airflow[0]", "google_service_account"),
+        ("google_service_account.weather[0]", "google_service_account"),
+        ('google_secret_manager_secret.soak["fernet"]', "google_secret_manager_secret"),
+        ('google_secret_manager_secret_version.soak["fernet"]', "google_secret_manager_secret_version"),
+        ("google_storage_bucket.soak_data[0]", "google_storage_bucket"),
+        ("google_storage_bucket.soak_state", "google_storage_bucket"),
+        ("google_artifact_registry_repository.soak[0]", "google_artifact_registry_repository"),
+        ("google_project_iam_custom_role.weather_job_runner[0]", "google_project_iam_custom_role"),
+        ("google_project_iam_custom_role.schedule_start_stop[0]", "google_project_iam_custom_role"),
+    ]
+    for addr, rtype in protected_targets:
+        for hostile_actions in (["delete"], ["delete", "create"], ["create", "delete"], ["forget"], ["removed"]):
+            errs = m5_check_plan_safety.check_plan_safety(
+                {
+                    "resource_changes": [
+                        {"address": addr, "type": rtype, "change": {"actions": hostile_actions, "after": {}}}
+                    ]
+                }
+            )
+            assert any("protected stateful/identity resource" in e for e in errs), (addr, hostile_actions, errs)
+
+    # B1: Stage allowlist, non-create Stage (b), placeholder, active alerts, and temp writer constraints
     bad_plans = [
-        (
-            {
-                "resource_changes": [
-                    {
-                        "address": "google_compute_disk.soak_data[0]",
-                        "type": "google_compute_disk",
-                        "change": {"actions": ["delete"], "after": {}},
-                    }
-                ]
-            },
-            None,
-            "soak_data",
-        ),
-        (
-            {
-                "resource_changes": [
-                    {
-                        "address": "google_compute_disk.soak_data[0]",
-                        "type": "google_compute_disk",
-                        "change": {"actions": ["delete", "create"], "after": {}},
-                    }
-                ]
-            },
-            None,
-            "soak_data",
-        ),
-        (
-            {
-                "resource_changes": [
-                    {
-                        "address": 'google_bigquery_dataset.soak["m_soak_marts"]',
-                        "type": "google_bigquery_dataset",
-                        "change": {"actions": ["create", "delete"], "after": {}},
-                    }
-                ]
-            },
-            None,
-            "m_soak_marts",
-        ),
         (
             {
                 "resource_changes": [
@@ -716,7 +794,7 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                     }
                 ]
             },
-            "c",
+            "c2",
             "placeholder",
         ),
         (
@@ -729,10 +807,88 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                     }
                 ]
             },
-            "c",
+            "c2",
             "enabled=false",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_compute_instance.soak_airflow[0]",
+                        "type": "google_compute_instance",
+                        "change": {"actions": ["create"], "after": {}},
+                    }
+                ]
+            },
+            "b",
+            "explicit allowlist",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_cloud_run_v2_job.weather[0]",
+                        "type": "google_cloud_run_v2_job",
+                        "change": {"actions": ["create"], "after": {"template": [{"template": [{"containers": [{"image": real_weather}]}]}]}},
+                    }
+                ]
+            },
+            "c1",
+            "explicit allowlist",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_compute_resource_policy.soak_window[0]",
+                        "type": "google_compute_resource_policy",
+                        "change": {"actions": ["create"], "after": {}},
+                    }
+                ]
+            },
+            "c2",
+            "explicit allowlist",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]",
+                        "type": "google_artifact_registry_repository_iam_member",
+                        "change": {"actions": ["no-op"], "after": {}},
+                    }
+                ]
+            },
+            "c2",
+            "forbids active temporary AR writer",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_project_iam_member.extra_broad[0]",
+                        "type": "google_project_iam_member",
+                        "change": {"actions": ["create"], "after": {}},
+                    }
+                ]
+            },
+            "d",
+            "explicit allowlist",
+        ),
+        (
+            {
+                "resource_changes": [
+                    {
+                        "address": "google_project_iam_member.airflow_job_user[0]",
+                        "type": "google_project_iam_member",
+                        "change": {"actions": ["delete"], "after": {}},
+                    }
+                ]
+            },
+            "b",
+            "create/no-op only",
         ),
     ]
     for plan_doc, st, expected_err in bad_plans:
         errs = m5_check_plan_safety.check_plan_safety(plan_doc, stage=st)
-        assert errs and any(expected_err in msg for msg in errs), errs
+        assert errs and any(expected_err in msg for msg in errs), (st, errs)
