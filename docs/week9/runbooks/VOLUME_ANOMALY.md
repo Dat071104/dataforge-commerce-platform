@@ -4,7 +4,8 @@
 
 This event type has two meanings; use `check_id` and severity to distinguish them:
 
-- `G1.LANDING.ROWS_PER_DATE` is P1 when the expected three province rows for a date are incomplete. It blocks that date and preserves the last-good Gold snapshot.
+- `G1.LANDING.ROWS_PER_DATE` is P1 when the expected three province rows for a date are incomplete or duplicated (`observed[date]` records exact `actual`, `expected`, and `unexpected_count` per PM1-A2). It blocks that date and preserves the last-good Gold snapshot.
+- `G1.LANDING.STUCK_VALUE` is P2 when `temp_max_c` repeats identically within `1e-6` for `>= 5` consecutive days (`F16`). It warns and publishes while flagging sensor staleness.
 - `MONITOR.WEATHER.TEMP_DISTRIBUTION` is P2 when the 30-day temperature mean or standard-deviation signal exceeds 3 baseline standard deviations, with at least 20 observations in both windows. It warns and publishes.
 
 Only P1/FAIL events receive the C9 Monitoring email policy. P1/P2 Slack routing is handled by the DQ runner. A clean F-N0 fixture should produce no alert.

@@ -14,6 +14,8 @@ from typing import Any
 from uuid import uuid4
 
 from .gate import GateReport, run_landing_gate
+from .idempotency import IdempotencyStore, record_landed_request_ids
+from .overrides import is_non_overridable_check_id
 from .results import MemoryResultSink, ResultSink, make_result, require_isolated_dataset
 
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -76,6 +78,7 @@ def write_audit_publish(
     gate_report: GateReport,
     *,
     result_sink: ResultSink | None = None,
+    idempotency_store: IdempotencyStore | None = None,
 ) -> dict[str, object]:
     """Stage and audit a batch; quarantine blocking failures without changing Gold."""
     require_isolated_dataset(root.name)
@@ -94,8 +97,13 @@ def write_audit_publish(
     failed_p1 = [
         result.check_id
         for result in gate_report.results
-        if result.severity == "P1" and result.status == "FAIL"
+        if result.status == "FAIL"
+        and (result.severity == "P1" or is_non_overridable_check_id(result.check_id))
     ]
+    non_overridable_block = len(candidate_frame) == 0 or any(
+        result.status == "FAIL" and is_non_overridable_check_id(result.check_id)
+        for result in gate_report.results
+    )
     base_manifest = {
         "run_id": run_id,
         "created_at_utc": _utc_now(),
@@ -106,7 +114,7 @@ def write_audit_publish(
         "enforcement": gate_report.enforce,
     }
 
-    if gate_report.blocked:
+    if gate_report.blocked or non_overridable_block:
         quarantine_dir = root / "quarantine" / run_id
         quarantine_dir.mkdir(parents=True, exist_ok=False)
         quarantine_candidate = quarantine_dir / "candidate.parquet"
@@ -125,8 +133,12 @@ def write_audit_publish(
         _write_json_atomic(quarantine_dir / "manifest.json", manifest)
         return {"action": "BLOCK", **manifest}
 
-    if before_hash is not None and before_hash == digest:
-        if result_sink is not None:
+    pre_g1_noop = any(
+        result.check_id == "G1.LANDING.IDEMPOTENCY_REPLAY" and result.status == "NOOP"
+        for result in gate_report.results
+    )
+    if pre_g1_noop or (before_hash is not None and before_hash == digest):
+        if not pre_g1_noop and result_sink is not None:
             result_sink.write(
                 [
                     make_result(
@@ -176,6 +188,8 @@ def write_audit_publish(
         "gold_sha256_before": before_hash,
         "gold_sha256_after": after_hash,
     }
+    if idempotency_store is not None:
+        record_landed_request_ids(candidate_frame, idempotency_store)
     _write_json_atomic(root / "manifests" / f"{run_id}.json", manifest)
     return {"action": "PUBLISH", **manifest}
 

@@ -33,6 +33,15 @@ def mutate_landing_frame(fault_id: str, clean_frame: pd.DataFrame) -> pd.DataFra
         frame.loc[frame["observation_date"] == first_date, "observation_date"] = future_date
     elif fault_id == "F12":
         frame.loc[frame.index[0], "temp_max_c"] = 90.0
+    elif fault_id == "F16":
+        # Stuck sensor: force HCM temp_max_c to stay identically repeated across all dates.
+        stuck_temp = float(frame.loc[frame["province_id"] == "HCM", "temp_max_c"].iloc[0])
+        frame.loc[frame["province_id"] == "HCM", "temp_max_c"] = stuck_temp
+    elif fault_id == "F17":
+        # Upstream archive revision: same province/date arrives with a new request_id and altered temperature.
+        target_idx = frame.index[frame["province_id"] == "HCM"][0]
+        frame.loc[target_idx, "request_id"] = "rev-" + str(frame.loc[target_idx, "request_id"])[:60]
+        frame.loc[target_idx, "temp_max_c"] = float(frame.loc[target_idx, "temp_max_c"]) + 1.5
     elif fault_id in {"F-N0", "F09"}:
         pass
     else:

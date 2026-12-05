@@ -16,6 +16,7 @@ from run_cost_guard import RunCostGuardError, build_usage_artifact, guard_usage_
 PROJECT = "dataforge-p7-lab-d0f725"
 LOCATION = "us-central1"
 MAXIMUM_BYTES_BILLED = 1024**3
+EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 RUN_USAGE_RECORDS: list[dict[str, Any]] = []
 RUN_UNKNOWN_QUERY_CAP_COUNT = 0
 
@@ -113,22 +114,38 @@ def as_of_date(client: Any, dataset: str) -> date:
     return rows[0]["as_of_date"]
 
 
+def validate_non_empty_gold_hash(gold_hash: str, row_count: int) -> str:
+    """Fail closed when F07/F10 Gold slice has zero rows or an empty SHA-256 hash (A4)."""
+    normalized = str(gold_hash or "").strip().lower()
+    if row_count <= 0 or not normalized or normalized == EMPTY_SHA256:
+        raise RuntimeError(
+            "published Gold slice hash is empty; cannot verify Gold unchanged"
+        )
+    return normalized
+
+
 def published_gold_hash(client: Any, dataset: str, as_of: date) -> str:
     mart = table(PROJECT, dataset, "mart_weather_province_daily")
     rows = run_query(
         client,
         f"""
-        SELECT TO_HEX(SHA256(COALESCE(
-          STRING_AGG(TO_JSON_STRING(t), '\\n' ORDER BY t.province_id, t.observation_date),
-          ''
-        ))) AS gold_hash
+        SELECT
+          COUNT(*) AS row_count,
+          TO_HEX(SHA256(COALESCE(
+            STRING_AGG(TO_JSON_STRING(t), '\\n' ORDER BY t.province_id, t.observation_date),
+            ''
+          ))) AS gold_hash
         FROM {mart} AS t
         WHERE t.observation_date BETWEEN DATE_SUB(DATE '{as_of.isoformat()}', INTERVAL 6 DAY)
           AND DATE '{as_of.isoformat()}'
         """,
         "gold-hash",
     )
-    return str(rows[0]["gold_hash"] or "") if rows else ""
+    if not rows:
+        raise RuntimeError("published Gold slice hash query returned no rows")
+    row_count = int(rows[0].get("row_count") or 0)
+    gold_hash = str(rows[0].get("gold_hash") or "")
+    return validate_non_empty_gold_hash(gold_hash, row_count)
 
 
 def dbt_command(target_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -280,8 +297,8 @@ def run_f07(client: Any, dataset: str, target_root: Path) -> dict[str, str]:
         age = matching[0].get("max_loaded_at_time_ago_in_s")
         if status != "error" or command.returncode == 0:
             raise FaultMissError("F07 stale source did not produce the expected error state")
-        if age is not None and float(age) < 72 * 60 * 60:
-            raise FaultMissError("F07 source age did not exceed the 72-hour threshold")
+        if age is not None and float(age) < 26 * 60 * 60:
+            raise FaultMissError("F07 source age did not exceed the 26-hour error_after threshold")
         detected_at = utc_now()
     finally:
         source_slice(client, dataset)
@@ -290,11 +307,11 @@ def run_f07(client: Any, dataset: str, target_root: Path) -> dict[str, str]:
         "F07",
         injected_at=injected_at,
         detected_at=detected_at,
-        action="P1 BLOCK_NEW_PUBLISH after 72 hours",
+        action="P1 BLOCK_NEW_PUBLISH after 26 hours (10:00 ICT SLO)",
         gold_before=before,
         gold_after=after,
         result="PASS" if before == after else "FAIL",
-        evidence="CI (isolated BigQuery w9_drill source freshness; synthetic 73-hour landed_at)",
+        evidence="CI (isolated BigQuery w9_drill source freshness; synthetic stale landed_at)",
     )
 
 
