@@ -24,6 +24,7 @@ DOCKER_APT_COMPONENT="stable"
 DOCKER_CE_VERSION="5:28.5.2-1~debian.12~bookworm"
 DOCKER_CE_CLI_VERSION="5:28.5.2-1~debian.12~bookworm"
 CONTAINERD_IO_VERSION="1.7.29-1~debian.12~bookworm"
+DOCKER_BUILDX_PLUGIN_VERSION="0.29.1-1~debian.12~bookworm"
 DOCKER_APT_KEYRING="/etc/apt/keyrings/docker.gpg"
 DOCKER_APT_LIST="/etc/apt/sources.list.d/docker.list"
 
@@ -351,6 +352,7 @@ PY
 
 print_docker_info() {
   timeout 30 docker version
+  timeout 30 docker buildx version
   timeout 30 docker info
 }
 
@@ -566,7 +568,8 @@ ensure_build_packages() {
     && ! is_pkg_installed "runc" \
     && is_pkg_version_installed "docker-ce" "$DOCKER_CE_VERSION" \
     && is_pkg_version_installed "docker-ce-cli" "$DOCKER_CE_CLI_VERSION" \
-    && is_pkg_version_installed "containerd.io" "$CONTAINERD_IO_VERSION"; then
+    && is_pkg_version_installed "containerd.io" "$CONTAINERD_IO_VERSION" \
+    && is_pkg_version_installed "docker-buildx-plugin" "$DOCKER_BUILDX_PLUGIN_VERSION"; then
     return 0
   fi
   export DEBIAN_FRONTEND=noninteractive
@@ -607,7 +610,8 @@ ensure_build_packages() {
   timeout 10m apt-get install --yes --no-install-recommends \
     "docker-ce=${DOCKER_CE_VERSION}" \
     "docker-ce-cli=${DOCKER_CE_CLI_VERSION}" \
-    "containerd.io=${CONTAINERD_IO_VERSION}"
+    "containerd.io=${CONTAINERD_IO_VERSION}" \
+    "docker-buildx-plugin=${DOCKER_BUILDX_PLUGIN_VERSION}"
 }
 
 ensure_data_disk_ready() {
