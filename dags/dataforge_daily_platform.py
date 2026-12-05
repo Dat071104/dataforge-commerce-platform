@@ -86,7 +86,12 @@ def _safe_current_context() -> dict[str, Any]:
 
 
 def local_soak_failure_log(context: dict[str, Any]) -> None:
-    """Emit redacted local failure metadata and record non-secret terminal event XCom."""
+    """Emit redacted local failure metadata and record non-secret terminal event XCom.
+
+    Note for LocalExecutor: Airflow runs failure callbacks asynchronously; the
+    all_done finalizer retries XCom pull briefly and degrades fail-closed to
+    status='FAILED' (never passing SLO or notification) if the event lags.
+    """
     ti = context.get("task_instance")
     dag_run = context.get("dag_run")
     exc = context.get("exception")
@@ -278,7 +283,9 @@ def dataforge_daily_platform() -> None:
     ) -> dict[str, Any]:
         ctx = _safe_current_context()
         terminal_status, terminal_error, upstream_verdicts = derive_upstream_terminal_outcome(
-            ctx, spec_payload_missing=(spec_payload is None)
+            ctx,
+            spec_payload_missing=(spec_payload is None),
+            poll_delay_s=0.25,
         )
         resolved_spec = (
             dict(spec_payload)

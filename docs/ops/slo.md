@@ -6,19 +6,20 @@
 
 Every scheduled soak day $D \in \{D_0, \dots, D_{13}\}$ (fixed 14 calendar days from frozen $T_0$ to $E = T_0 + 14\text{d}$ in `Asia/Ho_Chi_Minh`) is evaluated across four mandatory SLIs:
 
-1. **Freshness:** Latest good Gold publication (`m_soak_marts` `published_at`) completes on or before **`10:00:00 Asia/Ho_Chi_Minh`** (`03:00:00 UTC`) for logical day $D$.
+1. **Freshness:** Latest good Gold publication (`m_soak_marts` `published_at`) completes within the authoritative day window (`09:00:00` to **`10:00:00 Asia/Ho_Chi_Minh`**, i.e., `02:00:00` to `03:00:00 UTC`) for logical day $D$. Publications strictly before `09:00:00 Asia/Ho_Chi_Minh` fail closed as `BAD_GATE_OR_TIMEOUT`.
 2. **Completeness:** Both mandatory domains (`commerce` and `weather`) deliver expected partitions and row counts within the frozen daily manifest tolerances; empty required sources fail closed before target materialization.
 3. **Correctness:** Named G0/G1/G2 quality and invariant gates record structured results, strictly separating:
    - **Enforced Safety Invariants (ALWAYS blocking):** empty critical source (`SAFETY_EMPTY_SOURCE`), duplicate primary key (`SAFETY_DUPLICATE_PK`), protected/non-soak destination breach (`SAFETY_PROTECTED_DATASET`), incompatible schema/type drift (`SAFETY_TYPE_DRIFT`), and lease/cursor conflict (`SAFETY_CURSOR_CONFLICT`).
    - **Shadow / Advisory Rules (`dq_mode = "warn"`):** evaluated and logged in `m_soak_dq` without silent deletion; fail publication only after reviewed promotion (`dq_mode = "block"`).
-4. **Run Success:** All ordered DAG stages (`resolve_soak_run` -> `commerce_generator_daily` -> `commerce_pg16_load` -> `commerce_incremental_extract_bronze` + `weather_cloud_run` -> `dbt_candidate_build` -> `dq_gates_shadow` -> `wap_publish` -> `write_run_metadata` -> `notify_soak_status`) succeed with a durable `m_soak_dq.run_metadata` row.
+4. **Run Success:** All ordered DAG stages (`resolve_soak_run` -> `commerce_generator_daily` -> `commerce_pg16_load` -> `commerce_incremental_extract_bronze` + `weather_cloud_run` -> `dbt_candidate_build` -> `dq_gates_shadow` -> `wap_publish` -> `write_run_metadata` -> `notify_soak_status`) succeed with a durable `m_soak_dq.run_metadata` row. Primary `SCHEDULED` row selection per `logical_date` breaks ties deterministically by parsed `slo_deadline_utc ASC NULLS LAST`, `ended_at DESC NULLS LAST`, `run_id ASC`.
 
 ### Canonical completeness rule
 
 Both scorecards consume the persisted `expected_controls_json` and
 `actual_controls_json` fields. Completeness is true only when `completeness_ok`
 is explicitly TRUE and both documents contain exactly `commerce_orders` and
-`weather_rows`, with positive INT64 integer-number values, and each actual
+`weather_rows`, with positive integer-number values bounded to at most 15 digits
+($1 \le n \le 999{,}999{,}999{,}999{,}999$), and each actual
 count is at least its expected count. Either key order and JSON whitespace are
 accepted; keys use their literal ASCII spelling. Missing/null/empty documents, null values, duplicate/extra keys,
 booleans, numeric strings, fractional/exponent notation and overflow fail closed.

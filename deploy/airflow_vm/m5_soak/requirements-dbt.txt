@@ -1,3 +1,3 @@
-# Isolated pinned dbt runtime installed inside /opt/dataforge/dbtenv (keeps Airflow 3.4.0 constraints intact).
+# Isolated pinned dbt runtime installed inside /opt/dataforge/dbtenv (constrained at build time by cloud/jobs/week7/requirements.lock).
 dbt-core==1.11.17
 dbt-bigquery==1.11.3

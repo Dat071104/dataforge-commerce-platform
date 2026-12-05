@@ -21,7 +21,9 @@ from dataforge.soak.adapters import (
     MockSoakBoundaries,
     SoakBoundaryError,
     apply_wap_publication_or_noop,
+    build_fallback_run_spec,
     classify_gate_verdicts,
+    derive_upstream_terminal_outcome,
     evaluate_pre_materialization_scalar,
     reconcile_typed_equality,
     require_authorized_live_boundaries,
@@ -437,6 +439,7 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
     ]
     resolver_fail_meta = tasks["write_run_metadata"].fn(None, None)
     assert required_props.issubset(resolver_fail_meta.keys())
+    assert resolver_fail_meta["run_id"] == spec["run_id"]
     assert resolver_fail_meta["dag_run_id"] == "scheduled__2026-12-08T02:00:00"
     assert resolver_fail_meta["logical_date"] == "2026-12-08"
     assert resolver_fail_meta["status"] == "FAILED"
@@ -445,6 +448,14 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
     assert "resolve_soak_run" in str(resolver_fail_meta["error"])
     with pytest.raises(SoakBoundaryError, match="FAILED"):
         tasks["notify_soak_status"].fn(resolver_fail_meta)
+
+    # Fallback spec helper matches platform.derive_run_id directly across same coordinates.
+    fallback_spec = build_fallback_run_spec(
+        {"dag_run": dag_run_obj, "logical_date": logical_dt, "params": {}}
+    )
+    assert fallback_spec["run_id"] == platform.derive_run_id(
+        dag_run_obj.run_id, logical_dt.date()
+    )
 
     # Zero weather rows marks completeness_ok=False in both gate and persisted metadata
     ti_states[:] = []
@@ -470,3 +481,106 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
     )
     assert meta_zero["completeness_ok"] is False
     assert json.loads(meta_zero["actual_controls_json"])["weather_rows"] == 0
+
+
+def test_n7_callback_reread_fallback_and_live_publish_preservation() -> None:
+    """Bounded re-read captures delayed timeout XComs, degrades fail-closed if absent, and keeps live publish evidence."""
+    sleep_calls: list[float] = []
+    pull_counts: dict[str, int] = {}
+
+    class _DelayedTimeoutTI:
+        dag_id = "dataforge_daily_platform"
+
+        def get_task_states(
+            self, *, dag_id: str, run_ids: list[str], task_ids: list[str]
+        ) -> dict[str, dict[str, str]]:
+            return {run_ids[0]: {"wap_publish": "failed"}}
+
+        def xcom_pull(self, *, task_ids: str, key: str) -> object:
+            pull_counts[task_ids] = pull_counts.get(task_ids, 0) + 1
+            if task_ids == "wap_publish" and pull_counts[task_ids] >= 2:
+                return {
+                    "task_id": "wap_publish",
+                    "error_class": "AirflowTaskTimeout",
+                    "timed_out": True,
+                }
+            return None
+
+    dag_run = SimpleNamespace(
+        dag_id="dataforge_daily_platform",
+        run_id="scheduled__2026-12-08T02:00:00",
+        state="running",
+    )
+    status_reread, _, verdicts_reread = derive_upstream_terminal_outcome(
+        {"dag_run": dag_run, "task_instance": _DelayedTimeoutTI()},
+        max_xcom_attempts=2,
+        poll_delay_s=0.1,
+        sleep_fn=sleep_calls.append,
+    )
+    assert status_reread == "TIMEOUT"
+    assert verdicts_reread["wap_publish"] == "TIMEOUT"
+    assert sleep_calls == [0.1]
+
+    # If LocalExecutor callback never commits XCom within retries, fail closed as FAILED (never GOOD).
+    class _MissingCallbackTI:
+        dag_id = "dataforge_daily_platform"
+
+        def get_task_states(
+            self, *, dag_id: str, run_ids: list[str], task_ids: list[str]
+        ) -> dict[str, dict[str, str]]:
+            return {run_ids[0]: {"wap_publish": "failed"}}
+
+        def xcom_pull(self, *, task_ids: str, key: str) -> object:
+            return None
+
+    status_lag, err_lag, verdicts_lag = derive_upstream_terminal_outcome(
+        {"dag_run": dag_run, "task_instance": _MissingCallbackTI()},
+        max_xcom_attempts=2,
+        poll_delay_s=0.0,
+    )
+    assert status_lag == "FAILED"
+    assert verdicts_lag["wap_publish"] == "FAILED"
+    assert "wap_publish" in str(err_lag)
+
+    # Live publication evidence must remain preserved if upstream fails/times out post-publish.
+    boundaries = MockSoakBoundaries(DryRunRecorder())
+    daily_spec = platform.build_run_spec(
+        logical_date=date(2026, 12, 8),
+        dag_run_id="scheduled__2026-12-08T02:00:00",
+        dry_run=False,
+    )
+    spec_with_upstream_fail = {
+        "run_id": daily_spec.run_id,
+        "dag_run_id": daily_spec.dag_run_id,
+        "logical_date": daily_spec.logical_date.isoformat(),
+        "business_date": daily_spec.business_date.isoformat(),
+        "dry_run": False,
+        "run_envelope": {
+            "started_at": "2026-12-08T02:00:00Z",
+            "dry_run": False,
+            "run_classification": "SCHEDULED",
+            "slo_qualifying": True,
+        },
+        "upstream_status": "FAILED",
+        "upstream_error": "post-publish notification bridge failed",
+    }
+    preserved = boundaries.persist_run_metadata(
+        spec_with_upstream_fail,
+        {
+            "status": "SUCCESS",
+            "published": True,
+            "published_at": "2026-12-08T02:35:00Z",
+            "publication_version": "v20261208-001",
+            "completeness_ok": True,
+            "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+            "actual_controls": {"commerce_orders": 120, "weather_rows": 3},
+            "enforced_safety_verdict": "PASS",
+            "shadow_dq_verdict": "PASS",
+        },
+    )
+    assert preserved["status"] == "FAILED"
+    assert preserved["enforced_safety_verdict"] == "FAIL"
+    assert preserved["completeness_ok"] is False
+    assert preserved["published"] is True
+    assert preserved["published_at"] == "2026-12-08T02:35:00Z"
+    assert preserved["publication_version"] == "v20261208-001"

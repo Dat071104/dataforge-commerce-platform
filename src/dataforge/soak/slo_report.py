@@ -6,7 +6,7 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -17,8 +17,11 @@ SOAK_WINDOW_DAYS = 14
 SLO_TARGET_GOOD_DAYS = 13
 CONTROL_KEYS = frozenset({"commerce_orders", "weather_rows"})
 INT64_MAX = (1 << 63) - 1
+MAX_CONTROL_COUNT = 999_999_999_999_999
+_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_MAX_UTC = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc)
 _WS = r"[ \t\r\n]*"
-_COUNT = r"(?:0|[1-9][0-9]{0,18})"
+_COUNT = r"(?:0|[1-9][0-9]{0,14})"
 _COMMERCE = rf'"commerce_orders"{_WS}:{_WS}{_COUNT}'
 _WEATHER = rf'"weather_rows"{_WS}:{_WS}{_COUNT}'
 # SQL uses this same bounded JSON grammar; the parity harness asserts equality.
@@ -61,10 +64,40 @@ def _parse_optional_ts(raw: Any) -> datetime | None:
     if raw is None:
         return None
     if isinstance(raw, datetime):
+        parsed = raw
+    elif isinstance(raw, str) and raw.strip():
+        parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    else:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _is_late_flag(raw: Any) -> bool:
+    """Return True for True or any non-bool/non-None value (preserving None -> False)."""
+    if raw is None:
+        return False
+    if type(raw) is bool:
         return raw
-    if isinstance(raw, str) and raw.strip():
-        return datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
-    return None
+    return True
+
+
+def _primary_sort_key(row: dict[str, Any]) -> tuple[bool, datetime, bool, int, str]:
+    deadline_ts = _parse_optional_ts(row.get("slo_deadline_utc"))
+    ended_ts = _parse_optional_ts(row.get("ended_at"))
+    ended_desc_us = (
+        -((ended_ts - _EPOCH_UTC) // timedelta(microseconds=1))
+        if ended_ts is not None
+        else 0
+    )
+    return (
+        deadline_ts is None,
+        deadline_ts or _MAX_UTC,
+        ended_ts is None,
+        ended_desc_us,
+        str(row.get("run_id") or ""),
+    )
 
 
 def _decode_controls(
@@ -81,7 +114,10 @@ def _decode_controls(
         loaded = decoded
     if not isinstance(loaded, dict) or loaded.keys() != CONTROL_KEYS:
         return None
-    if any(type(value) is not int or not 0 < value <= INT64_MAX for value in loaded.values()):
+    if any(
+        type(value) is not int or not 0 < value <= MAX_CONTROL_COUNT
+        for value in loaded.values()
+    ):
         return None
     return {key: int(loaded[key]) for key in CONTROL_KEYS}
 
@@ -120,19 +156,13 @@ def evaluate_soak_scorecard(
         soak_day = t0_date + timedelta(days=offset)
         day_rows = by_day.get(soak_day, [])
         scheduled = [r for r in day_rows if r.get("run_classification") == "SCHEDULED"]
-        primary = (
-            sorted(
-                scheduled,
-                key=lambda r: (str(r.get("slo_deadline_utc") or ""), str(r.get("run_id") or "")),
-            )[0]
-            if scheduled
-            else None
-        )
+        primary = min(scheduled, key=_primary_sort_key) if scheduled else None
 
         late_count = sum(
             1
             for r in day_rows
-            if r.get("run_classification") == "RECOVERY" or bool(r.get("is_late_recovery"))
+            if r.get("run_classification") == "RECOVERY"
+            or _is_late_flag(r.get("is_late_recovery"))
         )
         drill_count = sum(1 for r in day_rows if r.get("run_classification") == "DRILL")
         diag_count = sum(
@@ -158,6 +188,7 @@ def evaluate_soak_scorecard(
 
         # Authoritative deadline comes strictly from soak_day (never shifted by stored metadata).
         _, authoritative_deadline_utc = compute_slo_deadline(soak_day)
+        authoritative_window_start_utc = authoritative_deadline_utc - timedelta(hours=1)
         stored_deadline = _parse_optional_ts(primary.get("slo_deadline_utc"))
         deadline_mismatch = (stored_deadline is None) or (
             stored_deadline != authoritative_deadline_utc
@@ -167,7 +198,7 @@ def evaluate_soak_scorecard(
         )
 
         published_at = _parse_optional_ts(primary.get("published_at"))
-        derived_is_late = bool(primary.get("is_late_recovery", False)) or (
+        derived_is_late = _is_late_flag(primary.get("is_late_recovery")) or (
             published_at is not None and published_at > authoritative_deadline_utc
         )
         completeness_ok = evaluate_run_completeness(
@@ -178,7 +209,7 @@ def evaluate_soak_scorecard(
         safety = str(primary.get("enforced_safety_verdict") or "MISSING")
         shadow = str(primary.get("shadow_dq_verdict") or "MISSING")
         status = str(primary.get("status") or "MISSING")
-        qualifying = bool(primary.get("slo_qualifying", False))
+        qualifying = primary.get("slo_qualifying") is True
 
         is_good = (
             status == "SUCCESS"
@@ -188,7 +219,7 @@ def evaluate_soak_scorecard(
             and not derived_is_late
             and not inconsistent_stored_deadline
             and published_at is not None
-            and published_at <= authoritative_deadline_utc
+            and authoritative_window_start_utc <= published_at <= authoritative_deadline_utc
         )
         if is_good:
             day_status = "GOOD"
@@ -262,7 +293,7 @@ def render_slo_chart_svg(scorecard: SloScorecard) -> str:
             )
 
     badge = (
-        "ILLUSTRATIVE DRY-RUN (RENDERED â€” NOT LIVE DATA)"
+        "ILLUSTRATIVE DRY-RUN (RENDERED \u2014 NOT LIVE DATA)"
         if scorecard.source_kind != "LIVE_CAPTURED"
         else "LIVE SOAK TELEMETRY"
     )
