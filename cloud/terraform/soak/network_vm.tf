@@ -166,14 +166,21 @@ resource "google_compute_instance" "soak_airflow" {
   }
 
   metadata = {
-    enable-oslogin                  = "TRUE"
-    block-project-ssh-keys          = "TRUE"
-    dataforge-airflow-image         = var.airflow_image
-    dataforge-weather-cloud-enabled = tostring(var.airflow_dag_enabled)
-    dataforge-soak-token            = var.run_token
-    dataforge-soak-start-date       = local.soak_start_date
-    soak-e-timestamp                = local.e_timestamp
-    soak-r-timestamp                = local.r_timestamp
+    for k, v in {
+      enable-oslogin                  = "TRUE"
+      block-project-ssh-keys          = "TRUE"
+      dataforge-vm-mode               = var.vm_mode
+      dataforge-airflow-image         = var.vm_mode == "runtime" ? var.airflow_image : null
+      dataforge-weather-cloud-enabled = var.vm_mode == "runtime" ? tostring(var.airflow_dag_enabled) : null
+      dataforge-build-bundle-uri      = var.vm_mode == "build" ? var.build_bundle_gcs_uri : null
+      dataforge-build-bundle-sha256   = var.vm_mode == "build" ? var.build_bundle_sha256 : null
+      dataforge-build-commit          = var.vm_mode == "build" ? var.build_commit_sha : null
+      dataforge-build-receipt-uri     = var.vm_mode == "build" ? coalesce(var.build_receipt_gcs_uri, "gs://${var.project_id}-dataforge-m5-${var.run_token}/build_receipts/${var.build_commit_sha}.json") : null
+      dataforge-soak-token            = var.run_token
+      dataforge-soak-start-date       = local.soak_start_date
+      soak-e-timestamp                = local.e_timestamp
+      soak-r-timestamp                = local.r_timestamp
+    } : k => v if v != null
   }
 
   metadata_startup_script = local.airflow_startup_script
@@ -204,6 +211,7 @@ resource "google_compute_instance" "soak_airflow" {
     google_project_iam_member.airflow_log_writer,
     google_project_iam_member.airflow_metric_writer,
     google_artifact_registry_repository_iam_member.airflow_ar_reader,
+    google_artifact_registry_repository_iam_member.airflow_ar_temp_writer,
     google_secret_manager_secret_version.soak,
   ]
 }

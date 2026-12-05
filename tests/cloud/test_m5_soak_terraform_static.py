@@ -892,3 +892,247 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     for plan_doc, st, expected_err in bad_plans:
         errs = m5_check_plan_safety.check_plan_safety(plan_doc, stage=st)
         assert errs and any(expected_err in msg for msg in errs), (st, errs)
+
+
+def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) -> None:
+    """Stage (c1) build mode matches exact c1 allowlist, omits image metadata, and passes CLI safety check."""
+    vars_text = (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
+    main_tf = (SOAK_TF / "main.tf").read_text(encoding="utf-8")
+    net_tf = (SOAK_TF / "network_vm.tf").read_text(encoding="utf-8")
+    iam_tf = (SOAK_TF / "iam.tf").read_text(encoding="utf-8")
+
+    assert 'variable "vm_mode"' in vars_text
+    assert 'default     = "runtime"' in vars_text
+    assert 'contains(["build", "runtime"], var.vm_mode)' in vars_text
+    assert "c1_build_mode_guard" in main_tf
+    assert "deploy/airflow_vm/m5_soak/build_images.sh" in main_tf
+    assert 'var.vm_mode == "build"' in net_tf
+    assert "dataforge-build-bundle-uri" in net_tf
+    assert "dataforge-build-bundle-sha256" in net_tf
+    assert "dataforge-build-commit" in net_tf
+    assert "dataforge-build-receipt-uri" in net_tf
+    assert 'instance_termination_action = "STOP"' in net_tf
+    assert "seconds = 14400" in net_tf
+
+    # Verify temporary AR writer is strictly repo-scoped to dataforge-m5-<U>.
+    temp_writer_block = _extract_resource_block(
+        iam_tf, "google_artifact_registry_repository_iam_member", "airflow_ar_temp_writer"
+    )
+    assert "repository = google_artifact_registry_repository.soak[0].repository_id" in temp_writer_block
+    assert 'role       = "roles/artifactregistry.writer"' in temp_writer_block
+    assert "var.temporary_ar_writer_enabled" in temp_writer_block
+
+    # Full synthetic Stage (c1) plan JSON matching exact Stage (b) no-op + all 11 c1 resources.
+    c1_changes = [
+        {"address": addr, "type": rtype, "change": {"actions": ["no-op"], "after": {}}}
+        for addr, rtype in (
+            ('google_bigquery_dataset.soak["m_soak_raw"]', "google_bigquery_dataset"),
+            ('google_bigquery_dataset.soak["m_soak_core"]', "google_bigquery_dataset"),
+            ('google_bigquery_dataset.soak["m_soak_marts"]', "google_bigquery_dataset"),
+            ('google_bigquery_dataset.soak["m_soak_dq"]', "google_bigquery_dataset"),
+            ("google_storage_bucket.soak_data[0]", "google_storage_bucket"),
+            ("google_artifact_registry_repository.soak[0]", "google_artifact_registry_repository"),
+            ("google_service_account.airflow[0]", "google_service_account"),
+            ("google_service_account.weather[0]", "google_service_account"),
+            ("google_artifact_registry_repository_iam_member.airflow_ar_reader[0]", "google_artifact_registry_repository_iam_member"),
+        )
+    ]
+    c1_changes.extend(
+        [
+            {"address": "google_compute_network.soak[0]", "type": "google_compute_network", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_subnetwork.soak[0]", "type": "google_compute_subnetwork", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_router.soak[0]", "type": "google_compute_router", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_router_nat.soak[0]", "type": "google_compute_router_nat", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_firewall.allow_iap[0]", "type": "google_compute_firewall", "change": {"actions": ["create"], "after": {"priority": 800}}},
+            {"address": "google_compute_firewall.deny_public_admin[0]", "type": "google_compute_firewall", "change": {"actions": ["create"], "after": {"priority": 2000}}},
+            {"address": "google_compute_disk.soak_data[0]", "type": "google_compute_disk", "change": {"actions": ["create"], "after": {"size": 40}}},
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "metadata": {
+                            "enable-oslogin": "TRUE",
+                            "block-project-ssh-keys": "TRUE",
+                            "dataforge-vm-mode": "build",
+                            "dataforge-soak-token": "m5soak01",
+                            "dataforge-build-bundle-uri": "gs://demo-project-dataforge-m5-m5soak01/bundles/main.bundle",
+                            "dataforge-build-bundle-sha256": "a" * 64,
+                            "dataforge-build-commit": "b" * 40,
+                        },
+                        "resource_policies": [],
+                        "scheduling": [{"instance_termination_action": "STOP", "max_run_duration": [{"seconds": 14400}]}],
+                    },
+                },
+            },
+            {"address": "google_project_iam_custom_role.schedule_start_stop[0]", "type": "google_project_iam_custom_role", "change": {"actions": ["create"], "after": {}}},
+            {"address": "google_compute_instance_iam_member.schedule_service_agent[0]", "type": "google_compute_instance_iam_member", "change": {"actions": ["create"], "after": {}}},
+            {
+                "address": "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]",
+                "type": "google_artifact_registry_repository_iam_member",
+                "change": {"actions": ["create"], "after": {"role": "roles/artifactregistry.writer"}},
+            },
+        ]
+    )
+    c1_json = tmp_path / "synthetic_c1_plan.json"
+    c1_json.write_text(json.dumps({"resource_changes": c1_changes}), encoding="utf-8")
+    assert m5_check_plan_safety.check_plan_safety({"resource_changes": c1_changes}, stage="c1") == []
+    assert m5_check_plan_safety.main([str(c1_json), "--stage", "c1"]) == 0
+
+    # Any c2/d resource or attached schedule MUST fail c1 safety check.
+    for extra in (
+        {"address": "google_monitoring_alert_policy.deadman[0]", "type": "google_monitoring_alert_policy", "change": {"actions": ["create"], "after": {"enabled": False}}},
+        {"address": "google_logging_metric.soak[\"heartbeat\"]", "type": "google_logging_metric", "change": {"actions": ["create"], "after": {}}},
+        {"address": "google_compute_resource_policy.soak_window[0]", "type": "google_compute_resource_policy", "change": {"actions": ["create"], "after": {}}},
+        {"address": "google_billing_budget.soak_forecast[0]", "type": "google_billing_budget", "change": {"actions": ["create"], "after": {}}},
+    ):
+        assert m5_check_plan_safety.check_plan_safety({"resource_changes": [*c1_changes, extra]}, stage="c1")
+
+
+def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_path: Path) -> None:
+    """build_images.sh builds/pushes images only, uses R3 disk guard, never starts runtime, and shuts down in EXIT trap."""
+    script_path = SOAK_DEPLOY / "build_images.sh"
+    raw = script_path.read_bytes()
+    assert b"\r" not in raw, "build_images.sh must use LF line endings"
+    text = raw.decode("utf-8")
+
+    # Forbidden runtime/orchestration commands outside Dockerfile path strings.
+    for forbidden_cmd in (
+        "docker compose",
+        "docker-compose",
+        "compose.soak.yaml",
+        "dataforge-airflow-soak.service",
+        "bootstrap_soak.py",
+        "init_pg_dbs.py",
+        "mkfs.ext4 -F",
+        "dbt parse",
+        "dbt build",
+        "dbt run",
+        "airflow db",
+        "airflow dags",
+        "pg_isready",
+    ):
+        assert forbidden_cmd not in text, f"build_images.sh must not invoke runtime tool: {forbidden_cmd}"
+
+    assert "trap cleanup_and_shutdown EXIT" in text
+    assert "shutdown -h now" in text
+    assert "trap - EXIT" not in text
+    assert "blkid -p" in text and "wipefs -n" in text and "blkid_rc -eq 2" in text
+    assert "command -v docker" in text
+    assert "Dockerfile.soak" in text
+    assert "cloud/jobs/week7_weather/Dockerfile" in text
+
+    bash_exe = _find_bash_executable()
+    if bash_exe is None:
+        pytest.skip("bash executable unavailable on this host for build_images.sh runtime test")
+
+    # Syntax check with bash -n
+    syntax = subprocess.run([bash_exe, "-n", script_path.as_posix()], capture_output=True, text=True, check=False)
+    assert syntax.returncode == 0, syntax.stderr
+
+    # Behavioral check: SHA mismatch failure STILL runs cleanup + shutdown -h now via EXIT trap, before any docker build.
+    shim_dir = tmp_path / "shims"
+    shim_dir.mkdir()
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    bundle_src = tmp_path / "sample.bundle"
+    bundle_src.write_bytes(b"fake-git-bundle-bytes")
+    real_digest = "d" * 64
+    wrong_digest = "e" * 64
+    commit_sha = "c" * 40
+
+    for name, body in {
+        "apt-get": "#!/usr/bin/env bash\necho 'apt-get should not run when tools present' >&2\nexit 99\n",
+        "blkid": "#!/usr/bin/env bash\nexit 0\n",
+        "wipefs": "#!/usr/bin/env bash\nexit 0\n",
+        "mkfs.ext4": "#!/usr/bin/env bash\nexit 0\n",
+        "mountpoint": "#!/usr/bin/env bash\nexit 0\n",
+        "mount": "#!/usr/bin/env bash\nexit 0\n",
+        "git": "#!/usr/bin/env bash\necho \"git $*\" >> \"$TEST_STATE_DIR/git.log\"\nexit 0\n",
+        "systemctl": "#!/usr/bin/env bash\nexit 0\n",
+        "sha256sum": f"#!/usr/bin/env bash\necho \"{real_digest}  $1\"\n",
+        "shutdown": "#!/usr/bin/env bash\necho \"shutdown $*\" >> \"$TEST_STATE_DIR/shutdown.log\"\n",
+        "docker": "#!/usr/bin/env bash\necho \"docker $*\" >> \"$TEST_STATE_DIR/docker.log\"\nexit 0\n",
+        "curl": (
+            "#!/usr/bin/env bash\n"
+            "args=\"$*\"\n"
+            "if [[ \"$args\" == *\"project/project-id\"* ]]; then printf 'demo-project'; exit 0; fi\n"
+            "if [[ \"$args\" == *\"service-accounts/default/email\"* ]]; then printf 'dataforge-m5-airflow-m5soak01@demo-project.iam.gserviceaccount.com'; exit 0; fi\n"
+            "if [[ \"$args\" == *\"dataforge-soak-token\"* ]]; then printf 'm5soak01'; exit 0; fi\n"
+            "if [[ \"$args\" == *\"dataforge-vm-mode\"* ]]; then printf 'build'; exit 0; fi\n"
+            f"if [[ \"$args\" == *\"dataforge-build-bundle-uri\"* ]]; then printf 'gs://demo-project-dataforge-m5-m5soak01/bundles/main.bundle'; exit 0; fi\n"
+            f"if [[ \"$args\" == *\"dataforge-build-bundle-sha256\"* ]]; then printf '{wrong_digest}'; exit 0; fi\n"
+            f"if [[ \"$args\" == *\"dataforge-build-commit\"* ]]; then printf '{commit_sha}'; exit 0; fi\n"
+            f"if [[ \"$args\" == *\"dataforge-build-receipt-uri\"* ]]; then printf 'gs://demo-project-dataforge-m5-m5soak01/build_receipts/{commit_sha}.json'; exit 0; fi\n"
+            "if [[ \"$args\" == *\"service-accounts/default/token\"* ]]; then printf '{\"access_token\":\"tok\"}'; exit 0; fi\n"
+            "exit 0\n"
+        ),
+    }.items():
+        _write_lf_script(shim_dir / name, body)
+
+    shim_env = {
+        **os.environ,
+        "DATAFORGE_SOAK_SOURCE_ONLY": "1",
+        "TEST_SHIM_DIR": str(shim_dir),
+        "TEST_STATE_DIR": str(state_dir),
+        "TEST_SCRIPT": str(script_path),
+        "TEST_BUNDLE": str(bundle_src),
+    }
+    path_setup = (
+        "if command -v cygpath >/dev/null 2>&1; then "
+        '  export PATH="$(cygpath -u "$TEST_SHIM_DIR"):$PATH"; '
+        '  export TEST_STATE_DIR="$(cygpath -u "$TEST_STATE_DIR")"; '
+        '  SCRIPT_U="$(cygpath -u "$TEST_SCRIPT")"; '
+        '  BUNDLE_U="$(cygpath -u "$TEST_BUNDLE")"; '
+        "else "
+        '  export PATH="$TEST_SHIM_DIR:$PATH"; '
+        '  SCRIPT_U="$TEST_SCRIPT"; '
+        '  BUNDLE_U="$TEST_BUNDLE"; '
+        "fi; "
+    )
+    res = subprocess.run(
+        [
+            bash_exe,
+            "-c",
+            path_setup
+            + f'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; verify_sha256 "$BUNDLE_U" "{wrong_digest}"',
+        ],
+        env=shim_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 1
+    assert "SHA-256 mismatch" in (res.stdout + res.stderr)
+    shutdown_log = (state_dir / "shutdown.log").read_text(encoding="utf-8")
+    assert "shutdown -h now" in shutdown_log
+    docker_log = (state_dir / "docker.log").read_text(encoding="utf-8") if (state_dir / "docker.log").exists() else ""
+    assert "build" not in docker_log and "push" not in docker_log
+
+    # Tools-present branch does NOT invoke apt-get:
+    apt_check = subprocess.run(
+        [bash_exe, "-c", path_setup + 'source "$SCRIPT_U"; ensure_build_packages'],
+        env=shim_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert apt_check.returncode == 0, apt_check.stderr
+
+    # Positive c1 flow check: verify_sha256 match + resolve_repo_digest + cleanup_and_shutdown EXIT trap.
+    (state_dir / "shutdown.log").unlink(missing_ok=True)
+    ok_res = subprocess.run(
+        [
+            bash_exe,
+            "-c",
+            path_setup
+            + f'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; verify_sha256 "$BUNDLE_U" "{real_digest}"',
+        ],
+        env=shim_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ok_res.returncode == 0, ok_res.stderr
+    assert "shutdown -h now" in (state_dir / "shutdown.log").read_text(encoding="utf-8")

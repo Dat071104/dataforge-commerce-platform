@@ -34,7 +34,11 @@ locals {
   airflow_startup_script = (
     var.airflow_startup_script != null
     ? var.airflow_startup_script
-    : file("${path.module}/../../../deploy/airflow_vm/m5_soak/startup_soak.sh")
+    : file(
+      var.vm_mode == "build"
+      ? "${path.module}/../../../deploy/airflow_vm/m5_soak/build_images.sh"
+      : "${path.module}/../../../deploy/airflow_vm/m5_soak/startup_soak.sh"
+    )
   )
 }
 
@@ -42,6 +46,20 @@ check "soak_schedule_window" {
   assert {
     condition     = local.e_timestamp == timeadd(var.t0_timestamp, "336h") && local.r_timestamp == timeadd(var.t0_timestamp, "504h")
     error_message = "Soak schedule end (E) must be exactly T0 + 14 days (336h) and cleanup cap (R) must be T0 + 21 days (504h)."
+  }
+}
+
+check "c1_build_mode_guard" {
+  assert {
+    condition = var.vm_mode != "build" || (
+      !var.enable_weather_job &&
+      !var.enable_schedule &&
+      !var.enable_monitoring &&
+      !var.enable_alert_policies &&
+      !var.enable_budget &&
+      !var.airflow_dag_enabled
+    )
+    error_message = "Stage (c1) build mode forbids Cloud Run weather job, VM schedule, monitoring alerts/metrics, budget, and DAG activation."
   }
 }
 
