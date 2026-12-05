@@ -167,8 +167,11 @@ resource "google_compute_instance" "soak_airflow" {
 
   metadata = {
     for k, v in {
-      enable-oslogin                  = "TRUE"
-      block-project-ssh-keys          = "TRUE"
+      enable-oslogin         = "TRUE"
+      block-project-ssh-keys = "TRUE"
+      # Enable GCE serial port logging to Cloud Logging on this VM only (both build and runtime modes)
+      # so boot/build/runtime diagnostics survive shutdown cleanly and c1->c2 updates stay in-place.
+      serial-port-logging-enable      = "TRUE"
       startup-script                  = local.airflow_startup_script
       dataforge-vm-mode               = var.vm_mode
       dataforge-airflow-image         = var.vm_mode == "runtime" ? var.airflow_image : null

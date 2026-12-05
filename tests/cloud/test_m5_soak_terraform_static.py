@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -1003,6 +1004,9 @@ def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) 
     assert "dataforge-build-bundle-sha256" in net_tf
     assert "dataforge-build-commit" in net_tf
     assert "dataforge-build-receipt-uri" in net_tf
+    assert 'serial-port-logging-enable      = "TRUE"' in net_tf
+    for tf_file in SOAK_TF.glob("*.tf"):
+        assert "google_compute_project_metadata" not in tf_file.read_text(encoding="utf-8")
     assert 'instance_termination_action = "STOP"' in net_tf
     assert "seconds = 14400" in net_tf
 
@@ -1203,6 +1207,177 @@ def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) 
         for e in m5_check_plan_safety.check_plan_safety({"resource_changes": [*c1_changes, secret_wo_real_change]}, stage="c1")
     )
 
+    # Stage c1r (c1 retry): ONLY 1 update-in-place on soak_airflow[0] limited to allowed metadata keys; everything else no-op.
+    c1r_noop_others = [
+        {"address": ch["address"], "type": ch["type"], "change": {"actions": ["no-op"], "after": {}}}
+        for ch in c1_changes
+        if ch["address"] != "google_compute_instance.soak_airflow[0]"
+    ]
+    vm_before = {
+        "machine_type": "e2-standard-2",
+        "metadata_startup_script": None,
+        "metadata_fingerprint": "old-fp-abc==",
+        "resource_policies": [],
+        "metadata": {
+            "enable-oslogin": "TRUE",
+            "block-project-ssh-keys": "TRUE",
+            "dataforge-vm-mode": "build",
+            "dataforge-soak-token": "m5token1",
+            "dataforge-build-bundle-uri": "gs://demo-project-dataforge-m5-m5token1/bundles/old.bundle",
+            "dataforge-build-bundle-sha256": "a" * 64,
+            "dataforge-build-commit": "a" * 40,
+            "dataforge-build-receipt-uri": "gs://demo-project-dataforge-m5-m5token1/build_receipts/old-attempt1.json",
+            "startup-script": "#!/usr/bin/env bash\necho old\n",
+        },
+    }
+    vm_after_ok = {
+        **vm_before,
+        "metadata_fingerprint": None,
+        "metadata": {
+            **vm_before["metadata"],
+            "serial-port-logging-enable": "TRUE",
+            "dataforge-build-bundle-uri": "gs://demo-project-dataforge-m5-m5token1/bundles/new.bundle",
+            "dataforge-build-bundle-sha256": "b" * 64,
+            "dataforge-build-commit": "b" * 40,
+            "dataforge-build-receipt-uri": "gs://demo-project-dataforge-m5-m5token1/build_receipts/new-attempt2.json",
+            "startup-script": build_script_text,
+        },
+    }
+    c1r_ok = {
+        "resource_changes": [
+            *c1r_noop_others,
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "change": {
+                    "actions": ["update"],
+                    "before": vm_before,
+                    "after": vm_after_ok,
+                    "after_unknown": {"metadata_fingerprint": True},
+                },
+            },
+        ]
+    }
+    assert m5_check_plan_safety.check_plan_safety(c1r_ok, stage="c1r") == []
+
+    # c1r negative tests:
+    # 1) 0 VM updates (no-op) fails
+    c1r_no_vm_update = {
+        "resource_changes": [
+            *c1r_noop_others,
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "change": {"actions": ["no-op"], "before": vm_before, "after": vm_before},
+            },
+        ]
+    }
+    assert m5_check_plan_safety.check_plan_safety(c1r_no_vm_update, stage="c1r")
+    # 2) create, delete, or replace on VM fails
+    for bad_vm_actions in (["create"], ["delete"], ["delete", "create"]):
+        assert m5_check_plan_safety.check_plan_safety(
+            {
+                "resource_changes": [
+                    *c1r_noop_others,
+                    {
+                        "address": "google_compute_instance.soak_airflow[0]",
+                        "type": "google_compute_instance",
+                        "change": {"actions": bad_vm_actions, "before": vm_before, "after": vm_after_ok},
+                    },
+                ]
+            },
+            stage="c1r",
+        )
+    # 3) disallowed metadata key change fails
+    vm_bad_meta_key = {**vm_after_ok, "metadata": {**vm_after_ok["metadata"], "enable-oslogin": "FALSE"}}
+    assert any(
+        "outside allowed keys" in e
+        for e in m5_check_plan_safety.check_plan_safety(
+            {
+                "resource_changes": [
+                    *c1r_noop_others,
+                    {
+                        "address": "google_compute_instance.soak_airflow[0]",
+                        "type": "google_compute_instance",
+                        "change": {"actions": ["update"], "before": vm_before, "after": vm_bad_meta_key, "after_unknown": {}},
+                    },
+                ]
+            },
+            stage="c1r",
+        )
+    )
+    # 4) non-metadata VM attribute change fails
+    vm_bad_machine = {**vm_after_ok, "machine_type": "e2-standard-4"}
+    assert any(
+        "non-metadata attribute changes" in e
+        for e in m5_check_plan_safety.check_plan_safety(
+            {
+                "resource_changes": [
+                    *c1r_noop_others,
+                    {
+                        "address": "google_compute_instance.soak_airflow[0]",
+                        "type": "google_compute_instance",
+                        "change": {"actions": ["update"], "before": vm_before, "after": vm_bad_machine, "after_unknown": {}},
+                    },
+                ]
+            },
+            stage="c1r",
+        )
+    )
+    # 5) vm_mode changed to runtime fails
+    vm_bad_mode = {**vm_after_ok, "metadata": {**vm_after_ok["metadata"], "dataforge-vm-mode": "runtime"}}
+    assert m5_check_plan_safety.check_plan_safety(
+        {
+            "resource_changes": [
+                *c1r_noop_others,
+                {
+                    "address": "google_compute_instance.soak_airflow[0]",
+                    "type": "google_compute_instance",
+                    "change": {"actions": ["update"], "before": vm_before, "after": vm_bad_mode, "after_unknown": {}},
+                },
+            ]
+        },
+        stage="c1r",
+    )
+    # 6) stale startup-script fails
+    vm_bad_script = {**vm_after_ok, "metadata": {**vm_after_ok["metadata"], "startup-script": "#!/usr/bin/env bash\necho tampered\n"}}
+    assert any(
+        "startup-script sha256" in e
+        for e in m5_check_plan_safety.check_plan_safety(
+            {
+                "resource_changes": [
+                    *c1r_noop_others,
+                    {
+                        "address": "google_compute_instance.soak_airflow[0]",
+                        "type": "google_compute_instance",
+                        "change": {"actions": ["update"], "before": vm_before, "after": vm_bad_script, "after_unknown": {}},
+                    },
+                ]
+            },
+            stage="c1r",
+        )
+    )
+    # 7) any update or create on another resource fails
+    c1r_bad_other = {
+        "resource_changes": [
+            *[
+                {"address": ch["address"], "type": ch["type"], "change": {"actions": ["update"], "after": {}}}
+                if ch["address"] == "google_compute_disk.soak_data[0]"
+                else ch
+                for ch in c1r_noop_others
+            ],
+            {
+                "address": "google_compute_instance.soak_airflow[0]",
+                "type": "google_compute_instance",
+                "change": {"actions": ["update"], "before": vm_before, "after": vm_after_ok, "after_unknown": {}},
+            },
+        ]
+    }
+    assert any(
+        "no-op only outside soak_airflow[0]" in e
+        for e in m5_check_plan_safety.check_plan_safety(c1r_bad_other, stage="c1r")
+    )
+
 
 def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_path: Path) -> None:
     """build_images.sh builds/pushes images only, uses R3 disk guard, never starts runtime, and shuts down in EXIT trap."""
@@ -1246,6 +1421,16 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert text.count('docker_registry_login "$registry"') == 2  # fresh login before each push
     assert '-H "@${header_file}"' in text
     assert "org.opencontainers.image.revision=${commit_sha}" in text
+    # Observability + BuildKit + Debian docker.io + explicit pinned FROM pulls (no third-party docker apt repo)
+    assert "exec > >(tee /dev/console) 2>&1" in text
+    assert ">/dev/console" not in text
+    assert "export DOCKER_BUILDKIT=1" in text
+    assert "docker version" in text and "docker info" in text
+    assert "docker_pull_airflow_base" in text and "docker_pull_weather_base" in text
+    assert "docker_build_with_fallback" in text
+    assert "https://mirror.gcr.io" in text and "/etc/docker/daemon.json" in text
+    assert "systemctl restart docker" in text
+    assert "docker.io" in text and "download.docker.com" not in text
     # D1: the bundle is verified from inside the freshly initialized repo, never from the startup cwd.
     unpack_body = text.split("unpack_verified_bundle() {", 1)[1].split("\n}\n", 1)[0]
     assert "git bundle verify" not in unpack_body
@@ -1294,7 +1479,11 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
             "#!/usr/bin/env bash\n"
             "args=\"$*\"\n"
             "echo \"curl $args\" >> \"$TEST_STATE_DIR/curl.log\"\n"
-            "for a in \"$@\"; do if [[ \"$a\" == --data-binary=* ]]; then cp \"${a#--data-binary=@}\" \"$TEST_STATE_DIR/uploaded.json\" 2>/dev/null || true; fi; done\n"
+            "prev=\"\"\n"
+            "for a in \"$@\"; do\n"
+            "  if [[ \"$prev\" == \"--data-binary\" ]]; then cp \"${a#@}\" \"$TEST_STATE_DIR/uploaded.json\" 2>/dev/null || true; fi\n"
+            "  prev=\"$a\"\n"
+            "done\n"
             "if [[ \"$args\" == *\"upload/storage/v1\"* ]]; then cat \"${@: -2:1}\" >/dev/null 2>&1 || true; fi\n"
             "if [[ \"$args\" == *\"project/project-id\"* ]]; then printf 'demo-project'; exit 0; fi\n"
             "if [[ \"$args\" == *\"service-accounts/default/email\"* ]]; then printf 'dataforge-m5-airflow-m5token1@demo-project.iam.gserviceaccount.com'; exit 0; fi\n"
@@ -1309,6 +1498,21 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
         ),
     }.items():
         _write_lf_script(shim_dir / name, body)
+    if os.name == "nt":
+        py_win = Path(sys.executable).as_posix()
+        _write_lf_script(
+            shim_dir / "python3",
+            "#!/usr/bin/env bash\n"
+            "converted=()\n"
+            "for a in \"$@\"; do\n"
+            "  if [[ \"$a\" =~ ^/[a-zA-Z]/ ]] && command -v cygpath >/dev/null 2>&1; then\n"
+            "    converted+=(\"$(cygpath -w \"$a\")\")\n"
+            "  else\n"
+            "    converted+=(\"$a\")\n"
+            "  fi\n"
+            "done\n"
+            f"exec \"{py_win}\" \"${{converted[@]}}\"\n",
+        )
 
     shim_env = {
         **os.environ,
@@ -1356,6 +1560,50 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "secret-bearer-value-999" not in curl_log  # N3: bearer token never on curl argv
     docker_log = (state_dir / "docker.log").read_text(encoding="utf-8") if (state_dir / "docker.log").exists() else ""
     assert "build" not in docker_log and "push" not in docker_log
+
+    # Failure receipt log_tail + token/header redaction + stdout preservation check:
+    log_state_dir = tmp_path / "log_state"
+    log_state_dir.mkdir()
+    log_env = {**shim_env, "TEST_STATE_DIR": str(log_state_dir)}
+    fake_gcp_tok = "ya" + "29.fake-gcp-oauth-token-12345"
+    fail_step_res = subprocess.run(
+        [
+            bash_exe,
+            "-c",
+            path_setup
+            + 'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; '
+            + '_BUILD_RECEIPT_URI="gs://demo-project-dataforge-m5-m5token1/build_receipts/test2.json"; '
+            + f'_BUILD_COMMIT_SHA="{commit_sha}"; '
+            + 'header_tmp="$(mktemp)"; '
+            + 'write_auth_header_file "$header_tmp"; '
+            + 'header_secret="$(cat "$header_tmp")"; '
+            + 'rm -f -- "$header_tmp"; '
+            + 'failing_build() { '
+            + '  for n in $(seq -w 1 160); do echo "Step failure line $n"; done; '
+            + '  echo "leaked header=${header_secret}"; '
+            + f'  echo "Bearer {fake_gcp_tok}"; '
+            + '  echo \'{"access_token":"secret-json-tok-888"}\'; '
+            + '  return 1; '
+            + '}; '
+            + 'run_step_logged "docker_build_airflow" failing_build',
+        ],
+        env=log_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert fail_step_res.returncode == 1
+    assert "Step failure line 160" in fail_step_res.stdout  # stdout flows to metadata runner, not swallowed
+    assert "BUILD_FAILED step=docker_build_airflow" in (fail_step_res.stdout + fail_step_res.stderr)
+    uploaded_fail = json.loads((log_state_dir / "uploaded.json").read_text(encoding="utf-8"))
+    assert uploaded_fail["status"] == "BUILD_FAILED"
+    assert uploaded_fail["failed_step"] == "docker_build_airflow"
+    log_tail = uploaded_fail.get("log_tail", "")
+    assert "Step failure line 160" in log_tail
+    assert "Step failure line 001" not in log_tail  # bounded to last ~150 lines
+    for secret_str in ("secret-bearer-value-999", fake_gcp_tok, "secret-json-tok-888"):
+        assert secret_str not in log_tail
+    assert "[REDACTED]" in log_tail
 
     # Tools-present branch does NOT invoke apt-get:
     apt_check = subprocess.run(
@@ -1483,6 +1731,207 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
         assert wrong_res.returncode != 0
         assert "SHOULD_NOT_REACH" not in wrong_res.stdout
         assert not (wrong_dir / "README.md").exists()
+
+    # B3: configure_docker_registry_mirrors is idempotent and preserves existing daemon.json keys/mirrors.
+    daemon_dir = tmp_path / "docker_etc"
+    daemon_dir.mkdir()
+    daemon_file = daemon_dir / "daemon.json"
+    daemon_file.write_text(
+        json.dumps({"log-driver": "json-file", "registry-mirrors": ["https://existing.example"]}),
+        encoding="utf-8",
+    )
+    b3_cmd = (
+        path_setup
+        + 'if command -v cygpath >/dev/null 2>&1; then DF="$(cygpath -u "$TEST_DAEMON_JSON")"; '
+        + 'else DF="$TEST_DAEMON_JSON"; fi; '
+        + 'source "$SCRIPT_U"; '
+        + 'configure_docker_registry_mirrors "$DF"; '
+        + 'configure_docker_registry_mirrors "$DF"'
+    )
+    b3_res = subprocess.run(
+        [bash_exe, "-c", b3_cmd],
+        env={**shim_env, "TEST_DAEMON_JSON": str(daemon_file)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert b3_res.returncode == 0, b3_res.stderr + b3_res.stdout
+    daemon_cfg = json.loads(daemon_file.read_text(encoding="utf-8"))
+    assert daemon_cfg["log-driver"] == "json-file"
+    assert daemon_cfg["registry-mirrors"] == ["https://mirror.gcr.io", "https://existing.example"]
+
+    # B2 + B1: pre-pull logs real non-zero rc, remains best-effort, and reaches BuildKit build;
+    # BuildKit failure triggers one legacy DOCKER_BUILDKIT=0 retry; both failing emits BUILD_FAILED with both tails.
+    b1_shims = tmp_path / "b1_shims"
+    b1_shims.mkdir()
+    _write_lf_script(
+        b1_shims / "sleep",
+        "#!/usr/bin/env bash\nexit 0\n",
+    )
+    _write_lf_script(
+        b1_shims / "docker",
+        "#!/usr/bin/env bash\n"
+        'echo "docker mode=${TEST_DOCKER_MODE:-ok} buildkit=${DOCKER_BUILDKIT:-unset} args=$*" >> "$TEST_STATE_DIR/docker_calls.log"\n'
+        'if [[ "${1:-}" == "pull" ]]; then\n'
+        '  echo "simulated pull error"\n'
+        "  exit 17\n"
+        "fi\n"
+        'if [[ "${1:-}" == "build" ]]; then\n'
+        '  mode="${TEST_DOCKER_MODE:-legacy_ok}"\n'
+        '  if [[ "${DOCKER_BUILDKIT:-}" == "1" ]]; then\n'
+        '    for n in $(seq -w 1 90); do echo "buildkit-step-line-$n"; done\n'
+        '    echo "buildkit-tail-marker token=secret-bk-tok"\n'
+        '    if [[ "$mode" == "buildkit_ok" ]]; then exit 0; fi\n'
+        "    exit 13\n"
+        "  fi\n"
+        '  if [[ "$mode" == "both_fail" ]]; then\n'
+        '    for n in $(seq -w 1 90); do echo "legacy-step-line-$n"; done\n'
+        '    echo "legacy-tail-marker Bearer ' + fake_gcp_tok + '"\n'
+        "    exit 29\n"
+        "  fi\n"
+        '  echo "legacy-build-ok"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 0\n",
+    )
+
+    def _run_b1(mode: str, script_snippet: str, state_subdir: str, timeout_budget: int = 120) -> subprocess.CompletedProcess[str]:
+        sdir = tmp_path / state_subdir
+        sdir.mkdir(exist_ok=True)
+        cmd = (
+            path_setup
+            + "if command -v cygpath >/dev/null 2>&1; then "
+            + 'export PATH="$(cygpath -u "$TEST_B1_SHIMS"):$PATH"; '
+            + "else "
+            + 'export PATH="$TEST_B1_SHIMS:$PATH"; fi; '
+            + f'export TEST_DOCKER_MODE="{mode}"; '
+            + 'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; '
+            + '_BUILD_RECEIPT_URI="gs://demo-project-dataforge-m5-m5token1/build_receipts/b1.json"; '
+            + f'_BUILD_COMMIT_SHA="{commit_sha}"; '
+            + script_snippet.format(budget=timeout_budget)
+        )
+        return subprocess.run(
+            [bash_exe, "-c", cmd],
+            env={**shim_env, "TEST_B1_SHIMS": str(b1_shims), "TEST_STATE_DIR": str(sdir)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # B1a + B2: pull fails with rc=17 (logged as rc=17, NOT rc=0), continues to BuildKit build which succeeds.
+    prepull_snippet = (
+        'pull_rc=0; '
+        'run_step_logged "docker_pull_airflow_base" docker_pull_with_retry "repo/base@sha256:' + ("a" * 64) + '" 5s 2 || pull_rc=$?; '
+        'echo "after_pull_rc=$pull_rc"; '
+        'docker_build_with_fallback "docker_build_airflow" {budget} "Dockerfile" "img:tag" "." "' + commit_sha + '"'
+    )
+    res_prepull = _run_b1("buildkit_ok", prepull_snippet, "b1_prepull")
+    assert res_prepull.returncode == 0, res_prepull.stdout + res_prepull.stderr
+    assert "failed (rc=17)" in res_prepull.stdout
+    assert "failed (rc=0)" not in res_prepull.stdout
+    assert "after_pull_rc=17" in res_prepull.stdout
+    calls_prepull = (tmp_path / "b1_prepull" / "docker_calls.log").read_text(encoding="utf-8").splitlines()
+    assert sum("args=pull " in c for c in calls_prepull) == 2
+    assert [c for c in calls_prepull if "args=build " in c] == [c for c in calls_prepull if "buildkit=1 args=build " in c]
+
+    # B1b: BuildKit failure triggers legacy DOCKER_BUILDKIT=0 retry ONCE and succeeds cleanly.
+    fallback_snippet = 'docker_build_with_fallback "docker_build_airflow" {budget} "Dockerfile" "img:tag" "." "' + commit_sha + '"'
+    res_fallback = _run_b1("legacy_ok", fallback_snippet, "b1_fallback")
+    assert res_fallback.returncode == 0, res_fallback.stdout + res_fallback.stderr
+    assert "legacy-build-ok" in res_fallback.stdout
+    calls_fallback = (tmp_path / "b1_fallback" / "docker_calls.log").read_text(encoding="utf-8").splitlines()
+    build_calls_fallback = [c for c in calls_fallback if "args=build " in c]
+    assert len(build_calls_fallback) == 2
+    assert "buildkit=1 args=build " in build_calls_fallback[0]
+    assert "buildkit=0 args=build " in build_calls_fallback[1]
+
+    # B1c: Both BuildKit and legacy fail -> BUILD_FAILED on docker_build_airflow_legacy rc=29 with BOTH redacted tails.
+    res_both = _run_b1("both_fail", fallback_snippet, "b1_both_fail")
+    assert res_both.returncode == 29
+    assert "BUILD_FAILED step=docker_build_airflow_legacy rc=29" in (res_both.stdout + res_both.stderr)
+    both_receipt = json.loads((tmp_path / "b1_both_fail" / "uploaded.json").read_text(encoding="utf-8"))
+    assert both_receipt["status"] == "BUILD_FAILED"
+    assert both_receipt["failed_step"] == "docker_build_airflow_legacy"
+    assert both_receipt["rc"] == 29
+    both_tail = both_receipt["log_tail"]
+    assert "buildkit-step-line-90" in both_tail and "buildkit-tail-marker" in both_tail
+    assert "legacy-step-line-90" in both_tail and "legacy-tail-marker" in both_tail
+    assert "secret-bk-tok" not in both_tail and fake_gcp_tok not in both_tail
+
+    # B5: Second wrapper on the same step ("fetch_and_verify_bundle") preserves gcs_download + verify output in log_tail.
+    b5_state = tmp_path / "b5_state"
+    b5_state.mkdir()
+    b5_cmd = (
+        path_setup
+        + 'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; '
+        + '_BUILD_RECEIPT_URI="gs://demo-project-dataforge-m5-m5token1/build_receipts/b5.json"; '
+        + f'_BUILD_COMMIT_SHA="{commit_sha}"; '
+        + 'fake_dl() { echo "gcs-download-step-output"; }; '
+        + 'fake_verify() { echo "verify-sha256-step-output"; }; '
+        + 'fake_unpack() { echo "unpack-failed-boom" >&2; return 19; }; '
+        + 'run_step_logged "fetch_and_verify_bundle" fake_dl; '
+        + 'run_step_logged "fetch_and_verify_bundle" fake_verify; '
+        + 'run_step_logged "fetch_and_verify_bundle" fake_unpack'
+    )
+    res_b5 = subprocess.run(
+        [bash_exe, "-c", b5_cmd],
+        env={**shim_env, "TEST_STATE_DIR": str(b5_state)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_b5.returncode == 19
+    b5_receipt = json.loads((b5_state / "uploaded.json").read_text(encoding="utf-8"))
+    assert b5_receipt["failed_step"] == "fetch_and_verify_bundle"
+    assert b5_receipt["rc"] == 19
+    b5_tail = b5_receipt["log_tail"]
+    assert "gcs-download-step-output" in b5_tail
+    assert "verify-sha256-step-output" in b5_tail
+    assert "unpack-failed-boom" in b5_tail
+
+    # B5 failure inside run_step_logged("fetch_and_verify_bundle", gcs_download) captures stderr and leaks no header file.
+    b5_dl_state = tmp_path / "b5_dl_state"
+    b5_dl_state.mkdir()
+    b5_dl_hdr = tmp_path / "b5_dl_hdr"
+    b5_dl_hdr.mkdir()
+    b5_dl_shims = tmp_path / "b5_dl_shims"
+    b5_dl_shims.mkdir()
+    _write_lf_script(
+        b5_dl_shims / "curl",
+        "#!/usr/bin/env bash\n"
+        'args="$*"\n'
+        'if [[ "$args" == *"service-accounts/default/token"* ]]; then printf \'{"access_token":"secret-bearer-b5"}\'; exit 0; fi\n'
+        'if [[ "$args" == *"?alt=media"* ]]; then echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; fi\n'
+        "for a in \"$@\"; do :; done\n"
+        'if [[ "$args" == *"upload/storage/v1"* ]]; then\n'
+        '  prev=""\n'
+        '  for a in "$@"; do if [[ "$prev" == "--data-binary" ]]; then cp "${a#@}" "$TEST_STATE_DIR/uploaded.json"; fi; prev="$a"; done\n'
+        "fi\n"
+        "exit 0\n",
+    )
+    b5_dl_cmd = (
+        path_setup
+        + "if command -v cygpath >/dev/null 2>&1; then "
+        + 'export TMPDIR="$(cygpath -u "$TEST_HEADER_TMP")"; export PATH="$(cygpath -u "$TEST_B5_SHIMS"):$PATH"; '
+        + "else "
+        + 'export TMPDIR="$TEST_HEADER_TMP"; export PATH="$TEST_B5_SHIMS:$PATH"; fi; '
+        + 'source "$SCRIPT_U"; trap cleanup_and_shutdown EXIT; '
+        + '_BUILD_RECEIPT_URI="gs://demo-project-dataforge-m5-m5token1/build_receipts/b5dl.json"; '
+        + f'_BUILD_COMMIT_SHA="{commit_sha}"; '
+        + 'run_step_logged "fetch_and_verify_bundle" gcs_download "gs://demo-project-dataforge-m5-m5token1/bundles/main.bundle" "$TMPDIR/out.bundle"'
+    )
+    res_b5_dl = subprocess.run(
+        [bash_exe, "-c", b5_dl_cmd],
+        env={**shim_env, "TEST_STATE_DIR": str(b5_dl_state), "TEST_HEADER_TMP": str(b5_dl_hdr), "TEST_B5_SHIMS": str(b5_dl_shims)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_b5_dl.returncode == 22
+    assert list(b5_dl_hdr.iterdir()) == []
+    b5_dl_receipt = json.loads((b5_dl_state / "uploaded.json").read_text(encoding="utf-8"))
+    assert "404" in b5_dl_receipt["log_tail"]
+    assert "secret-bearer-b5" not in b5_dl_receipt["log_tail"]
 
 
 def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_alert() -> None:

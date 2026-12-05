@@ -12,13 +12,16 @@ _BUILD_COMMIT_SHA=""
 _BUILD_BUNDLE_URI=""
 _BUILD_BUNDLE_SHA256=""
 _CLEANUP_HEADER_FILE=""
+_STEP_LOG=""
+_PRIOR_FAIL_LOG=""
 
 # Worst-case wall clock if every bounded step hits its limit (minutes):
-#   metadata reads ~14 x 3 x 10s = 7; apt update/install 5 + 10 = 15; systemctl docker 3;
-#   bundle download 3 x 300s = 15; git verify/fetch 5 + 5 = 10; airflow build 70; airflow push 20;
-#   weather build 15; weather push 10; docker logins 2 x 1 = 2; receipt upload 3 x 120s = 6;
-#   EXIT-trap failure receipt 3 x 120s = 6  => ~179 min (< 3h), leaving ~60 min margin under
-#   the 4h (240 min) max_run_duration STOP backstop for untimed small steps (mkfs, checkout, inspect).
+#   metadata reads ~14 x 3 x 10s = 7; apt update/install 5 + 10 = 15; docker daemon cfg + restart + info 4;
+#   bundle download 3 x 300s = 15; git verify/fetch 5 + 5 = 10;
+#   airflow base pull (best-effort) 3 x 10 = 30; airflow build (BuildKit + single legacy fallback inside 55m budget) 55; airflow push 20;
+#   weather base pull (best-effort) 3 x 5 = 15; weather build (BuildKit + single legacy fallback inside 15m budget) 15; weather push 10;
+#   docker logins 2 x 1 = 2; receipt upload 3 x 120s = 6; EXIT-trap failure receipt 3 x 120s = 6
+#   => ~210 min (<= 3.5h), leaving ~30 min margin under the 4h (240 min) max_run_duration STOP backstop.
 
 metadata() {
   curl --fail --silent --show-error --max-time 10 --retry 2 \
@@ -28,18 +31,45 @@ metadata() {
 
 fetch_access_token() {
   local token_json=""
-  token_json="$(metadata instance/service-accounts/default/token)"
-  python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])' <<<"$token_json"
+  token_json="$(metadata instance/service-accounts/default/token)" || return $?
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])' <<<"$token_json" || return $?
 }
 
 write_auth_header_file() {
   local dest_file="$1"
   local token=""
-  token="$(fetch_access_token)"
-  touch "$dest_file"
-  chmod 0600 "$dest_file"
-  printf 'Authorization: Bearer %s\n' "$token" > "$dest_file"
+  token="$(fetch_access_token)" || return $?
+  touch "$dest_file" || return $?
+  chmod 0600 "$dest_file" || return $?
+  printf 'Authorization: Bearer %s\n' "$token" > "$dest_file" || return $?
   unset token
+}
+
+clear_prior_fail_log() {
+  if [[ -n "${_PRIOR_FAIL_LOG:-}" ]]; then
+    rm -f -- "${_PRIOR_FAIL_LOG}"
+    _PRIOR_FAIL_LOG=""
+  fi
+}
+
+begin_step() {
+  local step_name="$1"
+  local prev_step="${_CURRENT_STEP:-}"
+  _CURRENT_STEP="$step_name"
+  if [[ -z "${_STEP_LOG:-}" ]]; then
+    _STEP_LOG="$(mktemp)"
+    chmod 0600 "$_STEP_LOG"
+  fi
+  if [[ "$prev_step" != "$step_name" ]]; then
+    : > "$_STEP_LOG"
+  fi
+}
+
+run_step_logged() {
+  local step_name="$1"
+  shift
+  begin_step "$step_name"
+  "$@" 2>&1 | tee -a "$_STEP_LOG"
 }
 
 gcs_download() {
@@ -65,12 +95,15 @@ PY
   header_file="$(mktemp)"
   _CLEANUP_HEADER_FILE="$header_file"
   chmod 0600 "$header_file"
-  write_auth_header_file "$header_file"
   local rc=0
-  curl --fail --silent --show-error --max-time 300 --retry 2 \
-    -H "@${header_file}" \
-    -o "$dest_file" \
-    "$api_url" || rc=$?
+  if write_auth_header_file "$header_file"; then
+    curl --fail --silent --show-error --max-time 300 --retry 2 \
+      -H "@${header_file}" \
+      -o "$dest_file" \
+      "$api_url" || rc=$?
+  else
+    rc=$?
+  fi
   rm -f -- "$header_file"
   _CLEANUP_HEADER_FILE=""
   return "$rc"
@@ -99,14 +132,17 @@ PY
   header_file="$(mktemp)"
   _CLEANUP_HEADER_FILE="$header_file"
   chmod 0600 "$header_file"
-  write_auth_header_file "$header_file"
   local rc=0
-  curl --fail --silent --show-error --max-time 120 --retry 2 \
-    -X POST \
-    -H "@${header_file}" \
-    -H "Content-Type: application/json" \
-    --data-binary "@${src_file}" \
-    "$api_url" >/dev/null || rc=$?
+  if write_auth_header_file "$header_file"; then
+    curl --fail --silent --show-error --max-time 120 --retry 2 \
+      -X POST \
+      -H "@${header_file}" \
+      -H "Content-Type: application/json" \
+      --data-binary "@${src_file}" \
+      "$api_url" >/dev/null || rc=$?
+  else
+    rc=$?
+  fi
   rm -f -- "$header_file"
   _CLEANUP_HEADER_FILE=""
   return "$rc"
@@ -123,14 +159,70 @@ upload_failure_receipt_best_effort() {
   local failed_uri="${_BUILD_RECEIPT_URI%.json}.failed.json"
   local fail_file=""
   fail_file="$(mktemp)"
+  chmod 0600 "$fail_file"
   python3 - "$fail_file" \
-    "$rc" "$_CURRENT_STEP" "${_BUILD_COMMIT_SHA:-}" "${_BUILD_BUNDLE_URI:-}" "${_BUILD_BUNDLE_SHA256:-}" <<'PY'
+    "$rc" "$_CURRENT_STEP" "${_BUILD_COMMIT_SHA:-}" "${_BUILD_BUNDLE_URI:-}" "${_BUILD_BUNDLE_SHA256:-}" "${_STEP_LOG:-}" "${_PRIOR_FAIL_LOG:-}" <<'PY'
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-out_path, rc_str, failed_step, commit_sha, bundle_uri, bundle_sha256 = sys.argv[1:7]
+out_path, rc_str, failed_step, commit_sha, bundle_uri, bundle_sha256, step_log_path, prior_log_path = sys.argv[1:9]
+
+_REDACT_PATTERNS = [
+    (re.compile(r"(?i)(Authorization\s*:\s*Bearer)\s+\S+"), r"\1 [REDACTED]"),
+    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}"), "Bearer [REDACTED]"),
+    (re.compile(r"\bya29\.[A-Za-z0-9._-]+"), "[REDACTED_GCP_TOKEN]"),
+    (re.compile(r"(?i)(oauth2accesstoken)\s*:\s*\S+"), r"\1:[REDACTED]"),
+    (re.compile(r'(?i)("access_token"\s*:\s*")[^"]*(")'), r"\1[REDACTED]\2"),
+    (re.compile(r"(?i)\b(access_token|token|password|secret|fernet)\b\s*([=:])\s*\S+"), r"\1\2[REDACTED]"),
+]
+
+
+def redact_lines(lines: list[str]) -> list[str]:
+    out: list[str] = []
+    for line in lines:
+        clean = line
+        for pat, repl in _REDACT_PATTERNS:
+            clean = pat.sub(repl, clean)
+        out.append(clean)
+    return out
+
+
+prior_lines: list[str] = []
+if prior_log_path and Path(prior_log_path).is_file():
+    prior_lines = Path(prior_log_path).read_text(encoding="utf-8", errors="replace").splitlines()
+
+curr_lines: list[str] = []
+if step_log_path and Path(step_log_path).is_file():
+    curr_lines = Path(step_log_path).read_text(encoding="utf-8", errors="replace").splitlines()
+
+log_tail = ""
+if prior_lines:
+    prior_tail = "\n".join(redact_lines(prior_lines[-70:]))
+    curr_tail = "\n".join(redact_lines(curr_lines[-75:]))
+    primary_name = failed_step[:-7] if failed_step.endswith("_legacy") else "prior_step"
+    prior_hdr = f"=== prior step tail ({primary_name} DOCKER_BUILDKIT=1) ==="
+    curr_hdr = f"=== final step tail ({failed_step}) ==="
+    max_half = 16000
+    if len(prior_tail) > max_half:
+        prior_tail = prior_tail[-max_half:]
+    if len(curr_tail) > max_half:
+        curr_tail = curr_tail[-max_half:]
+    parts = [prior_hdr]
+    if prior_tail:
+        parts.append(prior_tail)
+    parts.append(curr_hdr)
+    if curr_tail:
+        parts.append(curr_tail)
+    log_tail = "\n".join(parts)[:32768]
+elif curr_lines:
+    joined = "\n".join(redact_lines(curr_lines[-150:]))
+    if len(joined) > 32768:
+        joined = joined[-32768:]
+    log_tail = joined
+
 payload = {
     "status": "BUILD_FAILED",
     "vm_mode": "build",
@@ -139,6 +231,7 @@ payload = {
     "commit_sha": commit_sha,
     "bundle_gcs_uri": bundle_uri,
     "bundle_sha256": bundle_sha256,
+    "log_tail": log_tail,
     "failed_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
 }
 Path(out_path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -162,6 +255,11 @@ cleanup_and_shutdown() {
     rm -f -- "${_CLEANUP_HEADER_FILE}"
     _CLEANUP_HEADER_FILE=""
   fi
+  if [[ -n "${_STEP_LOG:-}" ]]; then
+    rm -f -- "${_STEP_LOG}"
+    _STEP_LOG=""
+  fi
+  clear_prior_fail_log
   docker logout "https://${_CLEANUP_REGISTRY}" >/dev/null 2>&1 || true
   if [[ -n "${_CLEANUP_AUTH_DIR:-}" ]]; then
     rm -rf -- "${_CLEANUP_AUTH_DIR}"
@@ -187,6 +285,160 @@ docker_registry_login() {
     --password-stdin \
     "https://${registry}" >/dev/null
   unset token
+}
+
+configure_docker_registry_mirrors() {
+  local daemon_json="${1:-/etc/docker/daemon.json}"
+  install -d -m 0755 "$(dirname "$daemon_json")"
+  python3 - "$daemon_json" <<'PY'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+target = Path(sys.argv[1])
+mirror_url = "https://mirror.gcr.io"
+
+data = {}
+if target.exists():
+    raw = target.read_text(encoding="utf-8").strip()
+    if raw:
+        loaded = json.loads(raw)
+        if not isinstance(loaded, dict):
+            raise SystemExit(f"{target} must contain a JSON object")
+        data = loaded
+
+mirrors = data.get("registry-mirrors")
+if mirrors is None:
+    mirrors_list: list[str] = []
+elif isinstance(mirrors, list):
+    mirrors_list = list(mirrors)
+else:
+    raise SystemExit(f"{target} registry-mirrors must be a JSON array")
+
+if mirror_url not in mirrors_list:
+    mirrors_list.insert(0, mirror_url)
+data["registry-mirrors"] = mirrors_list
+
+rendered = json.dumps(data, indent=2, sort_keys=True) + "\n"
+if not (target.exists() and target.read_text(encoding="utf-8") == rendered):
+    fd, tmp_name = tempfile.mkstemp(prefix=".daemon.json.", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(rendered)
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, target)
+    except BaseException:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+PY
+}
+
+print_docker_info() {
+  timeout 30 docker version
+  timeout 30 docker info
+}
+
+extract_pinned_from_digest() {
+  local dockerfile_path="$1"
+  python3 - "$dockerfile_path" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+for raw_line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    line = raw_line.strip()
+    if line.upper().startswith("FROM "):
+        ref = line.split()[1]
+        if not re.search(r"@sha256:[0-9a-f]{64}$", ref):
+            raise SystemExit(f"unpinned FROM in {sys.argv[1]}: {ref}")
+        print(ref)
+        raise SystemExit(0)
+raise SystemExit(f"missing FROM in {sys.argv[1]}")
+PY
+}
+
+docker_pull_with_retry() {
+  local base_image="$1"
+  local per_attempt_timeout="$2"
+  local max_attempts="${3:-3}"
+  local attempt=1
+  local last_rc=1
+  while [[ "$attempt" -le "$max_attempts" ]]; do
+    echo "dataforge-m5-c1-build: pulling ${base_image} (attempt ${attempt}/${max_attempts})"
+    local rc=0
+    timeout "$per_attempt_timeout" docker pull "$base_image" || rc=$?
+    if [[ "$rc" -eq 0 ]]; then
+      return 0
+    fi
+    last_rc="$rc"
+    echo "dataforge-m5-c1-build: pull attempt ${attempt}/${max_attempts} failed (rc=${rc})"
+    if [[ "$attempt" -lt "$max_attempts" ]]; then
+      sleep 10
+    fi
+    attempt=$((attempt + 1))
+  done
+  return "$last_rc"
+}
+
+docker_build_with_fallback() {
+  local step_name="$1"
+  local total_budget_secs="$2"
+  local dockerfile_path="$3"
+  local image_tag="$4"
+  local repo_dir="$5"
+  local commit_sha="$6"
+
+  clear_prior_fail_log
+  local start_epoch=""
+  start_epoch="$(date +%s)"
+
+  local buildkit_rc=0
+  run_step_logged "$step_name" env DOCKER_BUILDKIT=1 timeout "${total_budget_secs}s" docker build \
+    --label "org.opencontainers.image.revision=${commit_sha}" \
+    --file "$dockerfile_path" \
+    --tag "$image_tag" \
+    "$repo_dir" || buildkit_rc=$?
+  if [[ "$buildkit_rc" -eq 0 ]]; then
+    return 0
+  fi
+
+  local now_epoch=""
+  now_epoch="$(date +%s)"
+  local elapsed=$(( now_epoch - start_epoch ))
+  if [[ "$elapsed" -lt 0 ]]; then
+    elapsed=0
+  fi
+  local remaining=$(( total_budget_secs - elapsed ))
+  echo "${LOG_TAG}: ${step_name} failed with DOCKER_BUILDKIT=1 (rc=${buildkit_rc}, elapsed=${elapsed}s, remaining_budget=${remaining}s)"
+
+  if [[ "$remaining" -le 0 ]]; then
+    echo "${LOG_TAG}: no remaining time budget for legacy DOCKER_BUILDKIT=0 retry."
+    return "$buildkit_rc"
+  fi
+
+  if [[ -n "${_STEP_LOG:-}" ]] && [[ -s "$_STEP_LOG" ]]; then
+    _PRIOR_FAIL_LOG="$(mktemp)"
+    chmod 0600 "$_PRIOR_FAIL_LOG"
+    cp "$_STEP_LOG" "$_PRIOR_FAIL_LOG"
+  fi
+
+  local legacy_step="${step_name}_legacy"
+  local legacy_rc=0
+  echo "${LOG_TAG}: retrying ${step_name} once with DOCKER_BUILDKIT=0 (step=${legacy_step}, timeout=${remaining}s)"
+  run_step_logged "$legacy_step" env DOCKER_BUILDKIT=0 timeout "${remaining}s" docker build \
+    --label "org.opencontainers.image.revision=${commit_sha}" \
+    --file "$dockerfile_path" \
+    --tag "$image_tag" \
+    "$repo_dir" || legacy_rc=$?
+
+  if [[ "$legacy_rc" -eq 0 ]]; then
+    clear_prior_fail_log
+    return 0
+  fi
+  return "$legacy_rc"
 }
 
 ensure_build_packages() {
@@ -310,12 +562,12 @@ PY
 }
 
 main() {
+  # Tee to serial console when writable without swallowing fd 1/fd 2 so google_metadata_script_runner
+  # always captures stdout/stderr straight into Cloud Logging.
   if [[ -w /dev/console ]]; then
-    exec > >(tee >(logger -t "${LOG_TAG}") >/dev/console) 2>&1
+    exec > >(tee /dev/console) 2>&1
   elif [[ -w /dev/ttyS0 ]]; then
-    exec > >(tee >(logger -t "${LOG_TAG}") >/dev/ttyS0) 2>&1
-  else
-    exec > >(logger -t "${LOG_TAG}") 2>&1
+    exec > >(tee /dev/ttyS0) 2>&1
   fi
 
   local data_mount="/mnt/disks/dataforge-soak-data"
@@ -326,7 +578,7 @@ main() {
   _CLEANUP_REGISTRY="$registry"
   trap cleanup_and_shutdown EXIT
 
-  _CURRENT_STEP="read_metadata"
+  begin_step "read_metadata"
   local project_id sa_email soak_token vm_mode
   local bundle_uri bundle_sha256 commit_sha receipt_uri
   project_id="$(metadata project/project-id)"
@@ -379,59 +631,78 @@ main() {
     exit 1
   fi
 
-  _CURRENT_STEP="ensure_packages"
-  ensure_build_packages
-  timeout 3m systemctl enable --now docker
+  run_step_logged "ensure_packages" ensure_build_packages
+  run_step_logged "configure_docker" configure_docker_registry_mirrors /etc/docker/daemon.json
+  timeout 3m systemctl enable docker
+  timeout 3m systemctl restart docker
+  export DOCKER_BUILDKIT=1
+  run_step_logged "docker_info" print_docker_info
 
-  _CURRENT_STEP="prepare_data_disk"
-  ensure_data_disk_ready "$data_device" "$data_mount" /etc/fstab
+  run_step_logged "prepare_data_disk" ensure_data_disk_ready "$data_device" "$data_mount" /etc/fstab
 
   local work_dir="${data_mount}/c1_build_${commit_sha:0:12}"
   rm -rf -- "$work_dir"
   install -d -m 0700 "$work_dir"
   _CLEANUP_WORK_DIR="$work_dir"
 
-  _CURRENT_STEP="fetch_and_verify_bundle"
   local bundle_file="${work_dir}/repo.bundle"
   local repo_dir="${work_dir}/repo"
-  gcs_download "$bundle_uri" "$bundle_file"
-  verify_sha256 "$bundle_file" "$bundle_sha256"
-  unpack_verified_bundle "$bundle_file" "$repo_dir" "$commit_sha"
+  run_step_logged "fetch_and_verify_bundle" gcs_download "$bundle_uri" "$bundle_file"
+  run_step_logged "fetch_and_verify_bundle" verify_sha256 "$bundle_file" "$bundle_sha256"
+  run_step_logged "fetch_and_verify_bundle" unpack_verified_bundle "$bundle_file" "$repo_dir" "$commit_sha"
 
   local repo_prefix="${registry}/${project_id}/dataforge-m5-${soak_token}"
   local short_sha="${commit_sha:0:12}"
   local airflow_tag="${repo_prefix}/airflow:build-${short_sha}"
   local weather_tag="${repo_prefix}/weather:build-${short_sha}"
 
-  _CURRENT_STEP="docker_build_airflow"
-  echo "dataforge-m5-c1-build: building Airflow soak image commit=${commit_sha}"
-  timeout 70m docker build \
-    --label "org.opencontainers.image.revision=${commit_sha}" \
-    --file "${repo_dir}/deploy/airflow_vm/m5_soak/Dockerfile.soak" \
-    --tag "$airflow_tag" \
-    "$repo_dir"
+  local airflow_base_image=""
+  airflow_base_image="$(extract_pinned_from_digest "${repo_dir}/deploy/airflow_vm/m5_soak/Dockerfile.soak")"
+  local airflow_pull_rc=0
+  run_step_logged "docker_pull_airflow_base" docker_pull_with_retry "$airflow_base_image" 10m 3 || airflow_pull_rc=$?
+  if [[ "$airflow_pull_rc" -ne 0 ]]; then
+    echo "${LOG_TAG}: best-effort pre-pull docker_pull_airflow_base failed (rc=${airflow_pull_rc}); continuing so BuildKit build decides."
+  fi
 
-  _CURRENT_STEP="docker_push_airflow"
+  echo "dataforge-m5-c1-build: building Airflow soak image commit=${commit_sha}"
+  docker_build_with_fallback \
+    "docker_build_airflow" \
+    3300 \
+    "${repo_dir}/deploy/airflow_vm/m5_soak/Dockerfile.soak" \
+    "$airflow_tag" \
+    "$repo_dir" \
+    "$commit_sha"
+
+  begin_step "docker_push_airflow"
   docker_registry_login "$registry" "$auth_dir"
-  timeout 20m docker push "$airflow_tag"
+  run_step_logged "docker_push_airflow" timeout 20m docker push "$airflow_tag"
   local airflow_digest_ref=""
   airflow_digest_ref="$(resolve_repo_digest "$airflow_tag" "${repo_prefix}/airflow")"
 
-  _CURRENT_STEP="docker_build_weather"
-  echo "dataforge-m5-c1-build: building weather job image commit=${commit_sha}"
-  timeout 15m docker build \
-    --label "org.opencontainers.image.revision=${commit_sha}" \
-    --file "${repo_dir}/cloud/jobs/week7_weather/Dockerfile" \
-    --tag "$weather_tag" \
-    "$repo_dir"
+  local weather_base_image=""
+  weather_base_image="$(extract_pinned_from_digest "${repo_dir}/cloud/jobs/week7_weather/Dockerfile")"
+  local weather_pull_rc=0
+  run_step_logged "docker_pull_weather_base" docker_pull_with_retry "$weather_base_image" 5m 3 || weather_pull_rc=$?
+  if [[ "$weather_pull_rc" -ne 0 ]]; then
+    echo "${LOG_TAG}: best-effort pre-pull docker_pull_weather_base failed (rc=${weather_pull_rc}); continuing so BuildKit build decides."
+  fi
 
-  _CURRENT_STEP="docker_push_weather"
+  echo "dataforge-m5-c1-build: building weather job image commit=${commit_sha}"
+  docker_build_with_fallback \
+    "docker_build_weather" \
+    900 \
+    "${repo_dir}/cloud/jobs/week7_weather/Dockerfile" \
+    "$weather_tag" \
+    "$repo_dir" \
+    "$commit_sha"
+
+  begin_step "docker_push_weather"
   docker_registry_login "$registry" "$auth_dir"
-  timeout 10m docker push "$weather_tag"
+  run_step_logged "docker_push_weather" timeout 10m docker push "$weather_tag"
   local weather_digest_ref=""
   weather_digest_ref="$(resolve_repo_digest "$weather_tag" "${repo_prefix}/weather")"
 
-  _CURRENT_STEP="upload_receipt"
+  begin_step "upload_receipt"
   local receipt_file="${work_dir}/build_receipt.json"
   python3 - "$receipt_file" \
     "$commit_sha" "$bundle_uri" "$bundle_sha256" "$airflow_digest_ref" "$weather_digest_ref" <<'PY'
