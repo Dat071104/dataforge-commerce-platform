@@ -77,6 +77,8 @@ def _is_missing_number(value: object) -> bool:
         return False
     if isinstance(value, float):
         return math.isnan(value)
+    if type(value).__name__ == "NAType":
+        return True
     try:
         return math.isnan(float(value))  # type: ignore[arg-type]
     except (TypeError, ValueError):

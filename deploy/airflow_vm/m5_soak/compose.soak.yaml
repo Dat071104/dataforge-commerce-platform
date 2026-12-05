@@ -16,6 +16,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__API_AUTH__JWT_SECRET_CMD: python /opt/dataforge/airflow_vm/m5_soak/secret_command_soak.py jwt-secret
     DATAFORGE_GCP_PROJECT_ID: ${DATAFORGE_GCP_PROJECT_ID:-}
     DATAFORGE_SOAK_TOKEN: ${DATAFORGE_SOAK_TOKEN:-}
+    DATAFORGE_SOAK_EXECUTION_MODE: ${DATAFORGE_SOAK_EXECUTION_MODE:-authorized_vm}
     DATAFORGE_WEATHER_CLOUD_ENABLED: ${DATAFORGE_WEATHER_CLOUD_ENABLED:-false}
     DATAFORGE_WEATHER_REGION: us-central1
     DATAFORGE_AIRFLOW_IDENTITY_MODE: attached_service_account

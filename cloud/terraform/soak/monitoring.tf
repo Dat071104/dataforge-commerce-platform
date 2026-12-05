@@ -79,7 +79,7 @@ resource "google_monitoring_alert_policy" "dq_p1" {
     display_name = "M5 P1 DQ failure"
 
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["dq_failure"].name}\" AND metric.label.severity=\"P1\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["dq_failure"].name}\" AND metric.label.severity=\"P1\" AND metric.label.event_type=\"DQ_GATE_FAILED\""
       comparison      = "COMPARISON_GT"
       threshold_value = 0
       duration        = "0s"
