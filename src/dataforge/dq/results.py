@@ -11,6 +11,7 @@ from uuid import uuid4
 
 RESULT_TABLE = "dataforge_dq.dq_results"
 _DATASET_ALLOWLIST = re.compile(r"^(?:w9_drill|dbt_ci_pr_[A-Za-z0-9_-]+)$")
+_PR_DQ_DATASET_RE = re.compile(r"^dbt_ci_pr_[A-Za-z0-9_-]+$")
 
 
 @dataclass(frozen=True)
@@ -57,55 +58,72 @@ class JsonlResultSink:
 
 
 class BigQueryResultSink:
-    """Append gate summaries to the dedicated W9 DQ dataset only."""
+    """Append gate summaries to dataforge_dq or an isolated dbt_ci_pr_* dataset."""
 
-    def __init__(self, project: str, client: Any | None = None) -> None:
+    def __init__(
+        self,
+        project: str,
+        client: Any | None = None,
+        *,
+        dataset: str = "dataforge_dq",
+    ) -> None:
         if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project):
             raise ValueError("DATAFORGE_PROJECT_ID must be a valid project ID")
+        if dataset != "dataforge_dq" and not _PR_DQ_DATASET_RE.fullmatch(dataset):
+            raise ValueError(
+                "DQ results may only be written to dataforge_dq or an isolated dbt_ci_pr_* dataset"
+            )
         self.project = project
-        if client is None:
+        self.dataset = dataset
+        self._client = client
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
             from google.cloud import bigquery
 
-            client = bigquery.Client(project=project)
-        self.client = client
+            self._client = bigquery.Client(project=self.project)
+        return self._client
 
     @property
     def table_id(self) -> str:
-        return f"{self.project}.{RESULT_TABLE}"
+        return f"{self.project}.{self.dataset}.dq_results"
 
     def write(self, results: list[DQResult]) -> None:
         if not results:
             return
         from google.cloud import bigquery
 
-        table = bigquery.Table(
-            self.table_id,
-            schema=[
-                bigquery.SchemaField("run_id", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("check_id", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("layer", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("severity", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("status", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("observed", "STRING"),
-                bigquery.SchemaField("threshold", "STRING"),
-                bigquery.SchemaField("failing_rows", "INT64", mode="REQUIRED"),
-                bigquery.SchemaField("contract_version", "STRING", mode="REQUIRED"),
-                bigquery.SchemaField("ts", "TIMESTAMP", mode="REQUIRED"),
-            ],
+        schema = [
+            bigquery.SchemaField("run_id", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("check_id", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("layer", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("severity", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("status", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("observed", "STRING"),
+            bigquery.SchemaField("threshold", "STRING"),
+            bigquery.SchemaField("failing_rows", "INT64", mode="REQUIRED"),
+            bigquery.SchemaField("contract_version", "STRING", mode="REQUIRED"),
+            bigquery.SchemaField("ts", "TIMESTAMP", mode="REQUIRED"),
+        ]
+        job_config = bigquery.LoadJobConfig(
+            schema=schema,
+            write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
+            time_partitioning=bigquery.TimePartitioning(
+                type_=bigquery.TimePartitioningType.DAY,
+                field="ts",
+            ),
+            clustering_fields=["check_id", "layer", "severity"],
+            labels={"application": "dataforge", "phase": "week9", "action": "dq-results"},
         )
-        table.time_partitioning = bigquery.TimePartitioning(
-            type_=bigquery.TimePartitioningType.DAY,
-            field="ts",
-        )
-        table.clustering_fields = ["check_id", "layer", "severity"]
-        self.client.create_table(table, exists_ok=True)
-        errors = self.client.insert_rows_json(
-            self.table_id,
+        load_job = self.client.load_table_from_json(
             [result.as_row() for result in results],
-            row_ids=[f"{row.run_id}:{row.check_id}" for row in results],
+            self.table_id,
+            job_config=job_config,
         )
-        if errors:
-            raise RuntimeError("DQ result rows could not be persisted to dataforge_dq.dq_results")
+        load_job.result()
+        if getattr(load_job, "errors", None):
+            raise RuntimeError("DQ result rows could not be persisted to BigQuery dq_results")
 
 
 def new_run_id() -> str:
@@ -172,12 +190,14 @@ def add_result_context(
 
 def cloud_sink_from_env() -> BigQueryResultSink:
     dataset = os.environ.get("DATAFORGE_DQ_DATASET", "dataforge_dq")
-    if dataset != "dataforge_dq":
-        raise ValueError("DQ results may only be written to dataforge_dq")
+    if dataset != "dataforge_dq" and not _PR_DQ_DATASET_RE.fullmatch(dataset):
+        raise ValueError(
+            "DQ results may only be written to dataforge_dq or an isolated dbt_ci_pr_* dataset"
+        )
     project = os.environ.get("DATAFORGE_PROJECT_ID", "dataforge-p7-lab-d0f725")
     if project != "dataforge-p7-lab-d0f725":
         raise ValueError("DQ result writes are restricted to the approved DataForge project")
-    return BigQueryResultSink(project)
+    return BigQueryResultSink(project, dataset=dataset)
 
 
 def require_isolated_dataset(dataset: str) -> None:
