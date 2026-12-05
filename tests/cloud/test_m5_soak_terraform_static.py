@@ -1189,3 +1189,41 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     )
     assert ok_res.returncode == 0, ok_res.stderr
     assert "shutdown -h now" in (state_dir / "shutdown.log").read_text(encoding="utf-8")
+
+
+def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_alert() -> None:
+    """R2-1 sets DATAFORGE_SOAK_EXECUTION_MODE=authorized_vm; R2-2 avoids duplicate SOAK_DEADLINE_MISSED alerts."""
+    compose_doc = yaml.safe_load((SOAK_DEPLOY / "compose.soak.yaml").read_text(encoding="utf-8"))
+    for svc in ("airflow-api-server", "airflow-scheduler", "airflow-dag-processor", "airflow-triggerer"):
+        env = compose_doc["services"][svc]["environment"]
+        assert "authorized_vm" in str(env["DATAFORGE_SOAK_EXECUTION_MODE"])
+
+    boot_env = bootstrap_soak._compose_environment(
+        project_id="demo-project",
+        email="dataforge-m5-airflow-m5token1@demo-project.iam.gserviceaccount.com",
+        image="us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:" + ("a" * 64),
+        run_token="m5token1",
+        cloud_enabled="false",
+    )
+    assert boot_env["DATAFORGE_SOAK_EXECUTION_MODE"] == "authorized_vm"
+
+    mon_tf = (SOAK_TF / "monitoring.tf").read_text(encoding="utf-8")
+    dq_p1_block = _extract_resource_block(mon_tf, "google_monitoring_alert_policy", "dq_p1")
+    cond_filters = [
+        line.strip().replace('\\"', "'")
+        for line in dq_p1_block.splitlines()
+        if line.strip().startswith("filter")
+    ]
+    assert len(cond_filters) == 2
+    assert "metric.label.severity='P1'" in cond_filters[0]
+    assert "metric.label.event_type='DQ_GATE_FAILED'" in cond_filters[0]
+    assert "metric.label.event_type='SOAK_DEADLINE_MISSED'" in cond_filters[1]
+    assert "metric.label.event_type='SOAK_DEADLINE_MISSED'" not in cond_filters[0]
+
+    # Condition 1 & Condition 2 must be mutually exclusive for a SOAK_DEADLINE_MISSED event w/ severity=P1.
+    deadline_event = {"event_type": "SOAK_DEADLINE_MISSED", "severity": "P1"}
+    cond1_matches = (
+        deadline_event["severity"] == "P1" and deadline_event["event_type"] == "DQ_GATE_FAILED"
+    )
+    cond2_matches = deadline_event["event_type"] == "SOAK_DEADLINE_MISSED"
+    assert (cond1_matches, cond2_matches) == (False, True)
