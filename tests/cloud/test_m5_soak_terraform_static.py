@@ -413,13 +413,28 @@ def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
         "if [[ \"$1\" = cp && \"${FAIL_CP:-0}\" = 1 ]]; then exit 23; fi\n"
         "exit 0\n",
     )
-    for noop_bin in ("docker-compose", "curl", "python3"):
+    for noop_bin in ("curl", "python3", "gpg"):
         _write_lf_script(
             shim_dir / noop_bin,
             "#!/usr/bin/env bash\n"
             f"echo \"{noop_bin} $*\" >> \"$TEST_STATE_DIR/calls.log\"\n"
             "exit 0\n",
         )
+    _write_lf_script(
+        shim_dir / "dpkg-query",
+        "#!/usr/bin/env bash\n"
+        "pkg=\"${!#}\"\n"
+        "case \"$pkg\" in\n"
+        "  containerd|runc) exit 1 ;;\n"
+        "  docker-ce) version='5:28.5.2-1~debian.12~bookworm' ;;\n"
+        "  docker-ce-cli) version='5:28.5.2-1~debian.12~bookworm' ;;\n"
+        "  containerd.io) version='1.7.29-1~debian.12~bookworm' ;;\n"
+        "  docker-buildx-plugin) version='0.29.1-1~debian.12~bookworm' ;;\n"
+        "  docker-compose-plugin) version='2.40.3-1~debian.12~bookworm' ;;\n"
+        "  *) exit 1 ;;\n"
+        "esac\n"
+        "if [[ \"$*\" == *Version* ]]; then printf 'install ok installed\\t%s\\n' \"$version\"; else printf 'install ok installed\\n'; fi\n",
+    )
     _write_lf_script(
         shim_dir / "apt-get",
         "#!/usr/bin/env bash\n"
@@ -534,7 +549,7 @@ def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
         blkid_rc=0,
         fail_cp=1,
         fn_call=(
-            'wrapper() { local bundle_container="bundle-name"; '
+            'wrapper() { local bundle_container="bundle-name"; trap cleanup_runtime_bootstrap EXIT; '
             'extract_runtime_bundle "img@sha256:' + ("a" * 64) + '" '
             f'"{(tmp_path / "install_dir").as_posix()}" "$bundle_container" "{service_dest.as_posix()}"; '
             "}; wrapper"
@@ -704,6 +719,16 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     stage_c2_ok = {
         "resource_changes": [
             {
+                "address": "google_service_account.airflow[0]",
+                "type": "google_service_account",
+                "change": {"actions": ["no-op"], "after": {"email": "airflow-test-service-account"}},
+            },
+            {
+                "address": "google_service_account.weather[0]",
+                "type": "google_service_account",
+                "change": {"actions": ["no-op"], "after": {"email": "weather-test-service-account"}},
+            },
+            {
                 "address": "google_compute_disk.soak_data[0]",
                 "type": "google_compute_disk",
                 "change": {"actions": ["no-op"], "after": {"size": 40}},
@@ -714,12 +739,20 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                 "change": {
                     "actions": ["update"],
                     "after": {
+                            "machine_type": "e2-standard-2",
                         "metadata": {
+                                "block-project-ssh-keys": "TRUE",
+                                "enable-oslogin": "TRUE",
                             "dataforge-vm-mode": "runtime",
                             "dataforge-airflow-image": real_airflow,
+                                "dataforge-weather-cloud-enabled": "false",
                             "startup-script": runtime_script_text,
                         },
                         "resource_policies": [],
+                            "desired_status": None,
+                            "network_interface": [{"access_config": []}],
+                            "service_account": [{"email": "airflow-test-service-account"}],
+                            "scheduling": [{"instance_termination_action": "STOP", "max_run_duration": [{"seconds": 14400}]}],
                     },
                 },
             },
@@ -733,13 +766,20 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                 "type": "google_cloud_run_v2_job",
                 "change": {
                     "actions": ["create"],
-                    "after": {"template": [{"template": [{"containers": [{"image": real_weather}]}]}]},
+                        "after": {
+                            "template": [{"task_count": 1, "parallelism": 1, "template": [{
+                                "max_retries": 1,
+                                "timeout": "600s",
+                                "service_account": "weather-test-service-account",
+                                "containers": [{"image": real_weather, "resources": [{"limits": {"cpu": "1", "memory": "1Gi"}}]}],
+                            }]}],
+                        },
                 },
             },
             {
                 "address": "google_monitoring_alert_policy.deadman[0]",
                 "type": "google_monitoring_alert_policy",
-                "change": {"actions": ["create"], "after": {"enabled": False}},
+                    "change": {"actions": ["create"], "after": {"enabled": False, "notification_channels": ["projects/example/notificationChannels/123"]}},
             },
             {
                 "address": 'google_logging_metric.soak["dq_failure"]',
@@ -749,11 +789,17 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             {
                 "address": "google_monitoring_alert_policy.dq_p1[0]",
                 "type": "google_monitoring_alert_policy",
-                "change": {"actions": ["create"], "after": {"enabled": False}},
+                    "change": {"actions": ["create"], "after": {"enabled": False, "notification_channels": ["projects/example/notificationChannels/123"]}},
             },
         ]
     }
-    assert m5_check_plan_safety.check_plan_safety(stage_c2_ok, stage="c2") == []
+    assert m5_check_plan_safety.check_plan_safety(
+        stage_c2_ok,
+        stage="c2",
+        airflow_digest=real_airflow,
+        weather_digest=real_weather,
+        notification_channel="projects/example/notificationChannels/123",
+    ) == []
     # F6: Legacy 4th freshness metric/policy is outside the approved Part X allowlist.
     for unapproved_addr, rtype in (
         ('google_logging_metric.soak["freshness"]', "google_logging_metric"),
@@ -1379,18 +1425,15 @@ def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) 
     )
 
 
-def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_path: Path) -> None:
-    """build_images.sh builds/pushes images only, uses R3 disk guard, never starts runtime, and shuts down in EXIT trap."""
+def test_c1_build_images_script_static_exit_trap_bounded_selftest_and_behavior(tmp_path: Path) -> None:
+    """build_images.sh builds/pushes images, runs the authorized bounded B+ self-test, and shuts down in EXIT trap."""
     script_path = SOAK_DEPLOY / "build_images.sh"
     raw = script_path.read_bytes()
     assert b"\r" not in raw, "build_images.sh must use LF line endings"
     text = raw.decode("utf-8")
 
-    # Forbidden runtime/orchestration commands outside Dockerfile path strings.
+    # The B+ self-test is the only bounded runtime use permitted in build mode.
     for forbidden_cmd in (
-        "docker compose",
-        "docker-compose",
-        "compose.soak.yaml",
         "dataforge-airflow-soak.service",
         "bootstrap_soak.py",
         "init_pg_dbs.py",
@@ -1398,9 +1441,6 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
         "dbt parse",
         "dbt build",
         "dbt run",
-        "airflow db",
-        "airflow dags",
-        "pg_isready",
     ):
         assert forbidden_cmd not in text, f"build_images.sh must not invoke runtime tool: {forbidden_cmd}"
 
@@ -1410,7 +1450,15 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "blkid -p" in text and "wipefs -n" in text and "blkid_rc -eq 2" in text
     assert "command -v docker" in text
     assert "Dockerfile.soak" in text
-    assert "cloud/jobs/week7_weather/Dockerfile" in text
+    assert "cloud/jobs/m5_weather/Dockerfile" in text
+    selftest_call = 'run_build_self_test "$repo_dir" "$airflow_digest_ref"'
+    assert selftest_call in text
+    assert text.index('run_step_logged "docker_push_weather"') < text.index(selftest_call)
+    assert 'airflow db migrate && airflow dags test dataforge_daily_platform' in text
+    assert re.search(r'dry_run.{0,12}true', text) is not None
+    assert 'down --remove-orphans --volumes' in text
+    assert '"self_test": "PASS" if st_rc == 0 else "FAIL"' in text
+    assert '"status": "BUILD_SUCCEEDED" if st_rc == 0 else "SELF_TEST_FAILED"' in text
     # F1, F5, F6, N3, N4 static checks
     assert "'+refs/*:refs/bundle/*'" in text
     assert "cat-file -e" in text
@@ -1434,6 +1482,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert 'DOCKER_APT_KEY_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"' in text
     assert 'DOCKER_APT_REPO_URL="https://download.docker.com/linux/debian"' in text
     assert 'DOCKER_APT_SUITE="bookworm"' in text and 'DOCKER_APT_COMPONENT="stable"' in text
+    assert 'DOCKER_COMPOSE_PLUGIN_VERSION="2.40.3-1~debian.12~bookworm"' in text
     assert re.search(r'^DOCKER_CE_VERSION="5:28\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
     assert re.search(r'^DOCKER_CE_CLI_VERSION="5:28\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
     assert re.search(r'^CONTAINERD_IO_VERSION="1\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
@@ -1443,8 +1492,10 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert '"docker-ce-cli=${DOCKER_CE_CLI_VERSION}"' in text
     assert '"containerd.io=${CONTAINERD_IO_VERSION}"' in text
     assert '"docker-buildx-plugin=${DOCKER_BUILDX_PLUGIN_VERSION}"' in text
+    assert '"docker-compose-plugin=${DOCKER_COMPOSE_PLUGIN_VERSION}"' in text
     assert not re.search(r'apt-get\s+install[^\n]*\b(docker-ce|docker-ce-cli|containerd\.io|docker-buildx-plugin)(?!=)', text)
-    assert "for legacy_pkg in docker.io containerd runc;" in text
+    assert 'legacy_docker_pkg+=".io"' in text
+    assert 'for legacy_pkg in "$legacy_docker_pkg" containerd runc;' in text
     assert 'apt-get remove --yes "${legacy_pkgs[@]}"' in text
     assert text.index("verify_and_install_docker_apt_key") < text.index("write_docker_apt_source_list")
     key_fn_body = text.split("verify_and_install_docker_apt_key() {", 1)[1].split("\n}\n", 1)[0]
@@ -1513,6 +1564,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
             '  docker-ce-cli) printf "install ok installed\\t5:28.5.2-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             '  containerd.io) printf "install ok installed\\t1.7.29-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             '  docker-buildx-plugin) printf "install ok installed\\t0.29.1-1~debian.12~bookworm\\n"; exit 0 ;;\n'
+            '  docker-compose-plugin) printf "install ok installed\\t2.40.3-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             "  *) exit 1 ;;\n"
             "esac\n"
         ),
@@ -2074,6 +2126,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "docker-ce-cli=5:28.5.2-1~debian.12~bookworm" in up_calls[install_idx]
     assert "containerd.io=1.7.29-1~debian.12~bookworm" in up_calls[install_idx]
     assert "docker-buildx-plugin=0.29.1-1~debian.12~bookworm" in up_calls[install_idx]
+    assert "docker-compose-plugin=2.40.3-1~debian.12~bookworm" in up_calls[install_idx]
     assert (tmp_path / "up_ok" / "keyrings" / "docker.gpg").is_file()
     docker_list_txt = (tmp_path / "up_ok" / "sources.list.d" / "docker.list").read_text(encoding="utf-8")
     assert "https://download.docker.com/linux/debian bookworm stable" in docker_list_txt
@@ -2086,6 +2139,35 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert not (tmp_path / "up_bad" / "sources.list.d" / "docker.list").exists()
     bad_calls = (tmp_path / "up_bad" / "up_calls.log").read_text(encoding="utf-8")
     assert "--dearmor" not in bad_calls and "apt-get install" not in bad_calls
+
+
+def test_runtime_and_builder_use_the_same_pinned_docker_package_set() -> None:
+    build_text = (SOAK_DEPLOY / "build_images.sh").read_text(encoding="utf-8")
+    runtime_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
+    package_vars = (
+        "DOCKER_CE_VERSION",
+        "DOCKER_CE_CLI_VERSION",
+        "CONTAINERD_IO_VERSION",
+        "DOCKER_BUILDX_PLUGIN_VERSION",
+        "DOCKER_COMPOSE_PLUGIN_VERSION",
+    )
+    values: list[dict[str, str]] = []
+    for text in (build_text, runtime_text):
+        matches = dict(re.findall(r'^([A-Z_]+_VERSION)="([^"]+)"$', text, re.M))
+        values.append({name: matches[name] for name in package_vars})
+        for package, variable in (
+            ("docker-ce", "DOCKER_CE_VERSION"),
+            ("docker-ce-cli", "DOCKER_CE_CLI_VERSION"),
+            ("containerd.io", "CONTAINERD_IO_VERSION"),
+            ("docker-buildx-plugin", "DOCKER_BUILDX_PLUGIN_VERSION"),
+            ("docker-compose-plugin", "DOCKER_COMPOSE_PLUGIN_VERSION"),
+        ):
+            assert f'"{package}=${{{variable}}}"' in text
+        assert not re.search(r'apt-get\s+install[^\n]*\bdocker\.io(?:=|\s|$)', text)
+        assert not re.search(r'apt-get\s+install[^\n]*\bdocker-compose(?:=|\s|$)', text)
+        assert "docker.io" not in text
+    assert values[0] == values[1]
+    assert values[0]["DOCKER_COMPOSE_PLUGIN_VERSION"] == "2.40.3-1~debian.12~bookworm"
 
 
 def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_alert() -> None:

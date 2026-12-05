@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -139,7 +140,264 @@ def _is_address_allowed_for_stage(address: str, stage: str) -> bool:
     return any(pattern.fullmatch(address) is not None for pattern in patterns)
 
 
-def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> list[str]:
+def _matches_any(address: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    return any(pattern.fullmatch(address) is not None for pattern in patterns)
+
+
+def _planned_script_sha(script_path: Path, ref: str | None) -> str:
+    if not ref:
+        return hashlib.sha256(script_path.read_bytes()).hexdigest()
+    relative = script_path.relative_to(REPO_ROOT).as_posix()
+    result = subprocess.run(
+        ["git", "show", f"{ref}:{relative}"],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+    )
+    if result.returncode:
+        raise ValueError(f"unable to read {relative} from git ref {ref!r}")
+    return hashlib.sha256(result.stdout).hexdigest()
+
+
+def _nested_list(value: Any, *keys: str) -> Any:
+    current = value
+    for key in keys:
+        if not isinstance(current, list) or not current or not isinstance(current[0], dict):
+            return None
+        current = current[0].get(key)
+    return current
+
+
+def _expected_action(address: str, stage: str) -> set[tuple[str, ...]] | None:
+    """Return the permitted action vector(s) for this stage and exact resource address."""
+    if not _is_address_allowed_for_stage(address, stage):
+        return None
+    if stage == "b":
+        return {("create",), ("no-op",)}
+    if stage == "c1r":
+        return {("update",)} if address == "google_compute_instance.soak_airflow[0]" else {("no-op",)}
+    if address == "google_compute_instance.soak_airflow[0]":
+        return {("update",)} if stage in {"c2", "d"} else {("create",)}
+    if address == "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]":
+        return {("delete",)} if stage == "c2" else ({("create",), ("no-op",)} if stage == "c1" else None)
+    if _matches_any(address, _STAGE_B_PATTERNS):
+        return {("no-op",)} if stage in {"c1", "c2", "d"} else {("create",), ("no-op",)}
+    if _matches_any(address, _STAGE_C1_EXTRA_PATTERNS):
+        return {("create",), ("no-op",)} if stage == "c1" else {("no-op",)}
+    if _matches_any(address, _STAGE_C2_EXTRA_PATTERNS):
+        if stage == "c2":
+            if address.startswith("google_monitoring_alert_policy."):
+                return {("create",)}
+            return {("create",), ("no-op",)}
+        if stage == "d":
+            if address.startswith("google_monitoring_alert_policy."):
+                return {("update",), ("no-op",)}
+            return {("no-op",)}
+    if _matches_any(address, _STAGE_D_EXTRA_PATTERNS):
+        return {("create",), ("no-op",)} if stage == "d" else None
+    return None
+
+
+def _check_plan_contract(
+    plan_doc: dict[str, Any],
+    *,
+    stage: str,
+    airflow_digest: str | None,
+    weather_digest: str | None,
+    notification_channel: str | None,
+    ci_pr_member: str | None,
+    compute_service_agent_member: str | None,
+    ref: str | None,
+) -> list[str]:
+    errors: list[str] = []
+    changes = [item for item in plan_doc.get("resource_changes", []) if isinstance(item, dict)]
+    after_by_address: dict[str, dict[str, Any]] = {}
+    for item in changes:
+        address = str(item.get("address", ""))
+        change = item.get("change")
+        raw_after = change.get("after") if isinstance(change, dict) else None
+        after_by_address[address] = raw_after if isinstance(raw_after, dict) else {}
+
+    for item in changes:
+        address = str(item.get("address", ""))
+        change = item.get("change") or {}
+        actions = tuple(str(action).lower() for action in (change.get("actions") or []))
+        expected = _expected_action(address, stage)
+        write_only_noop = (
+            item.get("type") == "google_secret_manager_secret_version"
+            and actions == ("update",)
+            and isinstance(change.get("before"), dict)
+            and change.get("before") == change.get("after")
+            and not (change.get("after_unknown") or {})
+        )
+        if expected is None:
+            errors.append(f"stage {stage} has no permitted action map entry for {address}")
+        elif actions not in expected and not write_only_noop:
+            errors.append(f"stage {stage} action map rejects {address} actions={list(actions)} expected={sorted(expected)}")
+
+    if stage not in {"c2", "d"}:
+        return errors
+
+    vm_addr = "google_compute_instance.soak_airflow[0]"
+    vm = after_by_address.get(vm_addr)
+    if vm is not None:
+        raw_metadata = vm.get("metadata")
+        metadata: dict[str, Any] = raw_metadata if isinstance(raw_metadata, dict) else {}
+        if vm.get("machine_type") != "e2-standard-2":
+            errors.append(f"{vm_addr} machine_type must remain e2-standard-2")
+        if metadata.get("block-project-ssh-keys") != "TRUE":
+            errors.append(f"{vm_addr} requires block-project-ssh-keys=TRUE")
+        if metadata.get("enable-oslogin") != "TRUE":
+            errors.append(f"{vm_addr} requires enable-oslogin=TRUE")
+        if vm.get("desired_status") not in (None, "TERMINATED"):
+            errors.append(f"{vm_addr} desired_status must not start the VM")
+        networks = vm.get("network_interface") or []
+        if any(isinstance(nic, dict) and nic.get("access_config") for nic in networks):
+            errors.append(f"{vm_addr} must remain private with no access_config")
+        expected_sa = (after_by_address.get("google_service_account.airflow[0]") or {}).get("email")
+        vm_sa = _nested_list(vm.get("service_account"), "email")
+        if not expected_sa or vm_sa != expected_sa:
+            errors.append(f"{vm_addr} must use the planned M5 Airflow service account")
+        scheduling = vm.get("scheduling") or []
+        run_duration = _nested_list(scheduling, "max_run_duration")
+        seconds = _nested_list(run_duration, "seconds") if isinstance(run_duration, list) else None
+        if seconds != 14400:
+            errors.append(f"{vm_addr} requires the 14400-second STOP bound")
+        if stage == "c2" and (vm.get("resource_policies") or []):
+            errors.append(f"{vm_addr} must not attach a schedule in c2")
+        if stage == "c2" and metadata.get("dataforge-weather-cloud-enabled") != "false":
+            errors.append(f"{vm_addr} must keep the weather execution gate false in c2")
+        if stage == "c2" and metadata.get("dataforge-vm-mode") != "runtime":
+            errors.append(f"{vm_addr} must be runtime mode in c2")
+        if airflow_digest and metadata.get("dataforge-airflow-image") != airflow_digest:
+            errors.append(f"{vm_addr} Airflow image does not match --airflow-digest")
+        if not airflow_digest:
+            errors.append("c2/d requires --airflow-digest")
+        if metadata.get("dataforge-vm-mode") == "runtime":
+            build_keys = [k for k, value in metadata.items() if k.startswith("dataforge-build-") and value is not None]
+            if build_keys:
+                errors.append(f"{vm_addr} retains build metadata keys: {sorted(build_keys)}")
+
+        try:
+            expected_sha = _planned_script_sha(_RUNTIME_SCRIPT_PATH, ref)
+        except ValueError as exc:
+            errors.append(str(exc))
+        else:
+            actual_script = metadata.get("startup-script")
+            actual_sha = hashlib.sha256(actual_script.encode("utf-8")).hexdigest() if isinstance(actual_script, str) else ""
+            if actual_sha != expected_sha:
+                errors.append(f"{vm_addr} startup-script does not match git ref {ref or 'working tree'}")
+
+    for address, item in ((str(i.get("address", "")), i) for i in changes):
+        change = item.get("change") or {}
+        after = change.get("after") or {}
+        if address == "google_compute_disk.soak_data[0]" and after.get("size") != 40:
+            errors.append(f"{address} size must remain 40 GiB")
+        if address == "google_storage_bucket.soak_data[0]" and after.get("force_destroy") is not False:
+            errors.append(f"{address} force_destroy must remain false")
+        if address == "google_cloud_run_v2_job.weather[0]":
+            outer = after.get("template") or []
+            job_template = outer[0] if outer and isinstance(outer[0], dict) else {}
+            inner = _nested_list(outer, "template")
+            task_template = inner[0] if isinstance(inner, list) and inner and isinstance(inner[0], dict) else {}
+            containers = task_template.get("containers") or []
+            container = containers[0] if containers and isinstance(containers[0], dict) else {}
+            limits = _nested_list(containers, "resources", "limits")
+            required_shape = (
+                job_template.get("task_count") == 1
+                and job_template.get("parallelism") == 1
+                and task_template.get("max_retries") == 1
+                and task_template.get("timeout") == "600s"
+                and isinstance(limits, dict)
+                and limits.get("cpu") == "1"
+                and limits.get("memory") == "1Gi"
+            )
+            if not required_shape:
+                errors.append(f"{address} violates the bounded one-task 1-vCPU/1-GiB/600s shape")
+            airflow_sa = (after_by_address.get("google_service_account.airflow[0]") or {}).get("email")
+            weather_sa = (after_by_address.get("google_service_account.weather[0]") or {}).get("email")
+            if not weather_sa or task_template.get("service_account") != weather_sa or weather_sa == airflow_sa:
+                errors.append(f"{address} must use its distinct planned M5 weather service account")
+            if weather_digest and container.get("image") != weather_digest:
+                errors.append(f"{address} image does not match --weather-digest")
+            if not weather_digest:
+                errors.append("c2/d requires --weather-digest")
+        if address == "google_project_iam_custom_role.weather_job_runner[0]":
+            if set(after.get("permissions") or []) != {"run.jobs.run", "run.executions.get"}:
+                errors.append(f"{address} permissions must equal run.jobs.run and run.executions.get")
+        if address == "google_project_iam_custom_role.schedule_start_stop[0]":
+            if set(after.get("permissions") or []) != {"compute.instances.start", "compute.instances.stop"}:
+                errors.append(f"{address} permissions must equal compute.instances.start and compute.instances.stop")
+
+        if (str(item.get("type", "")).endswith("_iam_member") or address.startswith("google_project_iam_member.")) and tuple(
+            str(action).lower() for action in (change.get("actions") or [])
+        ) != ("delete",):
+            role = str(after.get("role", ""))
+            member = str(after.get("member", ""))
+            airflow_email = (after_by_address.get("google_service_account.airflow[0]") or {}).get("email")
+            weather_email = (after_by_address.get("google_service_account.weather[0]") or {}).get("email")
+            if ".airflow_" in address:
+                expected_member = f"serviceAccount:{airflow_email}" if airflow_email else ""
+            elif ".weather_" in address:
+                expected_member = f"serviceAccount:{weather_email}" if weather_email else ""
+            elif ".ci_pr_" in address:
+                expected_member = ci_pr_member or ""
+                if not ci_pr_member:
+                    errors.append("c2/d requires --ci-pr-member to validate the CI scratch IAM tuple")
+            elif address == "google_compute_instance_iam_member.schedule_service_agent[0]":
+                expected_member = compute_service_agent_member or ""
+                if not compute_service_agent_member:
+                    errors.append("c2/d requires --compute-service-agent-member to validate the schedule IAM tuple")
+            else:
+                expected_member = ""
+            role_by_address: dict[str, str] = {
+                "airflow_datasets": "roles/bigquery.dataEditor",
+                "weather_datasets": "roles/bigquery.dataEditor",
+                "ci_pr_datasets": "roles/bigquery.dataEditor",
+                "airflow_bucket_object_creator": "roles/storage.objectCreator",
+                "airflow_bucket_object_viewer": "roles/storage.objectViewer",
+                "weather_bucket_object_creator": "roles/storage.objectCreator",
+                "weather_bucket_object_viewer": "roles/storage.objectViewer",
+                "airflow_ar_reader": "roles/artifactregistry.reader",
+                "airflow_ar_temp_writer": "roles/artifactregistry.writer",
+                "airflow_accessor": "roles/secretmanager.secretAccessor",
+                "airflow_job_user": "roles/bigquery.jobUser",
+                "weather_job_user": "roles/bigquery.jobUser",
+                "airflow_log_writer": "roles/logging.logWriter",
+                "weather_log_writer": "roles/logging.logWriter",
+                "airflow_metric_writer": "roles/monitoring.metricWriter",
+                "weather_metric_writer": "roles/monitoring.metricWriter",
+            }
+            suffix = address.split(".", 2)[-1].split("[", 1)[0]
+            expected_role = role_by_address.get(suffix)
+            if address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
+                expected_role = (after_by_address.get("google_project_iam_custom_role.weather_job_runner[0]") or {}).get("name")
+            if address == "google_compute_instance_iam_member.schedule_service_agent[0]":
+                expected_role = (after_by_address.get("google_project_iam_custom_role.schedule_start_stop[0]") or {}).get("name")
+            if role != expected_role or member != expected_member:
+                errors.append(f"IAM tuple is not allowlisted for {address}")
+
+        if address.startswith("google_monitoring_alert_policy."):
+            channels = after.get("notification_channels") or []
+            if not notification_channel:
+                errors.append("c2/d requires --notification-channel to validate alert routing")
+            elif channels != [notification_channel]:
+                errors.append(f"notification channel is not allowlisted for {address}")
+
+    return errors
+
+
+def check_plan_safety(
+    plan_doc: dict[str, Any],
+    *,
+    stage: str | None = None,
+    airflow_digest: str | None = None,
+    weather_digest: str | None = None,
+    notification_channel: str | None = None,
+    ci_pr_member: str | None = None,
+    compute_service_agent_member: str | None = None,
+    ref: str | None = None,
+) -> list[str]:
     """Return invariant violations found in a Terraform plan JSON object."""
     violations: list[str] = []
     if stage is not None and stage not in _STAGE_ALLOWLISTS:
@@ -376,6 +634,19 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
             f"stage c1r requires exactly 1 update in-place of google_compute_instance.soak_airflow[0], got {c1r_vm_updates}"
         )
 
+    if stage is not None:
+        violations.extend(
+            _check_plan_contract(
+                plan_doc,
+                stage=stage,
+                airflow_digest=airflow_digest,
+                weather_digest=weather_digest,
+                notification_channel=notification_channel,
+                ci_pr_member=ci_pr_member,
+                compute_service_agent_member=compute_service_agent_member,
+                ref=ref,
+            )
+        )
     return violations
 
 
@@ -388,9 +659,27 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional staged envelope rules to enforce alongside R2/R3/B1 checks.",
     )
+    parser.add_argument("--airflow-digest", help="Exact digest-pinned M5 Airflow image expected in c2/d")
+    parser.add_argument("--weather-digest", help="Exact digest-pinned M5 weather image expected in c2/d")
+    parser.add_argument("--notification-channel", help="Exact existing Monitoring channel allowed for M5 alerts")
+    parser.add_argument("--ci-pr-member", help="Exact existing W9 service account allowed on the CI scratch dataset")
+    parser.add_argument("--compute-service-agent-member", help="Exact existing Compute Engine service-agent member for the schedule binding")
+    parser.add_argument("--ref", help="Git ref supplying the startup script whose hash is approved")
     args = parser.parse_args(argv)
+    if args.stage in {"c2", "d"} and not args.ref:
+        print("PLAN_SAFETY_FAIL: c2/d require --ref so startup-script bytes come from an immutable git ref", file=sys.stderr)
+        return 1
     doc = json.loads(args.plan_json.read_text(encoding="utf-8"))
-    violations = check_plan_safety(doc, stage=args.stage)
+    violations = check_plan_safety(
+        doc,
+        stage=args.stage,
+        airflow_digest=args.airflow_digest,
+        weather_digest=args.weather_digest,
+        notification_channel=args.notification_channel,
+        ci_pr_member=args.ci_pr_member,
+        compute_service_agent_member=args.compute_service_agent_member,
+        ref=args.ref,
+    )
     if violations:
         for err in violations:
             print(f"PLAN_SAFETY_FAIL: {err}", file=sys.stderr)
