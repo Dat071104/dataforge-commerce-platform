@@ -132,7 +132,7 @@ def emit_soak_structured_log(
 
     if sink is not None:
         insert_id = hashlib.sha256(
-            f"{normalized.get('run_id', '')}:{normalized['event_type']}:{normalized['severity']}:{normalized.get('task_id', '')}".encode(
+            f"{normalized.get('run_id', '')}:{normalized['event_type']}:{normalized['severity']}:{normalized.get('task_id', '')}:{normalized.get('try_number', '')}".encode(
                 "utf-8"
             )
         ).hexdigest()[:32]
@@ -321,7 +321,6 @@ def apply_wap_publication_or_noop(
     if (
         existing_checkpoint is not None
         and existing_checkpoint.published
-        and existing_checkpoint.business_date == business_date
         and existing_checkpoint.content_hash == content_hash
     ):
         return existing_checkpoint, "NO_OP"
@@ -747,8 +746,17 @@ def require_authorized_live_boundaries() -> SoakBoundaries:
     for forbidden in PROTECTED_DATASETS:
         if os.environ.get("DATAFORGE_SOAK_TARGET_DATASET", "") == forbidden:
             raise SoakBoundaryError(f"Live mode refused protected dataset: {forbidden}")
-    raise NotImplementedError(
-        "M5.2 live VM task clients activate only after M5.1 cloud apply and Part B smoke"
+    # Import lazily: live.py reuses helpers from this module, while the DAG only
+    # needs the authorized boundary after the live-mode guards above pass.
+    from dataforge.soak.live import LiveSoakBoundaries
+
+    return LiveSoakBoundaries(
+        project_id=project_id,
+        run_token=token,
+        region=os.environ.get("DATAFORGE_SOAK_REGION", "us-central1"),
+        bucket_name=os.environ.get("DATAFORGE_SOAK_BUCKET") or None,
+        r_timestamp=os.environ.get("DATAFORGE_SOAK_R_TIMESTAMP") or None,
+        soak_start_date=os.environ.get("DATAFORGE_SOAK_START_DATE") or None,
     )
 
 

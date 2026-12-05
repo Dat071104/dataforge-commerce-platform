@@ -184,13 +184,14 @@ def test_b_r2_boundary_isolation_scalar_typed_equality_and_wap_recovery(
     cp_replay, action_replay = apply_wap_publication_or_noop(
         existing_checkpoint=cp1,
         run_id="r2",
-        business_date="2026-12-04",
+        business_date="2026-12-05",
         content_hash="abc123",
         gate_summary=shadow_only,
         next_version="v2",
     )
     assert action_replay == "NO_OP"
     assert cp_replay.publication_version == "v1"
+    assert cp_replay.business_date == "2026-12-04"
 
     with pytest.raises(SoakBoundaryError, match="last-good pointer preserved"):
         apply_wap_publication_or_noop(
@@ -641,7 +642,27 @@ def test_d1_soak_structured_logging_matches_all_monitoring_filters(
         ),
     )
 
-    dag_run = SimpleNamespace(dag_id="dataforge_daily_platform", run_id="scheduled__2026-12-05T02:00:00")
+    dry_dag_run = SimpleNamespace(
+        dag_id="dataforge_daily_platform",
+        run_id="manual__dry-callback",
+        conf={"dry_run": True},
+    )
+    dag_mod.local_soak_deadline_log(context={"dag_run": dry_dag_run})
+    dag_mod.local_soak_failure_log(
+        {
+            "dag_run": dry_dag_run,
+            "params": {"dry_run": True},
+            "task_instance": SimpleNamespace(task_id="dq_gates_shadow", try_number=1),
+            "exception": RuntimeError("offline dry-run failure"),
+        }
+    )
+    assert http.entries == []
+
+    dag_run = SimpleNamespace(
+        dag_id="dataforge_daily_platform",
+        run_id="scheduled__2026-12-05T02:00:00",
+        conf={"dry_run": False},
+    )
     dag_mod.local_soak_deadline_log(context={"dag_run": dag_run})
     dag_mod.local_soak_failure_log(
         {
@@ -696,5 +717,9 @@ def test_d1_soak_structured_logging_matches_all_monitoring_filters(
     )
     # 2. monitoring.tf heartbeat
     assert any(p["event_type"] == "SOAK_HEARTBEAT" for p in payloads)
+    assert not any(
+        p["event_type"] == "SOAK_HEARTBEAT" and p.get("status") in {"FAILED", "TIMEOUT"}
+        for p in payloads
+    )
     # 3. monitoring.tf cost
     assert any(p["event_type"] == "SOAK_COST_EVENT" and p["severity"] == "WARNING" for p in payloads)
