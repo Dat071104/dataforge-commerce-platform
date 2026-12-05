@@ -355,24 +355,24 @@ def _append_prepared_change(
 
     if operation == "I":
         if source_table == "orders":
-            state_values = (
+            order_values = (
                 clean["order_id"], clean["customer_id"], clean["order_date"],
                 clean["province_id"], clean["status"], Decimal(clean["order_net_amount"]),
             )
             cur.execute(
                 f"INSERT INTO {state_table} "
                 "(order_id, customer_id, order_date, province_id, status, order_net_amount) "
-                "VALUES (%s, %s, %s, %s, %s, %s)", state_values,
+                "VALUES (%s, %s, %s, %s, %s, %s)", order_values,
             )
         else:
-            state_values = (
+            payment_values = (
                 clean["payment_id"], clean["order_id"], clean["payment_date"],
                 Decimal(clean["amount"]), clean["status"], clean["method"],
             )
             cur.execute(
                 f"INSERT INTO {state_table} "
                 "(payment_id, order_id, payment_date, amount, status, method) "
-                "VALUES (%s, %s, %s, %s, %s, %s)", state_values,
+                "VALUES (%s, %s, %s, %s, %s, %s)", payment_values,
             )
     elif operation == "U":
         if source_table == "orders":
