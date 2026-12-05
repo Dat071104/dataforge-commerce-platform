@@ -4,11 +4,17 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+_SOAK_DEPLOY_DIR = REPO_ROOT / "deploy" / "airflow_vm" / "m5_soak"
+_BUILD_SCRIPT_PATH = _SOAK_DEPLOY_DIR / "build_images.sh"
+_RUNTIME_SCRIPT_PATH = _SOAK_DEPLOY_DIR / "startup_soak.sh"
 
 _DIGEST_RE = re.compile(
     r"^us-central1-docker\.pkg\.dev/[a-z0-9-]+/dataforge-m5-[a-z0-9]{8}/[a-z0-9-]+@sha256:([0-9a-f]{64})$"
@@ -18,6 +24,14 @@ PROTECTED_STATEFUL_AND_IDENTITY_PREFIXES: tuple[str, ...] = (
     "google_bigquery_dataset.soak",
     "google_bigquery_dataset.ci_pr",
     "google_compute_disk.soak_data",
+    "google_compute_instance.soak_airflow",
+    "google_compute_network.soak",
+    "google_compute_subnetwork.soak",
+    "google_compute_router.soak",
+    "google_compute_router_nat.soak",
+    "google_compute_firewall.allow_iap",
+    "google_compute_firewall.deny_public_admin",
+    "google_compute_instance_iam_member.schedule_service_agent",
     "google_service_account.airflow",
     "google_service_account.weather",
     "google_secret_manager_secret.soak",
@@ -132,7 +146,9 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
         action_reason = str(item.get("action_reason", "")).lower()
         change = item.get("change") or {}
         actions = list(change.get("actions") or [])
+        before = change.get("before")
         after = change.get("after") or {}
+        after_unknown = change.get("after_unknown") or {}
 
         is_destructive = any(str(a).lower() in _DESTRUCTIVE_ACTIONS for a in actions) or (
             action_reason in {"forget", "removed"}
@@ -156,10 +172,18 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
                 f"resource {address} is outside stage {stage} explicit allowlist"
             )
 
-        # Stage (b) is strictly create-only foundation; updates/deletes/forgets on any resource fail.
-        if stage == "b" and actions not in (["create"], ["no-op"]):
+        # Stages (b) and (c1) allow create/no-op only; write-only ephemeral secret_version plans emit a
+        # zero-diff update (before == after, nothing unknown) when secret_data_wo stays supplied.
+        is_write_only_secret_noop = (
+            res_type == "google_secret_manager_secret_version"
+            and actions == ["update"]
+            and isinstance(before, dict)
+            and before == after
+            and not after_unknown
+        )
+        if stage in {"b", "c1"} and actions not in (["create"], ["no-op"]) and not is_write_only_secret_noop:
             violations.append(
-                f"stage b allows create/no-op only; rejected {address} with actions={actions}"
+                f"stage {stage} allows create/no-op only; rejected {address} with actions={actions}"
             )
 
         # Temporary AR writer may be created ONLY in c1; c2/d may only delete it (never keep/create/update).
@@ -177,11 +201,64 @@ def check_plan_safety(plan_doc: dict[str, Any], *, stage: str | None = None) -> 
             "google_compute_instance.soak_airflow"
         ):
             metadata = after.get("metadata") if isinstance(after, dict) else None
-            img = metadata.get("dataforge-airflow-image") if isinstance(metadata, dict) else None
-            if stage != "c1" and is_placeholder_digest(img):
+            meta_map = metadata if isinstance(metadata, dict) else {}
+            if isinstance(after, dict) and after.get("metadata_startup_script"):
                 violations.append(
-                    f"{address} carries missing or placeholder dataforge-airflow-image: {img!r}"
+                    f"{address} sets metadata_startup_script directly (forces VM replacement in c2); "
+                    "deliver startup script via metadata['startup-script']"
                 )
+            img = meta_map.get("dataforge-airflow-image")
+            vm_mode = meta_map.get("dataforge-vm-mode")
+            startup_script = meta_map.get("startup-script")
+            if stage == "c1":
+                if vm_mode != "build":
+                    violations.append(
+                        f"{address} requires metadata['dataforge-vm-mode'] == 'build' in stage c1, got {vm_mode!r}"
+                    )
+                if "dataforge-airflow-image" in meta_map and img is not None:
+                    violations.append(
+                        f"{address} must omit metadata['dataforge-airflow-image'] in stage c1"
+                    )
+                expected_sha = hashlib.sha256(_BUILD_SCRIPT_PATH.read_bytes()).hexdigest()
+                actual_sha = (
+                    hashlib.sha256(startup_script.encode("utf-8")).hexdigest()
+                    if isinstance(startup_script, str)
+                    else ""
+                )
+                if actual_sha != expected_sha:
+                    violations.append(
+                        f"{address} startup-script sha256 ({actual_sha or 'missing'}) does not match "
+                        f"reviewed build_images.sh ({expected_sha})"
+                    )
+            else:
+                if stage in {"c2", "d"}:
+                    if vm_mode != "runtime":
+                        violations.append(
+                            f"{address} requires metadata['dataforge-vm-mode'] == 'runtime' in stage {stage}, "
+                            f"got {vm_mode!r}"
+                        )
+                    build_keys = sorted(
+                        k for k, v in meta_map.items() if k.startswith("dataforge-build-") and v is not None
+                    )
+                    if build_keys:
+                        violations.append(
+                            f"{address} forbids stage c1 build metadata keys in stage {stage}: {build_keys}"
+                        )
+                    expected_rt_sha = hashlib.sha256(_RUNTIME_SCRIPT_PATH.read_bytes()).hexdigest()
+                    actual_rt_sha = (
+                        hashlib.sha256(startup_script.encode("utf-8")).hexdigest()
+                        if isinstance(startup_script, str)
+                        else ""
+                    )
+                    if actual_rt_sha != expected_rt_sha:
+                        violations.append(
+                            f"{address} startup-script sha256 ({actual_rt_sha or 'missing'}) does not match "
+                            f"reviewed startup_soak.sh ({expected_rt_sha})"
+                        )
+                if is_placeholder_digest(img):
+                    violations.append(
+                        f"{address} carries missing or placeholder dataforge-airflow-image: {img!r}"
+                    )
             if stage in {"b", "c1", "c2"} and isinstance(after, dict):
                 policies = after.get("resource_policies") or []
                 if policies:

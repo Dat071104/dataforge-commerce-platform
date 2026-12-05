@@ -62,20 +62,6 @@ check "soak_schedule_window" {
   }
 }
 
-check "c1_build_mode_guard" {
-  assert {
-    condition = var.vm_mode != "build" || (
-      !var.enable_weather_job &&
-      !var.enable_schedule &&
-      !var.enable_monitoring &&
-      !var.enable_alert_policies &&
-      !var.enable_budget &&
-      !var.airflow_dag_enabled
-    )
-    error_message = "Stage (c1) build mode forbids Cloud Run weather job, VM schedule, monitoring alerts/metrics, budget, and DAG activation."
-  }
-}
-
 data "google_project" "target" {
   project_id = var.project_id
 }

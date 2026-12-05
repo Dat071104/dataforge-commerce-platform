@@ -5,9 +5,15 @@ LOG_TAG="dataforge-m5-c1-build"
 _CLEANUP_AUTH_DIR=""
 _CLEANUP_WORK_DIR=""
 _CLEANUP_REGISTRY="us-central1-docker.pkg.dev"
+_CURRENT_STEP="init"
+_BUILD_RECEIPT_WRITTEN=0
+_BUILD_RECEIPT_URI=""
+_BUILD_COMMIT_SHA=""
+_BUILD_BUNDLE_URI=""
+_BUILD_BUNDLE_SHA256=""
 
 metadata() {
-  curl --fail --silent --show-error \
+  curl --fail --silent --show-error --max-time 30 --retry 2 \
     -H 'Metadata-Flavor: Google' \
     "http://metadata.google.internal/computeMetadata/v1/$1"
 }
@@ -18,9 +24,124 @@ fetch_access_token() {
   python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])' <<<"$token_json"
 }
 
+write_auth_header_file() {
+  local dest_file="$1"
+  local token=""
+  token="$(fetch_access_token)"
+  touch "$dest_file"
+  chmod 0600 "$dest_file"
+  printf 'Authorization: Bearer %s\n' "$token" > "$dest_file"
+  unset token
+}
+
+gcs_download() {
+  local gcs_uri="$1"
+  local dest_file="$2"
+  local api_url=""
+  local header_file=""
+  api_url="$(
+    python3 - "$gcs_uri" <<'PY'
+import sys
+import urllib.parse
+
+uri = sys.argv[1]
+if not uri.startswith("gs://"):
+    raise SystemExit(1)
+bucket, obj = uri[5:].split("/", 1)
+print(
+    f"https://storage.googleapis.com/storage/v1/b/{urllib.parse.quote(bucket, safe='')}"
+    f"/o/{urllib.parse.quote(obj, safe='')}?alt=media"
+)
+PY
+  )"
+  header_file="$(mktemp)"
+  chmod 0600 "$header_file"
+  write_auth_header_file "$header_file"
+  local rc=0
+  curl --fail --silent --show-error --max-time 600 --retry 3 \
+    -H "@${header_file}" \
+    -o "$dest_file" \
+    "$api_url" || rc=$?
+  rm -f -- "$header_file"
+  return "$rc"
+}
+
+gcs_upload_json() {
+  local gcs_uri="$1"
+  local src_file="$2"
+  local api_url=""
+  local header_file=""
+  api_url="$(
+    python3 - "$gcs_uri" <<'PY'
+import sys
+import urllib.parse
+
+uri = sys.argv[1]
+if not uri.startswith("gs://"):
+    raise SystemExit(1)
+bucket, obj = uri[5:].split("/", 1)
+print(
+    f"https://storage.googleapis.com/upload/storage/v1/b/{urllib.parse.quote(bucket, safe='')}"
+    f"/o?uploadType=media&name={urllib.parse.quote(obj, safe='')}"
+)
+PY
+  )"
+  header_file="$(mktemp)"
+  chmod 0600 "$header_file"
+  write_auth_header_file "$header_file"
+  local rc=0
+  curl --fail --silent --show-error --max-time 120 --retry 3 \
+    -X POST \
+    -H "@${header_file}" \
+    -H "Content-Type: application/json" \
+    --data-binary "@${src_file}" \
+    "$api_url" >/dev/null || rc=$?
+  rm -f -- "$header_file"
+  return "$rc"
+}
+
+upload_failure_receipt_best_effort() {
+  local rc="$1"
+  if [[ "${_BUILD_RECEIPT_WRITTEN:-0}" -ne 0 ]] || [[ -z "${_BUILD_RECEIPT_URI:-}" ]]; then
+    return 0
+  fi
+  if [[ ! "$_BUILD_RECEIPT_URI" =~ ^gs://[a-z0-9._-]+/.+\.json$ ]]; then
+    return 0
+  fi
+  local failed_uri="${_BUILD_RECEIPT_URI%.json}.failed.json"
+  local fail_file=""
+  fail_file="$(mktemp)"
+  python3 - "$fail_file" \
+    "$rc" "$_CURRENT_STEP" "${_BUILD_COMMIT_SHA:-}" "${_BUILD_BUNDLE_URI:-}" "${_BUILD_BUNDLE_SHA256:-}" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+out_path, rc_str, failed_step, commit_sha, bundle_uri, bundle_sha256 = sys.argv[1:7]
+payload = {
+    "status": "BUILD_FAILED",
+    "vm_mode": "build",
+    "rc": int(rc_str),
+    "failed_step": failed_step,
+    "commit_sha": commit_sha,
+    "bundle_gcs_uri": bundle_uri,
+    "bundle_sha256": bundle_sha256,
+    "failed_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+}
+Path(out_path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+PY
+  gcs_upload_json "$failed_uri" "$fail_file" || true
+  rm -f -- "$fail_file"
+}
+
 cleanup_and_shutdown() {
   local rc=$?
   set +e
+  if [[ "$rc" -ne 0 ]]; then
+    echo "BUILD_FAILED step=${_CURRENT_STEP} rc=${rc}"
+    upload_failure_receipt_best_effort "$rc"
+  fi
   docker logout "https://${_CLEANUP_REGISTRY}" >/dev/null 2>&1 || true
   if [[ -n "${_CLEANUP_AUTH_DIR:-}" ]]; then
     rm -rf -- "${_CLEANUP_AUTH_DIR}"
@@ -31,6 +152,21 @@ cleanup_and_shutdown() {
   unset DOCKER_CONFIG TOKEN TOKEN_JSON || true
   echo "M5 Stage (c1) build VM exiting with rc=${rc}; powering off now."
   shutdown -h now || true
+}
+
+docker_registry_login() {
+  local registry="$1"
+  local auth_dir="$2"
+  install -d -m 0700 "$auth_dir"
+  export DOCKER_CONFIG="$auth_dir"
+  _CLEANUP_AUTH_DIR="$auth_dir"
+  local token=""
+  token="$(fetch_access_token)"
+  printf '%s' "$token" | timeout 60 docker login \
+    --username oauth2accesstoken \
+    --password-stdin \
+    "https://${registry}" >/dev/null
+  unset token
 }
 
 ensure_build_packages() {
@@ -45,8 +181,8 @@ ensure_build_packages() {
     return 0
   fi
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update
-  apt-get install --yes --no-install-recommends \
+  timeout 5m apt-get update
+  timeout 15m apt-get install --yes --no-install-recommends \
     docker.io git python3 curl ca-certificates e2fsprogs util-linux
 }
 
@@ -102,62 +238,6 @@ ensure_data_disk_ready() {
   install -d -m 0775 -o 50000 -g 0 "${data_mount}/airflow_logs"
 }
 
-gcs_download() {
-  local gcs_uri="$1"
-  local dest_file="$2"
-  local token=""
-  local api_url=""
-  token="$(fetch_access_token)"
-  api_url="$(
-    python3 - "$gcs_uri" <<'PY'
-import sys
-import urllib.parse
-
-uri = sys.argv[1]
-if not uri.startswith("gs://"):
-    raise SystemExit(1)
-bucket, obj = uri[5:].split("/", 1)
-print(
-    f"https://storage.googleapis.com/storage/v1/b/{urllib.parse.quote(bucket, safe='')}"
-    f"/o/{urllib.parse.quote(obj, safe='')}?alt=media"
-)
-PY
-  )"
-  curl --fail --silent --show-error \
-    -H "Authorization: Bearer ${token}" \
-    -o "$dest_file" \
-    "$api_url"
-}
-
-gcs_upload_json() {
-  local gcs_uri="$1"
-  local src_file="$2"
-  local token=""
-  local api_url=""
-  token="$(fetch_access_token)"
-  api_url="$(
-    python3 - "$gcs_uri" <<'PY'
-import sys
-import urllib.parse
-
-uri = sys.argv[1]
-if not uri.startswith("gs://"):
-    raise SystemExit(1)
-bucket, obj = uri[5:].split("/", 1)
-print(
-    f"https://storage.googleapis.com/upload/storage/v1/b/{urllib.parse.quote(bucket, safe='')}"
-    f"/o?uploadType=media&name={urllib.parse.quote(obj, safe='')}"
-)
-PY
-  )"
-  curl --fail --silent --show-error \
-    -X POST \
-    -H "Authorization: Bearer ${token}" \
-    -H "Content-Type: application/json" \
-    --data-binary "@${src_file}" \
-    "$api_url" >/dev/null
-}
-
 verify_sha256() {
   local target_file="$1"
   local expected="$2"
@@ -165,6 +245,23 @@ verify_sha256() {
   actual="$(sha256sum "$target_file" | awk '{print $1}')"
   if [[ "$actual" != "$expected" ]]; then
     echo "Build rejected: SHA-256 mismatch for ${target_file} (expected=${expected}, actual=${actual})."
+    return 1
+  fi
+}
+
+unpack_verified_bundle() {
+  local bundle_file="$1"
+  local repo_dir="$2"
+  local commit_sha="$3"
+  timeout 10m git bundle verify "$bundle_file" >/dev/null
+  git init --quiet "$repo_dir"
+  timeout 10m git -C "$repo_dir" fetch --quiet "$bundle_file" '+refs/*:refs/bundle/*'
+  git -C "$repo_dir" cat-file -e "${commit_sha}^{commit}"
+  git -C "$repo_dir" -c advice.detachedHead=false checkout --detach --quiet "$commit_sha"
+  local checked_commit=""
+  checked_commit="$(git -C "$repo_dir" rev-parse HEAD)"
+  if [[ "$checked_commit" != "$commit_sha" ]]; then
+    echo "Build rejected: checked out HEAD (${checked_commit}) != expected (${commit_sha})."
     return 1
   fi
 }
@@ -191,7 +288,13 @@ PY
 }
 
 main() {
-  exec > >(logger -t "${LOG_TAG}") 2>&1
+  if [[ -w /dev/console ]]; then
+    exec > >(tee >(logger -t "${LOG_TAG}") >/dev/console) 2>&1
+  elif [[ -w /dev/ttyS0 ]]; then
+    exec > >(tee >(logger -t "${LOG_TAG}") >/dev/ttyS0) 2>&1
+  else
+    exec > >(logger -t "${LOG_TAG}") 2>&1
+  fi
 
   local data_mount="/mnt/disks/dataforge-soak-data"
   local data_device="/dev/disk/by-id/google-dataforge-soak-data"
@@ -201,6 +304,7 @@ main() {
   _CLEANUP_REGISTRY="$registry"
   trap cleanup_and_shutdown EXIT
 
+  _CURRENT_STEP="read_metadata"
   local project_id sa_email soak_token vm_mode
   local bundle_uri bundle_sha256 commit_sha receipt_uri
   project_id="$(metadata project/project-id)"
@@ -211,6 +315,11 @@ main() {
   bundle_sha256="$(metadata instance/attributes/dataforge-build-bundle-sha256)"
   commit_sha="$(metadata instance/attributes/dataforge-build-commit)"
   receipt_uri="$(metadata instance/attributes/dataforge-build-receipt-uri)"
+
+  _BUILD_RECEIPT_URI="$receipt_uri"
+  _BUILD_COMMIT_SHA="$commit_sha"
+  _BUILD_BUNDLE_URI="$bundle_uri"
+  _BUILD_BUNDLE_SHA256="$bundle_sha256"
 
   if [[ ! "$project_id" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]; then
     echo "Build rejected: invalid GCP project metadata."
@@ -246,8 +355,11 @@ main() {
     exit 1
   fi
 
+  _CURRENT_STEP="ensure_packages"
   ensure_build_packages
   systemctl enable --now docker
+
+  _CURRENT_STEP="prepare_data_disk"
   ensure_data_disk_ready "$data_device" "$data_mount" /etc/fstab
 
   local work_dir="${data_mount}/c1_build_${commit_sha:0:12}"
@@ -255,52 +367,47 @@ main() {
   install -d -m 0700 "$work_dir"
   _CLEANUP_WORK_DIR="$work_dir"
 
+  _CURRENT_STEP="fetch_and_verify_bundle"
   local bundle_file="${work_dir}/repo.bundle"
   local repo_dir="${work_dir}/repo"
   gcs_download "$bundle_uri" "$bundle_file"
   verify_sha256 "$bundle_file" "$bundle_sha256"
-
-  git clone --quiet "$bundle_file" "$repo_dir"
-  git -C "$repo_dir" checkout --detach --quiet "$commit_sha"
-  local checked_commit=""
-  checked_commit="$(git -C "$repo_dir" rev-parse HEAD)"
-  if [[ "$checked_commit" != "$commit_sha" ]]; then
-    echo "Build rejected: checked out HEAD (${checked_commit}) != expected (${commit_sha})."
-    exit 1
-  fi
-
-  install -d -m 0700 "$auth_dir"
-  export DOCKER_CONFIG="$auth_dir"
-  _CLEANUP_AUTH_DIR="$auth_dir"
-  local token=""
-  token="$(fetch_access_token)"
-  printf '%s' "$token" | docker login \
-    --username oauth2accesstoken \
-    --password-stdin \
-    "https://${registry}" >/dev/null
-  unset token
+  unpack_verified_bundle "$bundle_file" "$repo_dir" "$commit_sha"
 
   local repo_prefix="${registry}/${project_id}/dataforge-m5-${soak_token}"
   local short_sha="${commit_sha:0:12}"
   local airflow_tag="${repo_prefix}/airflow:build-${short_sha}"
   local weather_tag="${repo_prefix}/weather:build-${short_sha}"
 
-  docker build \
+  _CURRENT_STEP="docker_build_airflow"
+  echo "dataforge-m5-c1-build: building Airflow soak image commit=${commit_sha}"
+  timeout 75m docker build \
+    --label "org.opencontainers.image.revision=${commit_sha}" \
     --file "${repo_dir}/deploy/airflow_vm/m5_soak/Dockerfile.soak" \
     --tag "$airflow_tag" \
     "$repo_dir"
-  docker push "$airflow_tag"
+
+  _CURRENT_STEP="docker_push_airflow"
+  docker_registry_login "$registry" "$auth_dir"
+  timeout 25m docker push "$airflow_tag"
   local airflow_digest_ref=""
   airflow_digest_ref="$(resolve_repo_digest "$airflow_tag" "${repo_prefix}/airflow")"
 
-  docker build \
+  _CURRENT_STEP="docker_build_weather"
+  echo "dataforge-m5-c1-build: building weather job image commit=${commit_sha}"
+  timeout 20m docker build \
+    --label "org.opencontainers.image.revision=${commit_sha}" \
     --file "${repo_dir}/cloud/jobs/week7_weather/Dockerfile" \
     --tag "$weather_tag" \
     "$repo_dir"
-  docker push "$weather_tag"
+
+  _CURRENT_STEP="docker_push_weather"
+  docker_registry_login "$registry" "$auth_dir"
+  timeout 15m docker push "$weather_tag"
   local weather_digest_ref=""
   weather_digest_ref="$(resolve_repo_digest "$weather_tag" "${repo_prefix}/weather")"
 
+  _CURRENT_STEP="upload_receipt"
   local receipt_file="${work_dir}/build_receipt.json"
   python3 - "$receipt_file" \
     "$commit_sha" "$bundle_uri" "$bundle_sha256" "$airflow_digest_ref" "$weather_digest_ref" <<'PY'
@@ -326,7 +433,9 @@ Path(out_path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", 
 PY
 
   gcs_upload_json "$receipt_uri" "$receipt_file"
-  echo "M5 Stage (c1) images built & pushed by digest; receipt written to ${receipt_uri}."
+  _BUILD_RECEIPT_WRITTEN=1
+  _CURRENT_STEP="complete"
+  echo "BUILD_SUCCEEDED commit=${commit_sha} airflow_image=${airflow_digest_ref} weather_image=${weather_digest_ref} receipt_uri=${receipt_uri}"
 }
 
 if [[ "${DATAFORGE_SOAK_SOURCE_ONLY:-0}" != "1" ]]; then
