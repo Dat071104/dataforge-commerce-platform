@@ -349,10 +349,10 @@ variable "build_receipt_gcs_uri" {
 
   validation {
     condition = var.build_receipt_gcs_uri == null || can(regex(
-      "^gs://${var.project_id}-dataforge-m5-${var.run_token}/[A-Za-z0-9._/-]+\\.json$",
+      "^gs://${var.project_id}-dataforge-m5-${var.run_token}/build_receipts/[A-Za-z0-9._/-]+\\.json$",
       var.build_receipt_gcs_uri
     ))
-    error_message = "build_receipt_gcs_uri must reside inside gs://<project_id>-dataforge-m5-<run_token>/ and end with .json."
+    error_message = "build_receipt_gcs_uri must reside inside gs://<project_id>-dataforge-m5-<run_token>/build_receipts/ and end with .json."
   }
 }
 
