@@ -43,8 +43,18 @@ def _valid_c2_plan() -> dict[str, Any]:
     schedule_role = "projects/demo-project/roles/m5ScheduleStartStopm5token1"
     data_disk_link = "https://www.googleapis.com/compute/v1/projects/demo-project/zones/us-central1-a/disks/dataforge-m5-data-m5token1"
     r_timestamp = "2027-01-01T00:00:00Z"
+    common_labels = {
+        "managed_by": "terraform",
+        "phase": "m5",
+        "project": "dataforge",
+        "purpose": "soak",
+        "synthetic": "true",
+        "team": "dataforge",
+        "ttl": "2027-01-01",
+    }
     vm = {
         "machine_type": "e2-standard-2",
+        "labels": common_labels,
         "tags": ["dataforge-m5-m5token1"],
         "can_ip_forward": False,
         "attached_disk": [{"device_name": "dataforge-soak-data", "source": data_disk_link}],
@@ -107,7 +117,7 @@ def _valid_c2_plan() -> dict[str, Any]:
             _change("google_service_account.weather[0]", "google_service_account", ["no-op"], {"email": weather_sa}),
             _change("google_compute_instance.soak_airflow[0]", "google_compute_instance", ["update"], vm),
             _change("google_compute_disk.soak_data[0]", "google_compute_disk", ["no-op"], {"size": 40, "self_link": data_disk_link}),
-            _change("google_storage_bucket.soak_data[0]", "google_storage_bucket", ["no-op"], {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1"}),
+            _change("google_storage_bucket.soak_data[0]", "google_storage_bucket", ["no-op"], {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1", "labels": common_labels}),
             _change(
                 "google_artifact_registry_repository_iam_member.airflow_ar_reader[0]",
                 "google_artifact_registry_repository_iam_member",
@@ -129,7 +139,7 @@ def _valid_c2_plan() -> dict[str, Any]:
                     "name": weather_role,
                     "role_id": "m5WeatherRunm5token1",
                     "project": "demo-project",
-                    "permissions": ["run.jobs.run", "run.executions.get", "run.executions.list"],
+                    "permissions": ["run.jobs.run", "run.executions.get"],
                 },
             ),
             _change(
@@ -268,6 +278,73 @@ def _real_c2_unknown_role_shape() -> dict[str, Any]:
     return plan
 
 
+def _stage_d_ttl_update_plan(address: str) -> dict[str, Any]:
+    """Build a stage-d shape with exactly one approved Stage-B TTL label update."""
+    plan = _valid_c2_plan()
+    temp_writer = "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
+    plan["resource_changes"] = [
+        item for item in plan["resource_changes"] if item["address"] != temp_writer
+    ]
+    for item in plan["resource_changes"]:
+        item_address = item["address"]
+        if item_address == "google_compute_instance.soak_airflow[0]":
+            item["change"]["after"]["metadata"]["dataforge-weather-cloud-enabled"] = "true"
+            item["change"]["after"]["metadata"]["dataforge-soak-live-schedule"] = "enabled"
+        elif item_address == "google_cloud_run_v2_job.weather[0]":
+            item["change"]["actions"] = ["no-op"]
+        elif item_address.startswith("google_monitoring_alert_policy."):
+            item["change"]["actions"] = ["update"]
+        elif item_address.startswith("google_logging_metric.soak["):
+            item["change"]["actions"] = ["no-op"]
+        elif item_address == "google_project_iam_custom_role.weather_job_runner[0]":
+            item["change"]["actions"] = ["no-op"]
+        elif item_address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
+            item["change"]["actions"] = ["no-op"]
+
+    purpose = "ci-pr-scratch" if address.startswith("google_bigquery_dataset.ci_pr[") else "soak"
+    before_labels = {
+        "managed_by": "terraform",
+        "phase": "m5",
+        "project": "dataforge",
+        "purpose": purpose,
+        "synthetic": "true",
+        "team": "dataforge",
+        "ttl": "2026-12-27",
+    }
+    after_labels = {**before_labels, "ttl": "2027-01-01"}
+    existing = next(
+        (item for item in plan["resource_changes"] if item["address"] == address),
+        None,
+    )
+    if existing is None:
+        resource_type = address.split(".", 1)[0]
+        existing = {
+            "address": address,
+            "type": resource_type,
+            "change": {"actions": ["update"], "before": {}, "after": {}},
+        }
+        plan["resource_changes"].append(existing)
+
+    if address == "google_storage_bucket.soak_data[0]":
+        stable_attrs = {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1"}
+    elif address.startswith("google_bigquery_dataset.soak["):
+        stable_attrs = {"dataset_id": address.split('"')[1]}
+    elif address.startswith("google_bigquery_dataset.ci_pr["):
+        stable_attrs = {"dataset_id": address.split('"')[1]}
+    elif address == "google_artifact_registry_repository.soak[0]":
+        stable_attrs = {"repository_id": "dataforge-m5-m5token1"}
+    else:
+        secret_key = address.split('"')[1]
+        stable_attrs = {"secret_id": f"m5-m5token1-{secret_key.replace('_', '-') }"}
+
+    existing["change"] = {
+        "actions": ["update"],
+        "before": {**stable_attrs, "labels": before_labels},
+        "after": {**stable_attrs, "labels": after_labels},
+    }
+    return plan
+
+
 @pytest.mark.parametrize(
     ("mutation", "apply"),
     [
@@ -280,7 +357,7 @@ def _real_c2_unknown_role_shape() -> dict[str, Any]:
         ("plan starts the VM", _mutate(("resource_changes", 2, "change", "after", "desired_status"), "RUNNING")),
         ("AR reader is deleted", _mutate(("resource_changes", 5, "change", "actions"), ["delete"])),
         ("jobUser is escalated", _mutate(("resource_changes", 10, "change", "after", "role"), "roles/owner")),
-        ("weather custom role is broadened", _mutate(("resource_changes", 8, "change", "after", "permissions"), ["run.jobs.run", "run.executions.get", "run.executions.list", "iam.serviceAccounts.actAs"])),
+        ("weather custom role is broadened", _mutate(("resource_changes", 8, "change", "after", "permissions"), ["run.jobs.run", "run.executions.get", "iam.serviceAccounts.actAs"])),
         ("weather job uses Airflow identity", _mutate(("resource_changes", 7, "change", "after", "template", 0, "template", 0, "service_account"), "airflow-runtime")),
         ("weather task count is broadened", _mutate(("resource_changes", 7, "change", "after", "template", 0, "task_count"), 50)),
         ("weather retries are broadened", _mutate(("resource_changes", 7, "change", "after", "template", 0, "template", 0, "max_retries"), 10)),
@@ -331,10 +408,74 @@ def test_stage_d_runtime_contract_accepts_enabled_metadata_schedule_gate() -> No
 
 
 @pytest.mark.parametrize(
+    "address",
+    (
+        'google_bigquery_dataset.soak["m_soak_raw"]',
+        'google_bigquery_dataset.soak["m_soak_core"]',
+        'google_bigquery_dataset.soak["m_soak_marts"]',
+        'google_bigquery_dataset.soak["m_soak_dq"]',
+        'google_bigquery_dataset.ci_pr["dbt_ci_pr_77"]',
+        "google_storage_bucket.soak_data[0]",
+        "google_artifact_registry_repository.soak[0]",
+        'google_secret_manager_secret.soak["fernet"]',
+        'google_secret_manager_secret.soak["metadata_db_password"]',
+        'google_secret_manager_secret.soak["admin_password"]',
+        'google_secret_manager_secret.soak["source_db_password"]',
+    ),
+)
+def test_stage_d_allows_only_ttl_label_updates_on_enumerated_base_resources(address: str) -> None:
+    assert _args(_stage_d_ttl_update_plan(address), stage="d") == []
+
+
+@pytest.mark.parametrize(
+    ("mutation", "mutate"),
+    (
+        (
+            "changes another label",
+            lambda change: change["after"]["labels"].__setitem__("team", "pose"),
+        ),
+        (
+            "adds a label",
+            lambda change: change["after"]["labels"].__setitem__("owner", "unexpected"),
+        ),
+        (
+            "changes a non-label attribute",
+            lambda change: change["after"].__setitem__("dataset_id", "m_soak_core"),
+        ),
+    ),
+)
+def test_stage_d_ttl_label_transition_rejects_other_changes(
+    mutation: str,
+    mutate: Callable[[dict[str, Any]], None],
+) -> None:
+    plan = _stage_d_ttl_update_plan('google_bigquery_dataset.soak["m_soak_raw"]')
+    change = next(
+        item["change"] for item in plan["resource_changes"]
+        if item["address"] == 'google_bigquery_dataset.soak["m_soak_raw"]'
+    )
+    mutate(change)
+    assert _args(plan, stage="d"), mutation
+
+
+def test_stage_c2_rejects_stage_b_ttl_label_updates() -> None:
+    plan = _stage_d_ttl_update_plan('google_bigquery_dataset.soak["m_soak_raw"]')
+    vm = next(
+        item["change"]["after"] for item in plan["resource_changes"]
+        if item["address"] == "google_compute_instance.soak_airflow[0]"
+    )
+    vm["metadata"]["dataforge-weather-cloud-enabled"] = "false"
+    vm["metadata"]["dataforge-soak-live-schedule"] = "disabled"
+    errors = _args(plan, stage="c2")
+    assert any("action map rejects google_bigquery_dataset.soak" in error for error in errors)
+
+
+@pytest.mark.parametrize(
     ("mutation", "apply"),
     [
         ("VM tag", _mutate_resource("google_compute_instance.soak_airflow[0]", ("tags",), ["public-admin"])),
         ("VM provenance SHA", _mutate_resource("google_compute_instance.soak_airflow[0]", ("metadata", "dataforge-head-sha"), "b" * 40)),
+        ("VM unexpected metadata key", _mutate_resource("google_compute_instance.soak_airflow[0]", ("metadata", "user-data"), "unexpected")),
+        ("VM unexpected label", _mutate_resource("google_compute_instance.soak_airflow[0]", ("labels", "team"), "pose")),
         ("IP forwarding", _mutate_resource("google_compute_instance.soak_airflow[0]", ("can_ip_forward",), True)),
         ("Secure Boot", _mutate_resource("google_compute_instance.soak_airflow[0]", ("shielded_instance_config", 0, "enable_secure_boot"), False)),
         ("vTPM", _mutate_resource("google_compute_instance.soak_airflow[0]", ("shielded_instance_config", 0, "enable_vtpm"), False)),

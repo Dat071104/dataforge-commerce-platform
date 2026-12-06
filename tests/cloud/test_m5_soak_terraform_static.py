@@ -146,9 +146,10 @@ def test_f4_f8_f10_f11_f12_soak_terraform_hardening() -> None:
     assert "roles/storage.objectViewer" in iam_tf
     assert '"run.jobs.run"' in iam_tf
     assert '"run.executions.get"' in iam_tf
-    assert '"run.executions.list"' in iam_tf
+    assert '"run.executions.list"' not in iam_tf
     assert '"run.operations.get"' not in iam_tf
-    assert "var.enable_weather_overrides_for_drill" in iam_tf
+    assert "run.jobs.runWithOverrides" not in iam_tf
+    assert "enable_weather_overrides_for_drill" not in (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
 
     net_tf = (SOAK_TF / "network_vm.tf").read_text(encoding="utf-8")
     nat_block = _extract_resource_block(net_tf, "google_compute_router_nat", "soak")
@@ -750,6 +751,15 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     # Valid stage (c2) runtime with real digests, disabled alerts, temp writer explicitly deleted, no schedule
     data_disk_link = "https://www.googleapis.com/compute/v1/projects/demo-project/zones/us-central1-a/disks/dataforge-m5-data-m5token1"
     r_timestamp = "2027-01-01T00:00:00Z"
+    m5_labels = {
+        "managed_by": "terraform",
+        "phase": "m5",
+        "project": "dataforge",
+        "purpose": "soak",
+        "synthetic": "true",
+        "team": "dataforge",
+        "ttl": "2027-01-01",
+    }
     stage_c2_ok = {
         "resource_changes": [
             {
@@ -770,7 +780,7 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             {
                 "address": "google_storage_bucket.soak_data[0]",
                 "type": "google_storage_bucket",
-                "change": {"actions": ["no-op"], "after": {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1"}},
+                "change": {"actions": ["no-op"], "after": {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1", "labels": m5_labels}},
             },
             {
                 "address": "google_compute_instance.soak_airflow[0]",
@@ -779,6 +789,7 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                     "actions": ["update"],
                     "after": {
                         "machine_type": "e2-standard-2",
+                        "labels": m5_labels,
                         "tags": ["dataforge-m5-m5token1"],
                         "can_ip_forward": False,
                         "attached_disk": [{"device_name": "dataforge-soak-data", "source": data_disk_link}],
@@ -840,7 +851,7 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                         "name": "projects/demo-project/roles/m5WeatherRunm5token1",
                         "role_id": "m5WeatherRunm5token1",
                         "project": "demo-project",
-                        "permissions": ["run.jobs.run", "run.executions.get", "run.executions.list"],
+                        "permissions": ["run.jobs.run", "run.executions.get"],
                     },
                 },
             },
