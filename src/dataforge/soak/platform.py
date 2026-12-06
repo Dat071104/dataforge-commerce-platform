@@ -136,7 +136,7 @@ def parse_validated_recovery_business_date(
     soak_end_date: date | None = None,
     today_ict: date | None = None,
 ) -> date | None:
-    """Validate optional manual recovery_business_date inside [T0, E) and strictly in the past."""
+    """Validate optional manual recovery_business_date inside [T0-1, E-1) and strictly in the past."""
     if raw_value is None:
         return None
     normalized_type = run_type.strip().lower() or "manual"
@@ -154,15 +154,18 @@ def parse_validated_recovery_business_date(
     except ValueError as exc:
         raise ValueError(f"recovery_business_date is not a valid calendar date: {raw_value!r}") from exc
 
-    window_end = (
+    resolved_end = (
         soak_end_date
         if soak_end_date is not None
         else soak_start_date + timedelta(days=SOAK_WINDOW_DAYS)
     )
-    if parsed < soak_start_date or parsed >= window_end:
+    # Scheduled day D_k in [T0, E) processes business_date = D_k - 1, so valid business dates span [T0-1, E-1).
+    window_start = soak_start_date - timedelta(days=1)
+    window_end = resolved_end - timedelta(days=1)
+    if parsed < window_start or parsed >= window_end:
         raise ValueError(
-            f"recovery_business_date {parsed.isoformat()} is outside soak window "
-            f"[{soak_start_date.isoformat()}, {window_end.isoformat()})"
+            f"recovery_business_date {parsed.isoformat()} is outside soak business-date window "
+            f"[{window_start.isoformat()}, {window_end.isoformat()})"
         )
     current_ict = today_ict or datetime.now(ZoneInfo(SOAK_TIMEZONE)).date()
     if parsed >= current_ict:

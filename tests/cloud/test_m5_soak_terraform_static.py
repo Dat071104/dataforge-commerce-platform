@@ -1570,6 +1570,7 @@ def test_c1_build_images_script_static_exit_trap_bounded_selftest_and_behavior(t
     assert 'airflow db migrate && airflow dags test dataforge_daily_platform' in bootstrap_text
     assert "dry_run" in bootstrap_text
     assert '"down", "--remove-orphans", "--volumes"' in bootstrap_text
+    assert 'docker compose -p "$project_name" -f "$compose_file" -f "$override_file" --project-directory "$compose_dir" down --remove-orphans --volumes' in text
     assert '"self_test": "PASS" if st_rc == 0 else "FAIL"' in text
     assert '"secrets_validation": "SECRETS_FORMAT_OK" if vs_rc == 0 else "SECRETS_FORMAT_FAIL"' in text
     assert '"status": "BUILD_SUCCEEDED" if overall_ok else "SELF_TEST_FAILED"' in text

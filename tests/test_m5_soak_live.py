@@ -763,8 +763,10 @@ def test_weather_execution_gate_requires_stage_d_or_explicit_manual_smoke(
     assert len(http.posts) == 1
 
 
+@pytest.mark.parametrize("target_business_date", ("2026-12-04", "2026-12-17"))
 def test_manual_recovery_business_date_trigger_without_logical_date(
     monkeypatch: pytest.MonkeyPatch,
+    target_business_date: str,
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
@@ -786,12 +788,12 @@ def test_manual_recovery_business_date_trigger_without_logical_date(
 
     context = {
         "dag_run": SimpleNamespace(
-            run_id="manual_recovery_2026-12-18_20261220T033000Z",
+            run_id=f"manual_recovery_{target_business_date}_20261220T033000Z",
             run_type="manual",
             conf={
                 "dry_run": False,
                 "is_recovery": True,
-                "recovery_business_date": "2026-12-18",
+                "recovery_business_date": target_business_date,
                 "allow_off_slo_diagnostic": True,
                 "dq_mode": "warn",
             },
@@ -809,7 +811,7 @@ def test_manual_recovery_business_date_trigger_without_logical_date(
     spec = captured["tasks"]["resolve_soak_run"].fn()
 
     assert spec["dry_run"] is False
-    assert spec["business_date"] == "2026-12-18"
+    assert spec["business_date"] == target_business_date
     assert spec["logical_date"] == "2026-12-20"
     assert spec["run_classification"] == "RECOVERY"
     assert spec["slo_qualifying"] is False
@@ -838,13 +840,13 @@ def test_manual_recovery_business_date_trigger_without_logical_date(
         ),
         (
             "manual",
-            {"is_recovery": True, "recovery_business_date": "2026-12-04"},
-            "outside soak window",
+            {"is_recovery": True, "recovery_business_date": "2026-12-03"},
+            "outside soak business-date window",
         ),
         (
             "manual",
-            {"is_recovery": True, "recovery_business_date": "2026-12-19"},
-            "outside soak window",
+            {"is_recovery": True, "recovery_business_date": "2026-12-18"},
+            "outside soak business-date window",
         ),
         (
             "manual",
