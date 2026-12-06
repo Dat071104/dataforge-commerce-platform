@@ -16,11 +16,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 
 REGION = "us-central1"
 DEFAULT_SOAK_START_DATE = "2026-12-05"
+SELFTEST_DIAGNOSTIC_LIMIT = 4096
 METADATA_ROOT = "http://metadata.google.internal/computeMetadata/v1"
 COMPOSE_FILE = Path("/opt/dataforge/airflow_vm/m5_soak/compose.soak.yaml")
 DATA_MOUNT = Path("/mnt/disks/dataforge-soak-data")
@@ -309,6 +311,104 @@ def _compose_argv(
     return command
 
 
+def _redact_selftest_output(
+    text: str,
+    *,
+    secret_values: Mapping[str, str] | None = None,
+    run_token: str = "",
+) -> str:
+    """Scrub throwaway secrets, run tokens, and credential URLs from selftest diagnostics."""
+    cleaned = text
+    literals: list[str] = []
+    if secret_values:
+        for val in secret_values.values():
+            if val:
+                literals.append(val)
+                encoded = urllib.parse.quote(val, safe="")
+                if encoded != val:
+                    literals.append(encoded)
+    for literal in sorted(set(literals), key=len, reverse=True):
+        cleaned = cleaned.replace(literal, "[REDACTED_SECRET]")
+    if run_token:
+        cleaned = cleaned.replace(run_token, "[REDACTED_TOKEN]")
+    for pattern, repl in (
+        (re.compile(r"(?i)(://[^:/@\s]+:)([^@\s]+)(@)"), r"\1[REDACTED]\3"),
+        (re.compile(r"(?i)(Authorization\s*:\s*Bearer)\s+\S+"), r"\1 [REDACTED]"),
+        (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}"), "Bearer [REDACTED]"),
+        (re.compile(r"\bya29\.[A-Za-z0-9._-]+"), "[REDACTED_GCP_TOKEN]"),
+        (
+            re.compile(
+                r"(?i)\b(access_token|token|password|secret|fernet(?:_key)?)\b(\s*[=:]\s*)(\S+)"
+            ),
+            r"\1\2[REDACTED]",
+        ),
+    ):
+        cleaned = pattern.sub(repl, cleaned)
+    return cleaned
+
+
+def _capture_compose_output(
+    args: list[str],
+    env: dict[str, str],
+    *,
+    compose_file: Path | None = None,
+    override_file: Path | None = None,
+    project_name: str | None = None,
+) -> str:
+    command = _compose_argv(
+        args,
+        compose_file=compose_file,
+        override_file=override_file,
+        project_name=project_name,
+    )
+    try:
+        result = subprocess.run(command, check=False, env=env, capture_output=True, text=True)
+    except OSError as exc:
+        return f"<compose diagnostic error: {type(exc).__name__}>"
+    chunks = [part for part in (result.stdout, result.stderr) if part]
+    combined = "\n".join(chunks).strip()
+    if result.returncode:
+        prefix = f"(rc={result.returncode})"
+        return f"{prefix}\n{combined}".strip() if combined else prefix
+    return combined
+
+
+def _emit_selftest_diagnostics(
+    *,
+    failure_detail: str,
+    env: dict[str, str],
+    compose_file: Path,
+    override_file: Path | None,
+    project_name: str | None,
+    secret_values: Mapping[str, str],
+    run_token: str,
+) -> None:
+    sections = [failure_detail] if failure_detail else []
+    for label, sub_args in (
+        ("compose ps -a", ["ps", "-a"]),
+        ("compose logs --no-color --tail 80", ["logs", "--no-color", "--tail", "80"]),
+    ):
+        output = _capture_compose_output(
+            sub_args,
+            env,
+            compose_file=compose_file,
+            override_file=override_file,
+            project_name=project_name,
+        )
+        if output:
+            sections.append(f"=== {label} ===\n{output}")
+    raw_report = "\n".join(sections).strip()
+    if not raw_report:
+        return
+    redacted = _redact_selftest_output(
+        raw_report,
+        secret_values=secret_values,
+        run_token=run_token,
+    )
+    bounded = redacted[-SELFTEST_DIAGNOSTIC_LIMIT:]
+    print(f"--- SELFTEST DIAGNOSTICS (REDACTED) ---\n{bounded}", file=sys.stderr, flush=True)
+
+
 def _run_compose(
     args: list[str],
     env: dict[str, str],
@@ -317,7 +417,8 @@ def _run_compose(
     compose_file: Path | None = None,
     override_file: Path | None = None,
     project_name: str | None = None,
-) -> None:
+    capture_failure_output: bool = False,
+) -> str:
     command = _compose_argv(
         args,
         compose_file=compose_file,
@@ -326,14 +427,27 @@ def _run_compose(
     )
     if persistent:
         returncode = subprocess.run(command, check=False, env=env).returncode
+        stdout = ""
+        stderr = ""
     else:
-        returncode = subprocess.run(command, check=False, env=env, capture_output=True, text=True).returncode
+        result = subprocess.run(command, check=False, env=env, capture_output=True, text=True)
+        returncode = result.returncode
+        stdout = result.stdout or ""
+        stderr = result.stderr or ""
     if returncode:
+        if capture_failure_output:
+            subcommand = args[0] if args else "compose"
+            detail = "\n".join(part for part in (stdout, stderr) if part).strip()
+            msg = f"Soak Compose {subcommand} failed (exit {returncode})"
+            if detail:
+                raise SoakBootstrapError(f"{msg}\n{detail[-SELFTEST_DIAGNOSTIC_LIMIT:]}")
+            raise SoakBootstrapError(msg)
         raise SoakBootstrapError(
             f"Soak Compose command failed (exit {returncode}); output suppressed"
         )
     if persistent:
         raise SoakBootstrapError("Soak Compose runtime exited unexpectedly")
+    return stdout
 
 
 def _wait_for_postgres(
@@ -344,7 +458,20 @@ def _wait_for_postgres(
     project_name: str | None = None,
 ) -> None:
     command = _compose_argv(
-        ["exec", "--no-TTY", "postgres", "pg_isready", "-U", "airflow", "-d", "airflow"],
+        [
+            "exec",
+            "--no-tty",
+            "postgres",
+            "pg_isready",
+            "-h",
+            "127.0.0.1",
+            "-p",
+            "5432",
+            "-U",
+            "airflow",
+            "-d",
+            "airflow",
+        ],
         compose_file=compose_file,
         override_file=override_file,
         project_name=project_name,
@@ -439,6 +566,8 @@ def _execute_bootstrap_stack(
     project_name: str | None = None,
     post_init_command: list[str] | None = None,
     cleanup_on_success: bool = False,
+    selftest_diagnostics: bool = False,
+    run_token: str = "",
 ) -> None:
     """Write validated secrets and run the ordered PG16 + Airflow Compose sequence."""
     _validate_secrets(secret_values)
@@ -451,6 +580,7 @@ def _execute_bootstrap_stack(
             compose_file=compose_file,
             override_file=override_file,
             project_name=project_name,
+            capture_failure_output=selftest_diagnostics,
         )
         _wait_for_postgres(
             runtime_env,
@@ -459,11 +589,12 @@ def _execute_bootstrap_stack(
             project_name=project_name,
         )
         _run_compose(
-            ["run", "--rm", "--no-deps", "--no-build", "airflow-init"],
+            ["run", "--rm", "--no-deps", "airflow-init"],
             runtime_env,
             compose_file=compose_file,
             override_file=override_file,
             project_name=project_name,
+            capture_failure_output=selftest_diagnostics,
         )
         if post_init_command is not None:
             _run_compose(
@@ -472,6 +603,7 @@ def _execute_bootstrap_stack(
                 compose_file=compose_file,
                 override_file=override_file,
                 project_name=project_name,
+                capture_failure_output=selftest_diagnostics,
             )
         else:
             _run_compose(
@@ -491,7 +623,17 @@ def _execute_bootstrap_stack(
                 override_file=override_file,
                 project_name=project_name,
             )
-    except SoakBootstrapError:
+    except SoakBootstrapError as exc:
+        if selftest_diagnostics:
+            _emit_selftest_diagnostics(
+                failure_detail=str(exc),
+                env=runtime_env,
+                compose_file=compose_file,
+                override_file=override_file,
+                project_name=project_name,
+                secret_values=secret_values,
+                run_token=run_token,
+            )
         try:
             _run_compose(
                 down_args,
@@ -502,6 +644,9 @@ def _execute_bootstrap_stack(
             )
         finally:
             _remove_secret_files(secret_dir)
+        if selftest_diagnostics:
+            summary_line = str(exc).splitlines()[0]
+            raise SoakBootstrapError(summary_line) from None
         raise
     if cleanup_on_success:
         try:
@@ -613,7 +758,6 @@ def _build_dry_run_dag_test_command(logical_date_iso: str) -> list[str]:
         "run",
         "--rm",
         "--no-deps",
-        "--no-build",
         "--entrypoint",
         "bash",
         "airflow-scheduler",
@@ -719,6 +863,8 @@ def _selftest(argv: list[str] | None = None) -> None:
             project_name=args.project_name,
             post_init_command=_build_dry_run_dag_test_command(args.dag_logical_date),
             cleanup_on_success=True,
+            selftest_diagnostics=True,
+            run_token=run_token,
         )
     finally:
         secret_values.clear()

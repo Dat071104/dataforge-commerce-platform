@@ -1,0 +1,60 @@
+# Verified CLI flag allowlist for pinned docker-compose-plugin 2.40.3
+# (2.40.3-1~debian.12~bookworm).
+# Sources:
+#   - `docker compose --help` and `docker compose <subcommand> --help` on Compose v2
+#   - Official Docker Compose CLI reference (https://docs.docker.com/reference/cli/docker/compose/):
+#     - `up` supports --no-build, --detach, --remove-orphans, --no-deps, --abort-on-container-exit
+#     - `run` does NOT support --no-build; supports --rm, --no-deps, --entrypoint, -T/--no-tty, --pull
+#     - `exec` documents -T, --no-tty
+#     - `down` supports --remove-orphans, -v/--volumes
+#     - `ps` supports -a, --all
+#     - `logs` supports --no-color, -n/--tail
+top_level_value_flags:
+  - --project-name
+  - -p
+  - --file
+  - -f
+  - --project-directory
+
+top_level_bool_flags: []
+
+subcommands:
+  up:
+    bool_flags:
+      - -d
+      - --detach
+      - --remove-orphans
+      - --no-build
+      - --no-deps
+      - --abort-on-container-exit
+    value_flags: []
+  run:
+    bool_flags:
+      - --rm
+      - --no-deps
+      - -T
+      - --no-tty
+    value_flags:
+      - --entrypoint
+  exec:
+    bool_flags:
+      - -T
+      - --no-tty
+    value_flags: []
+  down:
+    bool_flags:
+      - --remove-orphans
+      - -v
+      - --volumes
+    value_flags: []
+  ps:
+    bool_flags:
+      - -a
+      - --all
+    value_flags: []
+  logs:
+    bool_flags:
+      - --no-color
+    value_flags:
+      - -n
+      - --tail

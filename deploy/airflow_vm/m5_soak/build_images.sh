@@ -1035,6 +1035,7 @@ PY
   fi
   if [[ "$self_test_rc" -ne 0 ]]; then
     _CURRENT_STEP="self_test"
+    python3 -c 'import json, sys; tail = json.loads(open(sys.argv[1], encoding="utf-8").read()).get("self_test_log_tail", ""); print("SELF_TEST_LOG_TAIL_BEGIN\n" + tail + "\nSELF_TEST_LOG_TAIL_END") if tail else None' "$receipt_file" || true
     echo "SELF_TEST_FAILED rc=${self_test_rc} airflow_image=${airflow_digest_ref} weather_image=${weather_digest_ref} receipt_uri=${receipt_uri}"
     return 1
   fi
