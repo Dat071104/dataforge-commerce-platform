@@ -23,6 +23,12 @@ from pathlib import Path
 REGION = "us-central1"
 DEFAULT_SOAK_START_DATE = "2026-12-05"
 SELFTEST_DIAGNOSTIC_LIMIT = 4096
+SELFTEST_ERROR_TAIL_LIMIT = 2560
+SELFTEST_PS_TAIL_LIMIT = 512
+SELFTEST_LOGS_TAIL_LIMIT = 1024
+SELFTEST_ERROR_MAX_LINES = 45
+SELFTEST_PS_MAX_LINES = 15
+SELFTEST_LOGS_MAX_LINES = 50
 METADATA_ROOT = "http://metadata.google.internal/computeMetadata/v1"
 COMPOSE_FILE = Path("/opt/dataforge/airflow_vm/m5_soak/compose.soak.yaml")
 DATA_MOUNT = Path("/mnt/disks/dataforge-soak-data")
@@ -347,6 +353,21 @@ def _redact_selftest_output(
     return cleaned
 
 
+def _decode_process_output(raw: str | bytes | bytearray | None) -> str:
+    if raw is None:
+        return ""
+    if isinstance(raw, (bytes, bytearray)):
+        return bytes(raw).decode("utf-8", errors="replace")
+    return raw
+
+
+def _bound_diagnostic_section(text: str, *, max_chars: int, max_lines: int) -> str:
+    if not text:
+        return ""
+    lines = text.splitlines()[-max_lines:]
+    return "\n".join(lines)[-max_chars:]
+
+
 def _capture_compose_output(
     args: list[str],
     env: dict[str, str],
@@ -362,10 +383,17 @@ def _capture_compose_output(
         project_name=project_name,
     )
     try:
-        result = subprocess.run(command, check=False, env=env, capture_output=True, text=True)
+        result = subprocess.run(command, check=False, env=env, capture_output=True)
     except OSError as exc:
         return f"<compose diagnostic error: {type(exc).__name__}>"
-    chunks = [part for part in (result.stdout, result.stderr) if part]
+    chunks = [
+        part
+        for part in (
+            _decode_process_output(result.stdout),
+            _decode_process_output(result.stderr),
+        )
+        if part
+    ]
     combined = "\n".join(chunks).strip()
     if result.returncode:
         prefix = f"(rc={result.returncode})"
@@ -383,10 +411,29 @@ def _emit_selftest_diagnostics(
     secret_values: Mapping[str, str],
     run_token: str,
 ) -> None:
-    sections = [failure_detail] if failure_detail else []
-    for label, sub_args in (
-        ("compose ps -a", ["ps", "-a"]),
-        ("compose logs --no-color --tail 80", ["logs", "--no-color", "--tail", "80"]),
+    sections: list[str] = []
+    if failure_detail:
+        redacted_err = _redact_selftest_output(
+            failure_detail,
+            secret_values=secret_values,
+            run_token=run_token,
+        )
+        bounded_err = _bound_diagnostic_section(
+            redacted_err,
+            max_chars=SELFTEST_ERROR_TAIL_LIMIT,
+            max_lines=SELFTEST_ERROR_MAX_LINES,
+        )
+        if bounded_err:
+            sections.append(bounded_err)
+
+    for label, sub_args, max_chars, max_lines in (
+        ("compose ps -a", ["ps", "-a"], SELFTEST_PS_TAIL_LIMIT, SELFTEST_PS_MAX_LINES),
+        (
+            "compose logs --no-color --tail 80",
+            ["logs", "--no-color", "--tail", "80"],
+            SELFTEST_LOGS_TAIL_LIMIT,
+            SELFTEST_LOGS_MAX_LINES,
+        ),
     ):
         output = _capture_compose_output(
             sub_args,
@@ -396,17 +443,23 @@ def _emit_selftest_diagnostics(
             project_name=project_name,
         )
         if output:
-            sections.append(f"=== {label} ===\n{output}")
-    raw_report = "\n".join(sections).strip()
-    if not raw_report:
+            redacted_out = _redact_selftest_output(
+                output,
+                secret_values=secret_values,
+                run_token=run_token,
+            )
+            bounded_out = _bound_diagnostic_section(
+                redacted_out,
+                max_chars=max_chars,
+                max_lines=max_lines,
+            )
+            if bounded_out:
+                sections.append(f"=== {label} ===\n{bounded_out}")
+
+    report = "\n".join(sections).strip()
+    if not report:
         return
-    redacted = _redact_selftest_output(
-        raw_report,
-        secret_values=secret_values,
-        run_token=run_token,
-    )
-    bounded = redacted[-SELFTEST_DIAGNOSTIC_LIMIT:]
-    print(f"--- SELFTEST DIAGNOSTICS (REDACTED) ---\n{bounded}", file=sys.stderr, flush=True)
+    print(f"--- SELFTEST DIAGNOSTICS (REDACTED) ---\n{report}", file=sys.stderr, flush=True)
 
 
 def _run_compose(
@@ -429,18 +482,23 @@ def _run_compose(
         returncode = subprocess.run(command, check=False, env=env).returncode
         stdout = ""
         stderr = ""
+    elif capture_failure_output:
+        raw_result = subprocess.run(command, check=False, env=env, capture_output=True)
+        returncode = raw_result.returncode
+        stdout = _decode_process_output(raw_result.stdout)
+        stderr = _decode_process_output(raw_result.stderr)
     else:
-        result = subprocess.run(command, check=False, env=env, capture_output=True, text=True)
-        returncode = result.returncode
-        stdout = result.stdout or ""
-        stderr = result.stderr or ""
+        text_result = subprocess.run(command, check=False, env=env, capture_output=True, text=True)
+        returncode = text_result.returncode
+        stdout = _decode_process_output(text_result.stdout)
+        stderr = _decode_process_output(text_result.stderr)
     if returncode:
         if capture_failure_output:
             subcommand = args[0] if args else "compose"
             detail = "\n".join(part for part in (stdout, stderr) if part).strip()
             msg = f"Soak Compose {subcommand} failed (exit {returncode})"
             if detail:
-                raise SoakBootstrapError(f"{msg}\n{detail[-SELFTEST_DIAGNOSTIC_LIMIT:]}")
+                raise SoakBootstrapError(f"{msg}\n{detail[-SELFTEST_ERROR_TAIL_LIMIT:]}")
             raise SoakBootstrapError(msg)
         raise SoakBootstrapError(
             f"Soak Compose command failed (exit {returncode}); output suppressed"
@@ -625,15 +683,22 @@ def _execute_bootstrap_stack(
             )
     except SoakBootstrapError as exc:
         if selftest_diagnostics:
-            _emit_selftest_diagnostics(
-                failure_detail=str(exc),
-                env=runtime_env,
-                compose_file=compose_file,
-                override_file=override_file,
-                project_name=project_name,
-                secret_values=secret_values,
-                run_token=run_token,
-            )
+            try:
+                _emit_selftest_diagnostics(
+                    failure_detail=str(exc),
+                    env=runtime_env,
+                    compose_file=compose_file,
+                    override_file=override_file,
+                    project_name=project_name,
+                    secret_values=secret_values,
+                    run_token=run_token,
+                )
+            except Exception as diag_exc:
+                print(
+                    f"Selftest diagnostics capture failed ({type(diag_exc).__name__})",
+                    file=sys.stderr,
+                    flush=True,
+                )
         try:
             _run_compose(
                 down_args,
