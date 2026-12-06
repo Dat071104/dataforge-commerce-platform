@@ -4,8 +4,8 @@
 #   - `docker compose --help` and `docker compose <subcommand> --help` on Compose v2
 #   - Official Docker Compose CLI reference (https://docs.docker.com/reference/cli/docker/compose/):
 #     - `up` supports --no-build, --detach, --remove-orphans, --no-deps, --abort-on-container-exit
-#     - `run` does NOT support --no-build; supports --rm, --no-deps, --entrypoint, -T/--no-tty, --pull
-#     - `exec` documents -T, --no-tty
+#     - `run` does NOT support --no-build; supports --rm, --no-deps, --entrypoint, -T, --pull
+#     - `exec` supports -T (disables pseudo-TTY allocation across Compose v2 and v5)
 #     - `down` supports --remove-orphans, -v/--volumes
 #     - `ps` supports -a, --all
 #     - `logs` supports --no-color, -n/--tail
@@ -32,14 +32,11 @@ subcommands:
     bool_flags:
       - --rm
       - --no-deps
-      - -T
-      - --no-tty
     value_flags:
       - --entrypoint
   exec:
     bool_flags:
       - -T
-      - --no-tty
     value_flags: []
   down:
     bool_flags:

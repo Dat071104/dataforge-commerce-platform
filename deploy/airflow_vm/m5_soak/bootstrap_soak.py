@@ -460,7 +460,7 @@ def _wait_for_postgres(
     command = _compose_argv(
         [
             "exec",
-            "--no-tty",
+            "-T",
             "postgres",
             "pg_isready",
             "-h",

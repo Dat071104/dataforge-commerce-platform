@@ -201,8 +201,7 @@ def test_m5_compose_argvs_match_pinned_2_40_3_allowlist(
         if subcommand == "run":
             assert "--no-build" not in sub_flags
         if subcommand == "exec":
-            assert "--no-TTY" not in sub_flags
-            assert "--no-tty" in sub_flags
+            assert "-T" in sub_flags
             assert ["-h", "127.0.0.1", "-p", "5432"] == remainder[2:6]
 
     assert seen_subcommands == {"up", "run", "exec", "down", "ps", "logs"}
