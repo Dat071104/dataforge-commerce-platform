@@ -99,6 +99,17 @@ _STAGE_D_EXTRA_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     )
 )
 
+_STAGE_D_TTL_LABEL_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r'^google_bigquery_dataset\.soak\["m_soak_(raw|core|marts|dq)"\]$',
+        r'^google_bigquery_dataset\.ci_pr\["dbt_ci_pr_[0-9]+"\]$',
+        r"^google_storage_bucket\.soak_data\[0\]$",
+        r"^google_artifact_registry_repository\.soak\[0\]$",
+        r'^google_secret_manager_secret\.soak\["(fernet|metadata_db_password|admin_password|source_db_password)"\]$',
+    )
+)
+
 _C1R_ALLOWED_METADATA_KEYS: frozenset[str] = frozenset(
     {
         "startup-script",
@@ -142,6 +153,22 @@ def _is_address_allowed_for_stage(address: str, stage: str) -> bool:
 
 def _matches_any(address: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
     return any(pattern.fullmatch(address) is not None for pattern in patterns)
+
+
+def _stage_d_ttl_label_resource(address: str) -> bool:
+    return _matches_any(address, _STAGE_D_TTL_LABEL_PATTERNS)
+
+
+def _m5_common_labels(ttl_date: str, *, purpose: str = "soak") -> dict[str, str]:
+    return {
+        "managed_by": "terraform",
+        "phase": "m5",
+        "project": "dataforge",
+        "purpose": purpose,
+        "synthetic": "true",
+        "team": "dataforge",
+        "ttl": ttl_date,
+    }
 
 
 def _planned_script_sha(script_path: Path, ref: str | None) -> str:
@@ -219,6 +246,8 @@ def _expected_action(address: str, stage: str) -> set[tuple[str, ...]] | None:
         return {("update",)} if address == "google_compute_instance.soak_airflow[0]" else {("no-op",)}
     if address == "google_compute_instance.soak_airflow[0]":
         return {("update",)} if stage in {"c2", "d"} else {("create",)}
+    if stage == "d" and _stage_d_ttl_label_resource(address):
+        return {("no-op",), ("update",)}
     if address == "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]":
         return {("delete",)} if stage == "c2" else ({("create",), ("no-op",)} if stage == "c1" else None)
     if _matches_any(address, _STAGE_B_PATTERNS):
@@ -307,6 +336,24 @@ def _check_plan_contract(
         token = str(metadata.get("dataforge-soak-token") or "")
         if not token or vm.get("tags") != [f"dataforge-m5-{token}"]:
             errors.append(f"{vm_addr} tags must contain only the run-scoped M5 network tag")
+        allowed_vm_metadata = {
+            "block-project-ssh-keys",
+            "dataforge-airflow-image",
+            "dataforge-head-sha",
+            "dataforge-soak-live-schedule",
+            "dataforge-soak-start-date",
+            "dataforge-soak-token",
+            "dataforge-vm-mode",
+            "dataforge-weather-cloud-enabled",
+            "enable-oslogin",
+            "serial-port-logging-enable",
+            "soak-e-timestamp",
+            "soak-r-timestamp",
+            "startup-script",
+        }
+        unexpected_metadata = sorted(set(metadata) - allowed_vm_metadata)
+        if unexpected_metadata:
+            errors.append(f"{vm_addr} metadata contains unexpected keys: {unexpected_metadata}")
         if vm.get("can_ip_forward") is not False:
             errors.append(f"{vm_addr} can_ip_forward must remain false")
         shielded = vm.get("shielded_instance_config") or []
@@ -364,8 +411,11 @@ def _check_plan_contract(
                 )
             ):
                 errors.append(f"{vm_addr} must attach the planned persistent M5 data disk")
-        if not _aware_r_timestamp(metadata.get("soak-r-timestamp")):
+        r_timestamp = metadata.get("soak-r-timestamp")
+        if not _aware_r_timestamp(r_timestamp):
             errors.append(f"{vm_addr} requires an absolute configured soak-r-timestamp")
+        elif vm.get("labels") != _m5_common_labels(str(r_timestamp)[:10]):
+            errors.append(f"{vm_addr} labels must exactly match the M5 contract and configured R date")
         if airflow_digest and metadata.get("dataforge-airflow-image") != airflow_digest:
             errors.append(f"{vm_addr} Airflow image does not match --airflow-digest")
         if not airflow_digest:
@@ -393,7 +443,43 @@ def _check_plan_contract(
 
     for address, item in ((str(i.get("address", "")), i) for i in changes):
         change = item.get("change") or {}
-        after = change.get("after") or {}
+        after: dict[str, Any] = {}
+        after_value = change.get("after")
+        if isinstance(after_value, dict):
+            after.update(after_value)
+        if _stage_d_ttl_label_resource(address):
+            vm_metadata = (after_by_address.get(vm_addr) or {}).get("metadata") or {}
+            r_timestamp = vm_metadata.get("soak-r-timestamp")
+            ttl_date = str(r_timestamp)[:10] if _aware_r_timestamp(r_timestamp) else ""
+            purpose = "ci-pr-scratch" if address.startswith("google_bigquery_dataset.ci_pr[") else "soak"
+            if after.get("labels") != _m5_common_labels(ttl_date, purpose=purpose):
+                errors.append(f"{address} labels must exactly match the M5 contract and configured R date")
+            if stage == "d" and tuple(change.get("actions") or ()) == ("update",):
+                before = change.get("before")
+                before_labels = before.get("labels") if isinstance(before, dict) else None
+                after_labels = after.get("labels")
+                if not isinstance(before_labels, dict) or not isinstance(after_labels, dict):
+                    errors.append(f"{address} stage d label update requires before/after labels")
+                else:
+                    changed_label_keys = {
+                        key
+                        for key in set(before_labels) | set(after_labels)
+                        if before_labels.get(key) != after_labels.get(key)
+                    }
+                    if changed_label_keys != {"ttl"}:
+                        errors.append(f"{address} stage d may change only the ttl label")
+                allowed_label_attrs = {"labels", "effective_labels", "terraform_labels", "label_fingerprint"}
+                before_attrs: dict[str, Any] = {}
+                before_value = change.get("before")
+                if isinstance(before_value, dict):
+                    before_attrs.update(before_value)
+                changed_attrs = sorted(
+                    key
+                    for key in set(before_attrs) | set(after)
+                    if key not in allowed_label_attrs and before_attrs.get(key) != after.get(key)
+                )
+                if changed_attrs:
+                    errors.append(f"{address} stage d label update changes non-label attributes: {changed_attrs}")
         if address == "google_compute_disk.soak_data[0]" and after.get("size") != 40:
             errors.append(f"{address} size must remain 40 GiB")
         if address == "google_storage_bucket.soak_data[0]" and after.get("force_destroy") is not False:
@@ -488,10 +574,9 @@ def _check_plan_contract(
             if set(after.get("permissions") or []) != {
                 "run.jobs.run",
                 "run.executions.get",
-                "run.executions.list",
             }:
                 errors.append(
-                    f"{address} permissions must equal run.jobs.run, run.executions.get and run.executions.list"
+                    f"{address} permissions must equal run.jobs.run and run.executions.get"
                 )
         if address == "google_project_iam_custom_role.schedule_start_stop[0]":
             if set(after.get("permissions") or []) != {"compute.instances.start", "compute.instances.stop"}:
@@ -559,7 +644,7 @@ def _check_plan_contract(
                         tuple(role_resource_change.get("actions") or ()) == ("create",)
                         and role_resource_after.get("role_id") == expected_role_id
                         and set(role_resource_after.get("permissions") or [])
-                        == {"run.jobs.run", "run.executions.get", "run.executions.list"}
+                        == {"run.jobs.run", "run.executions.get"}
                         and role_resource_after.get("project") == after.get("project")
                     )
                     if not created_same_plan or exact_reference not in role_references:

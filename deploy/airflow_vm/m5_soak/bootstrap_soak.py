@@ -330,23 +330,13 @@ def _validate_soak_vm_identity() -> tuple[str, str, str, str, str, str]:
 
 def _start() -> None:
     project_id, email, run_token, image, cloud_enabled, soak_start_date = _validate_soak_vm_identity()
-    secret_ids = secret_ids_for_token(run_token)
-    token = _access_token()
-    secret_values = {
-        env_name: _secret(token, project_id, secret_id)
-        for env_name, secret_id in secret_ids.items()
-    }
-    del token
-    _validate_secrets(secret_values)
-    _verify_filesystems()
-    _write_secret_files(secret_values)
     r_timestamp = _metadata("instance/attributes/soak-r-timestamp", optional=True)
     live_schedule = _metadata("instance/attributes/dataforge-soak-live-schedule", optional=True) or "disabled"
     head_sha = _metadata("instance/attributes/dataforge-head-sha", optional=True) or ""
     if not _HEAD_SHA_RE.fullmatch(head_sha):
         raise SoakBootstrapError("VM metadata missing a valid dataforge-head-sha")
     image_digest = "sha256:" + image.rsplit("@", 1)[-1].removeprefix("sha256:")
-    if not re.fullmatch(r"[0-9a-f]{64}", image_digest):
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
         raise SoakBootstrapError("Airflow image metadata does not contain a valid sha256 digest")
     runtime_env = _compose_environment(
         project_id=project_id,
@@ -360,6 +350,16 @@ def _start() -> None:
         head_sha=head_sha,
         image_digest=image_digest,
     )
+    secret_ids = secret_ids_for_token(run_token)
+    token = _access_token()
+    secret_values = {
+        env_name: _secret(token, project_id, secret_id)
+        for env_name, secret_id in secret_ids.items()
+    }
+    del token
+    _validate_secrets(secret_values)
+    _verify_filesystems()
+    _write_secret_files(secret_values)
     try:
         _run_compose(["up", "--detach", "--remove-orphans", "--no-build", "postgres"], runtime_env)
         _wait_for_postgres(runtime_env)

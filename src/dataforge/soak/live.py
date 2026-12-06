@@ -14,7 +14,6 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -466,48 +465,39 @@ class LiveSoakBoundaries:
             raise SoakBoundaryError(f"M5 weather manifest must be an object: {object_name}")
         return value
 
-    def _list_weather_executions(
-        self, *, job_name: str, submitted_at: str, headers: dict[str, str], http: Any
-    ) -> list[dict[str, Any]]:
-        from datetime import datetime
-
-        base_url = (
-            f"https://run.googleapis.com/v2/projects/{self.project_id}"
-            f"/locations/{self.region}/jobs/{job_name}/executions"
-        )
-        page_token: str | None = None
-        candidates: list[dict[str, Any]] = []
-        submitted_time = datetime.fromisoformat(submitted_at.replace("Z", "+00:00"))
-        for _ in range(5):
-            params = {"pageSize": "100"}
-            if page_token:
-                params["pageToken"] = page_token
-            response = http.get(
-                f"{base_url}?{urlencode(params)}", headers=headers, timeout=20
+    def _mark_weather_manual_recovery(
+        self,
+        *,
+        object_name: str,
+        run_id: str,
+        business_date: str,
+        attempt: int,
+        reason: str,
+    ) -> None:
+        """Record an ambiguous Cloud Run submission without making a second request."""
+        document = {
+            "run_id": run_id,
+            "business_date": business_date,
+            "attempt": attempt,
+            "status": "MANUAL_RECOVERY_REQUIRED",
+            "reason": reason,
+            "marked_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        }
+        try:
+            _create_only_upload_json(
+                self._store(),
+                bucket=self.bucket_name,
+                object_name=object_name,
+                document=document,
             )
-            if getattr(response, "status_code", 500) >= 400:
-                raise SoakBoundaryError(
-                    f"Cloud Run executions.list failed ({getattr(response, 'status_code', 'err')})"
-                )
-            body = response.json()
-            for execution in body.get("executions") or []:
-                if not isinstance(execution, dict):
-                    continue
-                name = str(execution.get("name") or "")
-                created_raw = str(execution.get("createTime") or "")
-                try:
-                    created_at = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
-                except ValueError:
-                    continue
-                if _EXECUTION_NAME_RE.fullmatch(name) and created_at >= submitted_time:
-                    candidates.append(execution)
-            page_token = body.get("nextPageToken")
-            if not page_token:
-                break
-        else:
-            raise SoakBoundaryError("Cloud Run executions.list exceeded the bounded reconciliation page limit")
-        candidates.sort(key=lambda item: str(item.get("createTime") or ""))
-        return candidates
+        except SoakBoundaryError:
+            existing = self._read_weather_json(object_name)
+            if (
+                existing is None
+                or existing.get("run_id") != run_id
+                or existing.get("business_date") != business_date
+            ):
+                raise
 
     def _resolve_source_dsn(self) -> str:
         if self._source_dsn:
@@ -1142,6 +1132,17 @@ class LiveSoakBoundaries:
         }
 
     def invoke_weather_cloud_run(self, spec: dict[str, Any]) -> dict[str, Any]:
+        weather_gate_enabled = (
+            os.environ.get("DATAFORGE_WEATHER_CLOUD_ENABLED", "false").strip().lower() == "true"
+        )
+        explicit_manual_smoke = (
+            str(spec.get("run_type", "")).strip().lower() == "manual"
+            and spec.get("allow_weather_cloud_smoke") is True
+        )
+        if not weather_gate_enabled and not explicit_manual_smoke:
+            raise SoakBoundaryError(
+                "weather Cloud Run execution is disabled by the VM weather-cloud gate"
+            )
         job_name = f"m5-weather-{self.run_token}"
         validate_weather_cloud_run_job(job_name)
 
@@ -1195,9 +1196,11 @@ class LiveSoakBoundaries:
             f"manifests/weather/executions/business_date={biz_date.isoformat()}/run_id={run_id}"
         )
         submission_name = f"{execution_prefix}/submission.json"
+        manual_recovery_name = f"{execution_prefix}/manual_recovery.json"
         launch_name = f"{execution_prefix}/launch.json"
         receipt_name = f"{execution_prefix}/landing_receipt.json"
         submission_doc = self._read_weather_json(submission_name)
+        manual_recovery_doc = self._read_weather_json(manual_recovery_name)
         launch_doc = self._read_weather_json(launch_name)
         receipt_doc = self._read_weather_json(receipt_name)
         exec_name = str((launch_doc or {}).get("execution_name") or "").strip()
@@ -1215,119 +1218,203 @@ class LiveSoakBoundaries:
                 or submission_doc.get("business_date") != biz_date.isoformat()
             ):
                 raise SoakBoundaryError("existing weather submission manifest does not match this run")
-
-            is_submission_owner = False
             if submission_doc is None:
-                # Reconcile a prior version or an accepted request before creating
-                # the at-most-once submission intent for this immutable run key.
-                dispatch_time = datetime.fromisoformat(
-                    str(dispatch_doc["dispatch_created_at"]).replace("Z", "+00:00")
-                )
-                baseline_executions = self._list_weather_executions(
-                    job_name=job_name,
-                    submitted_at=(dispatch_time - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
-                    headers=headers,
-                    http=http,
-                )
-                candidates = [
-                    execution
-                    for execution in baseline_executions
-                    if datetime.fromisoformat(str(execution["createTime"]).replace("Z", "+00:00")) >= dispatch_time
-                ]
-                if candidates:
-                    exec_name = str(candidates[0]["name"])
-                else:
-                    submission_id = uuid4().hex
-                    proposed_submission = {
-                        "run_id": run_id,
-                        "business_date": biz_date.isoformat(),
-                        "submitted_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                        "submission_id": submission_id,
-                        "execution_baseline_names": [
-                            str(execution["name"]) for execution in baseline_executions
-                        ],
-                    }
-                    try:
-                        _create_only_upload_json(
-                            self._store(),
-                            bucket=self.bucket_name,
-                            object_name=submission_name,
-                            document=proposed_submission,
-                        )
-                        submission_doc = proposed_submission
-                        is_submission_owner = True
-                    except SoakBoundaryError:
-                        submission_doc = self._read_weather_json(submission_name)
-                        if submission_doc is None:
-                            raise
-                        if (
-                            submission_doc.get("run_id") != run_id
-                            or submission_doc.get("business_date") != biz_date.isoformat()
-                        ):
-                            raise SoakBoundaryError("weather submission manifest conflicts with this run")
-
-            if not exec_name and submission_doc is not None and not is_submission_owner:
-                # Cloud Run executions.list has no server-side filter parameter.
-                # Filter locally by this run's immutable submission timestamp.
-                # Never issue a second jobs.run when the prior request is ambiguous.
-                submitted_time = datetime.fromisoformat(
-                    str(submission_doc["submitted_at"]).replace("Z", "+00:00")
-                )
-                baseline_names = {
-                    str(name) for name in submission_doc.get("execution_baseline_names", [])
+                submission_doc = {
+                    "run_id": run_id,
+                    "business_date": biz_date.isoformat(),
+                    "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                 }
-                for retry_lookup in range(3):
-                    candidates = self._list_weather_executions(
-                        job_name=job_name,
-                        submitted_at=(submitted_time - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
-                        headers=headers,
-                        http=http,
+                try:
+                    _create_only_upload_json(
+                        self._store(),
+                        bucket=self.bucket_name,
+                        object_name=submission_name,
+                        document=submission_doc,
                     )
-                    candidates = [
-                        execution for execution in candidates if str(execution["name"]) not in baseline_names
-                    ]
-                    if candidates:
-                        exec_name = str(candidates[0]["name"])
-                        break
-                    if retry_lookup < 2:
-                        time.sleep(2)
-                if not exec_name:
+                except SoakBoundaryError:
+                    submission_doc = self._read_weather_json(submission_name)
+                    if submission_doc is None:
+                        raise
+                if (
+                    submission_doc.get("run_id") != run_id
+                    or submission_doc.get("business_date") != biz_date.isoformat()
+                ):
+                    raise SoakBoundaryError("weather submission manifest conflicts with this run")
+
+            if manual_recovery_doc is not None:
+                raise SoakBoundaryError(
+                    "weather submission is marked for manual recovery; refusing another jobs.run"
+                )
+
+            try_number = max(1, int(spec.get("try_number", 1) or 1))
+            for prior_attempt in range(1, try_number):
+                prior_prefix = f"{execution_prefix}/submissions/attempt={prior_attempt}"
+                prior_request = self._read_weather_json(f"{prior_prefix}/request.json")
+                prior_rejection = self._read_weather_json(f"{prior_prefix}/rejected.json")
+                if prior_request is not None and prior_rejection is None:
+                    self._mark_weather_manual_recovery(
+                        object_name=manual_recovery_name,
+                        run_id=run_id,
+                        business_date=biz_date.isoformat(),
+                        attempt=prior_attempt,
+                        reason="prior jobs.run outcome is ambiguous",
+                    )
                     raise SoakBoundaryError(
-                        "prior Cloud Run jobs.run submission is unresolved; refusing a duplicate execution"
+                        "prior jobs.run outcome is ambiguous; day marked for manual recovery"
                     )
 
-            if not exec_name and is_submission_owner:
-                # The empty request deliberately carries no task-specific overrides.
-                if submission_doc is None:
-                    raise SoakBoundaryError("weather submission intent disappeared before jobs.run")
-                active_submission = submission_doc
-                run_resp = http.post(run_url, headers=headers, json={}, timeout=30)
-                if getattr(run_resp, "status_code", 500) >= 400:
+            attempt_prefix = f"{execution_prefix}/submissions/attempt={try_number}"
+            request_name = f"{attempt_prefix}/request.json"
+            rejected_name = f"{attempt_prefix}/rejected.json"
+            attempt_request = self._read_weather_json(request_name)
+            attempt_rejection = self._read_weather_json(rejected_name)
+            if attempt_request is not None:
+                if attempt_rejection is not None:
                     raise SoakBoundaryError(
-                        f"Cloud Run jobs.run rejected ({getattr(run_resp, 'status_code', 'err')}); submission remains at-most-once"
+                        "jobs.run was rejected on this task attempt; allow Airflow to retry with a new try_number"
                     )
+                self._mark_weather_manual_recovery(
+                    object_name=manual_recovery_name,
+                    run_id=run_id,
+                    business_date=biz_date.isoformat(),
+                    attempt=try_number,
+                    reason="jobs.run request marker exists without a rejection or execution marker",
+                )
+                raise SoakBoundaryError(
+                    "jobs.run outcome is ambiguous; day marked for manual recovery"
+                )
+
+            attempt_request = {
+                "run_id": run_id,
+                "business_date": biz_date.isoformat(),
+                "attempt": try_number,
+                "request_id": uuid4().hex,
+                "requested_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            try:
+                _create_only_upload_json(
+                    self._store(),
+                    bucket=self.bucket_name,
+                    object_name=request_name,
+                    document=attempt_request,
+                )
+            except SoakBoundaryError:
+                if self._read_weather_json(request_name) is not None:
+                    self._mark_weather_manual_recovery(
+                        object_name=manual_recovery_name,
+                        run_id=run_id,
+                        business_date=biz_date.isoformat(),
+                        attempt=try_number,
+                        reason="another task attempt already claimed this jobs.run request",
+                    )
+                    raise SoakBoundaryError(
+                        "weather submission attempt is already claimed; day marked for manual recovery"
+                    )
+                raise
+
+            # The create-only request marker establishes at-most-once submission for
+            # this Airflow try_number before the API call.
+            try:
+                run_resp = http.post(run_url, headers=headers, json={}, timeout=30)
+            except Exception as exc:
+                self._mark_weather_manual_recovery(
+                    object_name=manual_recovery_name,
+                    run_id=run_id,
+                    business_date=biz_date.isoformat(),
+                    attempt=try_number,
+                    reason=f"jobs.run transport outcome is ambiguous ({type(exc).__name__})",
+                )
+                raise SoakBoundaryError(
+                    "jobs.run transport outcome is ambiguous; day marked for manual recovery"
+                ) from None
+
+            status_code = int(getattr(run_resp, "status_code", 500))
+            if 400 <= status_code < 500:
+                rejected_doc = {
+                    "run_id": run_id,
+                    "business_date": biz_date.isoformat(),
+                    "attempt": try_number,
+                    "status_code": status_code,
+                    "rejected_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                }
+                _create_only_upload_json(
+                    self._store(),
+                    bucket=self.bucket_name,
+                    object_name=rejected_name,
+                    document=rejected_doc,
+                )
+                raise SoakBoundaryError(
+                    f"Cloud Run jobs.run was definitely rejected (HTTP {status_code}); retry may submit under the same run intent"
+                )
+            if status_code >= 500:
+                self._mark_weather_manual_recovery(
+                    object_name=manual_recovery_name,
+                    run_id=run_id,
+                    business_date=biz_date.isoformat(),
+                    attempt=try_number,
+                    reason=f"jobs.run returned ambiguous server status {status_code}",
+                )
+                raise SoakBoundaryError(
+                    f"Cloud Run jobs.run outcome is ambiguous (HTTP {status_code}); day marked for manual recovery"
+                )
+
+            try:
                 op_body = run_resp.json()
-                op_metadata = op_body.get("metadata") or {}
-                exec_name = str(op_metadata.get("name") or "").strip()
-                if not exec_name:
-                    # The accepted operation is ambiguous; retries reconcile its
-                    # Execution by this intent timestamp and never call jobs.run again.
-                    submitted_time = datetime.fromisoformat(
-                        str(active_submission["submitted_at"]).replace("Z", "+00:00")
+                if not isinstance(op_body, dict):
+                    raise TypeError("operation response is not an object")
+            except Exception as exc:
+                self._mark_weather_manual_recovery(
+                    object_name=manual_recovery_name,
+                    run_id=run_id,
+                    business_date=biz_date.isoformat(),
+                    attempt=try_number,
+                    reason=f"jobs.run response could not be parsed ({type(exc).__name__})",
+                )
+                raise SoakBoundaryError(
+                    "Cloud Run jobs.run response is ambiguous; day marked for manual recovery"
+                ) from None
+            op_metadata = op_body.get("metadata") or {}
+            if not isinstance(op_metadata, dict):
+                op_metadata = {}
+            exec_name = str(op_metadata.get("name") or "").strip()
+            if not _EXECUTION_NAME_RE.fullmatch(exec_name):
+                self._mark_weather_manual_recovery(
+                    object_name=manual_recovery_name,
+                    run_id=run_id,
+                    business_date=biz_date.isoformat(),
+                    attempt=try_number,
+                    reason="jobs.run returned no valid Execution name in operation metadata",
+                )
+                raise SoakBoundaryError(
+                    "jobs.run response omitted a valid Execution name; day marked for manual recovery"
+                )
+            launch_doc = {
+                "run_id": run_id,
+                "business_date": biz_date.isoformat(),
+                "execution_name": exec_name,
+                "submission_attempt": try_number,
+            }
+            try:
+                # Persist metadata.name immediately, before polling the Execution.
+                _create_only_upload_json(
+                    self._store(),
+                    bucket=self.bucket_name,
+                    object_name=launch_name,
+                    document=launch_doc,
+                )
+            except SoakBoundaryError:
+                existing_launch = self._read_weather_json(launch_name)
+                if not existing_launch or existing_launch.get("execution_name") != exec_name:
+                    self._mark_weather_manual_recovery(
+                        object_name=manual_recovery_name,
+                        run_id=run_id,
+                        business_date=biz_date.isoformat(),
+                        attempt=try_number,
+                        reason="jobs.run succeeded but its Execution name could not be persisted",
                     )
-                    baseline_names = {
-                        str(name) for name in active_submission.get("execution_baseline_names", [])
-                    }
-                    candidates = self._list_weather_executions(
-                        job_name=job_name,
-                        submitted_at=(submitted_time - timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
-                        headers=headers,
-                        http=http,
+                    raise SoakBoundaryError(
+                        "jobs.run succeeded but its Execution marker could not be persisted; day marked for manual recovery"
                     )
-                    candidates = [
-                        execution for execution in candidates if str(execution["name"]) not in baseline_names
-                    ]
-                    exec_name = str(candidates[0]["name"]) if candidates else ""
         if not _EXECUTION_NAME_RE.fullmatch(exec_name):
             raise SoakBoundaryError(f"Cloud Run jobs.run returned unexpected execution name: {exec_name!r}")
 

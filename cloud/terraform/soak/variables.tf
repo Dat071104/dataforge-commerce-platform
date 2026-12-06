@@ -122,12 +122,6 @@ variable "temporary_ar_writer_enabled" {
   default     = false
 }
 
-variable "enable_weather_overrides_for_drill" {
-  description = "Grant run.jobs.runWithOverrides on the soak weather job only when the declared infra drill requires fixed overrides."
-  type        = bool
-  default     = false
-}
-
 variable "enable_weather_job" {
   description = "Create the isolated M5 Cloud Run v2 weather job."
   type        = bool

@@ -197,8 +197,24 @@ def dataforge_daily_platform() -> None:
         params = context.get("params", {})
         raw_logical = context.get("logical_date")
         run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled")
-        is_recovery = bool(params.get("is_recovery", False))
-        allow_off_slo_diag = bool(params.get("allow_off_slo_diagnostic", False))
+        run_conf = getattr(dag_run, "conf", None)
+        raw_recovery = (
+            run_conf.get("is_recovery")
+            if isinstance(run_conf, dict) and "is_recovery" in run_conf
+            else params.get("is_recovery", False)
+        )
+        raw_off_slo_diagnostic = (
+            run_conf.get("allow_off_slo_diagnostic")
+            if isinstance(run_conf, dict) and "allow_off_slo_diagnostic" in run_conf
+            else params.get("allow_off_slo_diagnostic", False)
+        )
+        allow_weather_smoke = (
+            run_type.strip().lower() == "manual"
+            and isinstance(run_conf, dict)
+            and run_conf.get("allow_weather_cloud_smoke") is True
+        )
+        is_recovery = raw_recovery is True
+        allow_off_slo_diag = raw_off_slo_diagnostic is True
         clock_decision = classify_soak_run(
             logical_date=raw_logical,
             run_type=run_type,
@@ -237,6 +253,8 @@ def dataforge_daily_platform() -> None:
             ),
             "dq_mode": spec.dq_mode,
             "dry_run": spec.dry_run,
+            "run_type": run_type,
+            "allow_weather_cloud_smoke": allow_weather_smoke,
             "expected_controls": {},
             "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
             "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),

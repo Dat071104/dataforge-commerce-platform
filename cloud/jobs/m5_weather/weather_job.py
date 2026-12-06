@@ -223,7 +223,7 @@ def _read_dispatch_manifest(
         blobs = list(bucket.list_blobs(prefix=prefix))
     except Exception as exc:
         raise M5WeatherJobError(f"failed to list DAG-written weather dispatch manifests: {exc}") from exc
-    candidates: list[tuple[datetime, dict[str, Any]]] = []
+    candidates: list[tuple[datetime, str, dict[str, Any]]] = []
     for blob in blobs:
         object_name = str(getattr(blob, "name", ""))
         if not object_name.endswith("/manifest.json"):
@@ -247,23 +247,23 @@ def _read_dispatch_manifest(
             raise M5WeatherJobError("dispatch manifest has an invalid dispatch_created_at") from exc
         if created_at.tzinfo is None:
             raise M5WeatherJobError("dispatch_created_at must be timezone-aware")
-        candidates.append((created_at.astimezone(timezone.utc), raw_doc))
+        candidates.append((created_at.astimezone(timezone.utc), object_name, raw_doc))
     if not candidates:
         raise M5WeatherJobError(
             "DAG-written M5 weather dispatch manifest is required; refusing to infer business_date"
         )
-    dispatch_created_at, doc = max(candidates, key=lambda pair: pair[0])
+    dispatch_created_at, selected_object_name, doc = max(candidates, key=lambda item: item[0])
     obs_date = validate_observation_date(str(doc.get("observation_date", "")), today=today)
     raw_biz = str(doc.get("business_date", ""))
     try:
         biz_date = date.fromisoformat(raw_biz)
     except ValueError as exc:
         raise M5WeatherJobError(f"invalid business_date in dispatch manifest: {raw_biz!r}") from exc
-    if object_name != dispatch_manifest_object_name(dispatch_date, biz_date, run_id):
+    run_id = str(doc["run_id"])
+    if selected_object_name != dispatch_manifest_object_name(dispatch_date, biz_date, run_id):
         raise M5WeatherJobError("dispatch manifest path must include its business_date and run_id")
     provinces = validate_provinces(doc.get("provinces") or ["HCM", "HN", "DN"])
     r_exp = parse_r_expiration(str(doc.get("r_timestamp", "")))
-    run_id = str(doc["run_id"])
     return obs_date, biz_date, provinces, r_exp, run_id, dispatch_created_at
 
 

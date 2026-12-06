@@ -479,6 +479,7 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
         access_token_fn=lambda: "fake-token",
     )
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
+    monkeypatch.setenv("DATAFORGE_WEATHER_CLOUD_ENABLED", "false")
     monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", "disabled")
     monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", project)
     monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", token)
@@ -491,7 +492,10 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     ict = __import__("zoneinfo").ZoneInfo("Asia/Ho_Chi_Minh")
     context = {
         "dag_run": SimpleNamespace(
-            run_id="manual__live_fake", run_type="manual", conf={"dry_run": False}, state="success"
+            run_id="manual__live_fake",
+            run_type="manual",
+            conf={"dry_run": False, "allow_weather_cloud_smoke": True},
+            state="success",
         ),
         "logical_date": datetime(2026, 12, 5, 9, 0, tzinfo=ict),
         "params": {"dry_run": False, "dq_mode": "warn", "allow_off_slo_diagnostic": True},
@@ -516,6 +520,7 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     assert extracted["expected_controls"] == {"commerce_orders": 1, "weather_rows": 3}
     assert weather["execution_name"].endswith("/executions/run-a")
     assert len(http.posts) == 1
+    assert http.lists == 0
     assert built["candidate_table"].startswith(f"{project}.m_soak_marts.candidate_")
     assert gated["enforced_safety_verdict"] == "PASS"
     assert gated["shadow_dq_verdict"] == "PASS"
