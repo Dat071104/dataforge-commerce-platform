@@ -578,7 +578,7 @@ def _validate_runtime_secrets() -> dict[str, str]:
                 raw_value = _secret(token, project_id, secret_id)
                 _validate_single_secret(env_name, raw_value)
                 status = "OK"
-            except SoakBootstrapError:
+            except Exception:
                 failed_ids.append(secret_id)
             finally:
                 raw_value = None
@@ -622,6 +622,32 @@ def _build_dry_run_dag_test_command(logical_date_iso: str) -> list[str]:
     ]
 
 
+def _validate_selftest_work_dir(work_dir: Path) -> Path:
+    """Refuse the real data-mount root or real PG, logs, or secret directories."""
+    resolved_work = work_dir.resolve()
+    mount_root = DATA_MOUNT.resolve()
+    protected_subtrees = (
+        SECRET_DIR.resolve(),
+        PG_DATA_DIR.resolve(),
+        AIRFLOW_LOGS_DIR.resolve(),
+    )
+    if resolved_work == mount_root or resolved_work in protected_subtrees:
+        raise SoakBootstrapError("selftest --work-dir must use an isolated throwaway directory")
+    if any(root in resolved_work.parents for root in protected_subtrees):
+        raise SoakBootstrapError("selftest --work-dir must not live inside PG, logs, or secret directories")
+    for sub_name in ("secrets", "pgdata", "airflow_logs"):
+        resolved_sub = (resolved_work / sub_name).resolve()
+        if (
+            resolved_sub == mount_root
+            or resolved_sub in protected_subtrees
+            or any(root in resolved_sub.parents for root in protected_subtrees)
+        ):
+            raise SoakBootstrapError(
+                "selftest --work-dir subdirectories must not target protected runtime directories"
+            )
+    return resolved_work
+
+
 def _selftest(argv: list[str] | None = None) -> None:
     """Exercise the real bootstrap Compose setup with throwaway secrets and fake metadata."""
     parser = argparse.ArgumentParser(prog="bootstrap_soak.py selftest")
@@ -641,10 +667,7 @@ def _selftest(argv: list[str] | None = None) -> None:
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\+00:00|Z)", args.dag_logical_date):
         raise SoakBootstrapError("selftest --dag-logical-date must use canonical UTC ISO format")
 
-    resolved_work = args.work_dir.resolve()
-    forbidden_roots = (SECRET_DIR.resolve(), PG_DATA_DIR.resolve(), AIRFLOW_LOGS_DIR.resolve(), DATA_MOUNT.resolve())
-    if resolved_work in forbidden_roots or any(root in resolved_work.parents for root in forbidden_roots):
-        raise SoakBootstrapError("selftest --work-dir must use an isolated throwaway directory")
+    resolved_work = _validate_selftest_work_dir(args.work_dir)
 
     project_id, email, run_token, image, cloud_enabled, soak_start_date, image_digest = (
         _validate_runtime_coordinates(

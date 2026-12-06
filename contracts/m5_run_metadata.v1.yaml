@@ -39,12 +39,17 @@ schema:
         logicalType: date
         physicalType: DATE
         required: true
-        description: Canonical ICT logical run date (YYYY-MM-DD).
+        description: >-
+          Canonical ICT logical run date for scheduled runs, or execution/trigger
+          ICT date for recovery runs triggered without a logical date (YYYY-MM-DD).
       - name: business_date
         logicalType: date
         physicalType: DATE
         required: true
-        description: Frozen business date (logical_date - 1 day for daily window).
+        description: >-
+          Frozen business date evaluated by the run (logical_date - 1 for daily
+          runs, or the distinct recovered business_date when triggered via
+          recovery_business_date).
       - name: run_classification
         logicalType: string
         physicalType: STRING

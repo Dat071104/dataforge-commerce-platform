@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -240,6 +241,22 @@ def test_validate_secrets_reports_only_ok_fail_and_never_leaks_secret_values(
         assert all(leaked not in env_val for env_val in bootstrap_soak.os.environ.values())
     assert not secret_dir.exists()
 
+    # N-4: unexpected non-SoakBootstrapError exception in validation still logs only OK/FAIL without leaking values.
+    unexpected_sentinel = "UNEXPECTED-EXC-SECRET-LEAK-98765"
+
+    def raise_unexpected(_env_name: str, _val: str) -> None:
+        raise RuntimeError(unexpected_sentinel)
+
+    monkeypatch.setattr(bootstrap_soak, "_request", original_request)
+    monkeypatch.setattr(bootstrap_soak, "_validate_single_secret", raise_unexpected)
+    rc_exc = bootstrap_soak.main()
+    captured_exc = capsys.readouterr()
+
+    assert rc_exc == 1
+    assert "status=FAIL" in captured_exc.out
+    for leaked in (*passwords.values(), unexpected_sentinel):
+        assert leaked not in (captured_exc.out + captured_exc.err)
+
 
 def test_selftest_entry_point_exercises_real_bootstrap_sequence_with_throwaway_inputs(
     monkeypatch: pytest.MonkeyPatch,
@@ -329,10 +346,35 @@ def test_selftest_entry_point_exercises_real_bootstrap_sequence_with_throwaway_i
     assert selftest_env["DATAFORGE_SECRET_DIR"] == (work_dir / "secrets").resolve().as_posix()
     assert selftest_env["DATAFORGE_PG_DATA_DIR"] == (work_dir / "pgdata").resolve().as_posix()
 
-    # Refuses production persistent disk directories.
-    monkeypatch.setattr(bootstrap_soak, "DATA_MOUNT", tmp_path / "prod-data")
-    monkeypatch.setattr(bootstrap_soak, "PG_DATA_DIR", tmp_path / "prod-data" / "pgdata")
-    monkeypatch.setattr(bootstrap_soak, "AIRFLOW_LOGS_DIR", tmp_path / "prod-data" / "airflow_logs")
+    # P1-K: derive the exact build_images.sh self-test path expression from build_images.sh rather than hardcoding.
+    build_script_path = Path(__file__).resolve().parents[1] / "deploy" / "airflow_vm" / "m5_soak" / "build_images.sh"
+    build_text = build_script_path.read_text(encoding="utf-8")
+    data_mount_match = re.search(r'^\s*local data_mount="([^"]+)"$', build_text, re.M)
+    work_dir_match = re.search(r'^\s*local work_dir="\$\{data_mount\}/c1_build_\$\{commit_sha:0:12\}"$', build_text, re.M)
+    selftest_dir_match = re.search(r'^\s*local self_test_dir="\$\{work_dir\}/self_test"$', build_text, re.M)
+    assert data_mount_match and work_dir_match and selftest_dir_match
+    commit_sha = "51eafab19c92c8195a51234f554efd6363620693"
+    exact_vm_mount = data_mount_match.group(1)
+    exact_script_work_dir = f"{exact_vm_mount}/c1_build_{commit_sha[:12]}/self_test"
+    # Verify against real un-monkeypatched DATA_MOUNT/PG_DATA_DIR/AIRFLOW_LOGS_DIR/SECRET_DIR constants.
+    assert bootstrap_soak._validate_selftest_work_dir(Path(exact_script_work_dir)) == Path(exact_script_work_dir).resolve()
+
+    # Also exercise full _selftest execution with fake_mount structured like build_images.sh.
+    fake_mount = tmp_path / "dataforge-soak-data"
+    fake_mount.mkdir()
+    fake_pgdata = fake_mount / "pgdata"
+    fake_logs = fake_mount / "airflow_logs"
+    fake_secrets = tmp_path / "run-airflow-secrets"
+    fake_pgdata.mkdir()
+    fake_logs.mkdir()
+    fake_secrets.mkdir()
+    monkeypatch.setattr(bootstrap_soak, "DATA_MOUNT", fake_mount)
+    monkeypatch.setattr(bootstrap_soak, "PG_DATA_DIR", fake_pgdata)
+    monkeypatch.setattr(bootstrap_soak, "AIRFLOW_LOGS_DIR", fake_logs)
+    monkeypatch.setattr(bootstrap_soak, "SECRET_DIR", fake_secrets)
+
+    build_relative_selftest = fake_mount / f"c1_build_{commit_sha[:12]}" / "self_test"
+    compose_calls.clear()
     monkeypatch.setattr(
         bootstrap_soak.sys,
         "argv",
@@ -348,13 +390,61 @@ def test_selftest_entry_point_exercises_real_bootstrap_sequence_with_throwaway_i
             "--image",
             image,
             "--head-sha",
-            "c" * 40,
+            commit_sha,
             "--work-dir",
-            bootstrap_soak.PG_DATA_DIR.as_posix(),
+            str(build_relative_selftest),
             "--compose-file",
             str(compose_file),
             "--override-file",
             str(override_file),
         ],
     )
-    assert bootstrap_soak.main() == 1
+    assert bootstrap_soak.main() == 0
+    assert len(compose_calls) == 5
+
+    # Refuses exact protected directories, subdirectories, '..' traversals, and symlinks.
+    forbidden_candidates = [
+        fake_mount,
+        fake_pgdata,
+        fake_pgdata / "nested",
+        fake_logs,
+        fake_logs / "nested",
+        fake_secrets,
+        build_relative_selftest / ".." / ".." / "pgdata",
+        build_relative_selftest / ".." / "..",
+    ]
+    symlink_target = tmp_path / "symlink_to_pgdata"
+    try:
+        symlink_target.symlink_to(fake_pgdata, target_is_directory=True)
+        forbidden_candidates.append(symlink_target)
+    except (OSError, NotImplementedError):
+        pass
+
+    for bad_dir in forbidden_candidates:
+        with pytest.raises(bootstrap_soak.SoakBootstrapError):
+            bootstrap_soak._validate_selftest_work_dir(bad_dir)
+        monkeypatch.setattr(
+            bootstrap_soak.sys,
+            "argv",
+            [
+                "bootstrap_soak.py",
+                "selftest",
+                "--project-id",
+                "example-project",
+                "--run-token",
+                "m5token1",
+                "--email",
+                "dataforge-m5-airflow-m5token1" + chr(64) + "example-project.iam.gserviceaccount.com",
+                "--image",
+                image,
+                "--head-sha",
+                commit_sha,
+                "--work-dir",
+                str(bad_dir),
+                "--compose-file",
+                str(compose_file),
+                "--override-file",
+                str(override_file),
+            ],
+        )
+        assert bootstrap_soak.main() == 1

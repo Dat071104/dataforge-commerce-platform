@@ -735,6 +735,7 @@ def test_recovery_business_date_dispatches_weather_and_preserves_original_schedu
 
     assert f"business_date=2026-12-08/run_id={spec['run_id']}/manifest.json" in weather["dispatch_manifest_uri"]
     assert metadata["business_date"] == "2026-12-08"
+    assert metadata["logical_date"] == "2026-12-12"
     assert metadata["run_classification"] == "RECOVERY"
     assert metadata["slo_qualifying"] is False
     assert metadata["is_late_recovery"] is True

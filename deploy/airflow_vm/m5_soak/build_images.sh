@@ -35,9 +35,10 @@ DOCKER_APT_LIST="/etc/apt/sources.list.d/docker.list"
 #   bundle download 3 x 120s = 6; git verify/fetch 5 + 5 = 10;
 #   airflow base pull (best-effort) 3 x 7 = 21; airflow build (BuildKit + single legacy fallback inside 45m budget) 45; airflow push 20;
 #   weather base pull (best-effort) 3 x 3 = 9; weather build (BuildKit + single legacy fallback inside 10m budget) 10; weather push 10;
-#   in-VM Option B+ runtime self-test (throwaway PG + secrets, airflow db migrate, dags test dry_run=true, compose down + rm) 20;
+#   validate-secrets (read-only Secret Manager format check) 2;
+#   in-VM Option B+ runtime self-test (throwaway PG + secrets, airflow db migrate, dags test dry_run=true, compose down + rm + fallback down) 22;
 #   docker logins 2 x 1 = 2; receipt upload 3 x 120s = 6; EXIT-trap failure receipt 3 x 120s = 6
-#   => ~207 min (< 3.5h), leaving >= 33 min margin under the 4h (240 min) max_run_duration STOP backstop.
+#   => ~211 min (< 3.6h), leaving >= 29 min margin under the 4h (240 min) max_run_duration STOP backstop.
 
 metadata() {
   curl --fail --silent --show-error --max-time 10 --retry 2 \
@@ -792,6 +793,16 @@ PY
     --soak-start-date "$soak_start_date" \
     --project-name "$project_name" \
     --dag-logical-date "${soak_start_date}T02:00:00+00:00" >"$log_file" 2>&1 || rc=$?
+
+  (
+    export AIRFLOW_IMAGE="$airflow_image"
+    export DATAFORGE_GCP_PROJECT_ID="$project_id"
+    export DATAFORGE_SOAK_TOKEN="$soak_token"
+    export DATAFORGE_SECRET_DIR="${self_test_dir}/secrets"
+    export DATAFORGE_PG_DATA_DIR="${self_test_dir}/pgdata"
+    export DATAFORGE_AIRFLOW_LOGS_DIR="${self_test_dir}/airflow_logs"
+    timeout 120 docker compose -p "$project_name" -f "$compose_file" -f "$override_file" --project-directory "$compose_dir" down --remove-orphans --volumes >/dev/null 2>&1 || true
+  )
 
   rm -rf -- "$self_test_dir"
   return "$rc"
