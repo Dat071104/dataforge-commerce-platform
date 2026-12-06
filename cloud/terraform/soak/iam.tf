@@ -102,14 +102,11 @@ resource "google_project_iam_custom_role" "weather_job_runner" {
   project     = var.project_id
   role_id     = "m5WeatherRun${var.run_token}"
   title       = "DataForge M5 weather job runner"
-  description = "Allows running the soak weather Cloud Run job and reading execution status only."
-  permissions = concat(
-    [
-      "run.jobs.run",
-      "run.executions.get",
-    ],
-    var.enable_weather_overrides_for_drill ? ["run.jobs.runWithOverrides"] : [],
-  )
+  description = "Allows running the soak weather Cloud Run job and reading its execution status only."
+  permissions = [
+    "run.jobs.run",
+    "run.executions.get",
+  ]
   stage = "GA"
 }
 

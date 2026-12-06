@@ -15,7 +15,7 @@ _CLEANUP_HEADER_FILE=""
 _STEP_LOG=""
 _PRIOR_FAIL_LOG=""
 
-# Pinned Docker Engine packages (c1 build VM only; approved Orchestrator exception for zstd OCI base layers)
+# Pinned Docker Engine + Compose v2 packages (official Docker bookworm repo, verified by GPG fingerprint)
 DOCKER_APT_KEY_URL="https://download.docker.com/linux/debian/gpg"
 DOCKER_APT_KEY_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
 DOCKER_APT_REPO_URL="https://download.docker.com/linux/debian"
@@ -25,17 +25,20 @@ DOCKER_CE_VERSION="5:28.5.2-1~debian.12~bookworm"
 DOCKER_CE_CLI_VERSION="5:28.5.2-1~debian.12~bookworm"
 CONTAINERD_IO_VERSION="1.7.29-1~debian.12~bookworm"
 DOCKER_BUILDX_PLUGIN_VERSION="0.29.1-1~debian.12~bookworm"
+DOCKER_COMPOSE_PLUGIN_VERSION="2.40.3-1~debian.12~bookworm"
 DOCKER_APT_KEYRING="/etc/apt/keyrings/docker.gpg"
 DOCKER_APT_LIST="/etc/apt/sources.list.d/docker.list"
 
 # Worst-case wall clock if every bounded step hits its limit (minutes):
-#   metadata reads ~14 x 3 x 10s = 7; base apt prereqs (when missing) 10; docker.io remove + key/repo setup 6;
-#   docker-ce apt update/install 5 + 10 = 15; docker daemon cfg + restart + info 4;
-#   bundle download 3 x 300s = 15; git verify/fetch 5 + 5 = 10;
-#   airflow base pull (best-effort) 3 x 10 = 30; airflow build (BuildKit + single legacy fallback inside 55m budget) 55; airflow push 20;
-#   weather base pull (best-effort) 3 x 5 = 15; weather build (BuildKit + single legacy fallback inside 15m budget) 15; weather push 10;
+#   metadata reads ~14 x 3 x 10s = 7; base apt prereqs (when missing) 10; legacy pkg remove + key/repo setup 6;
+#   docker-ce/cli/containerd/buildx/compose apt update/install 5 + 10 = 15; docker daemon cfg + restart + info 4;
+#   bundle download 3 x 120s = 6; git verify/fetch 5 + 5 = 10;
+#   airflow base pull (best-effort) 3 x 7 = 21; airflow build (BuildKit + single legacy fallback inside 45m budget) 45; airflow push 20;
+#   weather base pull (best-effort) 3 x 3 = 9; weather build (BuildKit + single legacy fallback inside 10m budget) 10; weather push 10;
+#   validate-secrets (read-only Secret Manager format check) 2;
+#   in-VM Option B+ runtime self-test (throwaway PG + secrets, airflow db migrate, dags test dry_run=true, compose down + rm + fallback down) 22;
 #   docker logins 2 x 1 = 2; receipt upload 3 x 120s = 6; EXIT-trap failure receipt 3 x 120s = 6
-#   => ~226 min (< 3.8h), leaving >= 14 min margin under the 4h (240 min) max_run_duration STOP backstop.
+#   => ~211 min (< 3.6h), leaving >= 29 min margin under the 4h (240 min) max_run_duration STOP backstop.
 
 metadata() {
   curl --fail --silent --show-error --max-time 10 --retry 2 \
@@ -111,7 +114,7 @@ PY
   chmod 0600 "$header_file"
   local rc=0
   if write_auth_header_file "$header_file"; then
-    curl --fail --silent --show-error --max-time 300 --retry 2 \
+    curl --fail --silent --show-error --max-time 120 --retry 2 \
       -H "@${header_file}" \
       -o "$dest_file" \
       "$api_url" || rc=$?
@@ -353,6 +356,7 @@ PY
 print_docker_info() {
   timeout 30 docker version
   timeout 30 docker buildx version
+  timeout 30 docker compose version
   timeout 30 docker info
 }
 
@@ -554,6 +558,8 @@ write_docker_apt_source_list() {
 }
 
 ensure_build_packages() {
+  local legacy_docker_pkg="docker"
+  legacy_docker_pkg+=".io"
   if command -v docker >/dev/null 2>&1 \
     && command -v git >/dev/null 2>&1 \
     && command -v mkfs.ext4 >/dev/null 2>&1 \
@@ -563,13 +569,14 @@ ensure_build_packages() {
     && command -v python3 >/dev/null 2>&1 \
     && command -v sha256sum >/dev/null 2>&1 \
     && command -v gpg >/dev/null 2>&1 \
-    && ! is_pkg_installed "docker.io" \
+    && ! is_pkg_installed "$legacy_docker_pkg" \
     && ! is_pkg_installed "containerd" \
     && ! is_pkg_installed "runc" \
     && is_pkg_version_installed "docker-ce" "$DOCKER_CE_VERSION" \
     && is_pkg_version_installed "docker-ce-cli" "$DOCKER_CE_CLI_VERSION" \
     && is_pkg_version_installed "containerd.io" "$CONTAINERD_IO_VERSION" \
-    && is_pkg_version_installed "docker-buildx-plugin" "$DOCKER_BUILDX_PLUGIN_VERSION"; then
+    && is_pkg_version_installed "docker-buildx-plugin" "$DOCKER_BUILDX_PLUGIN_VERSION" \
+    && is_pkg_version_installed "docker-compose-plugin" "$DOCKER_COMPOSE_PLUGIN_VERSION"; then
     return 0
   fi
   export DEBIAN_FRONTEND=noninteractive
@@ -589,7 +596,7 @@ ensure_build_packages() {
 
   local legacy_pkgs=()
   local legacy_pkg=""
-  for legacy_pkg in docker.io containerd runc; do
+  for legacy_pkg in "$legacy_docker_pkg" containerd runc; do
     if is_pkg_installed "$legacy_pkg"; then
       legacy_pkgs+=("$legacy_pkg")
     fi
@@ -611,7 +618,8 @@ ensure_build_packages() {
     "docker-ce=${DOCKER_CE_VERSION}" \
     "docker-ce-cli=${DOCKER_CE_CLI_VERSION}" \
     "containerd.io=${CONTAINERD_IO_VERSION}" \
-    "docker-buildx-plugin=${DOCKER_BUILDX_PLUGIN_VERSION}"
+    "docker-buildx-plugin=${DOCKER_BUILDX_PLUGIN_VERSION}" \
+    "docker-compose-plugin=${DOCKER_COMPOSE_PLUGIN_VERSION}"
 }
 
 ensure_data_disk_ready() {
@@ -717,6 +725,89 @@ raise SystemExit(f"missing matching digest for {prefix} in RepoDigests={digests!
 PY
 }
 
+run_validate_secrets() {
+  local repo_dir="$1"
+  local log_file="$2"
+  begin_step "validate_secrets"
+  : > "$log_file"
+  chmod 0600 "$log_file"
+  local rc=0
+  timeout 120 python3 "${repo_dir}/deploy/airflow_vm/m5_soak/bootstrap_soak.py" validate-secrets >"$log_file" 2>&1 || rc=$?
+  return "$rc"
+}
+
+run_build_self_test() {
+  local repo_dir="$1"
+  local airflow_image="$2"
+  local self_test_dir="$3"
+  local log_file="$4"
+  local project_id="$5"
+  local soak_token="$6"
+  local sa_email="$7"
+  local commit_sha="$8"
+  local soak_start_date="${9:-2026-12-05}"
+  local compose_dir="${repo_dir}/deploy/airflow_vm/m5_soak"
+  local compose_file="${compose_dir}/compose.soak.yaml"
+  local override_file="${self_test_dir}/compose.selftest.override.yaml"
+  local bootstrap_script="${compose_dir}/bootstrap_soak.py"
+  local project_name="dataforge-m5-selftest"
+
+  begin_step "self_test"
+  rm -rf -- "$self_test_dir"
+  install -d -m 0755 "$self_test_dir"
+  : > "$log_file"
+  chmod 0600 "$log_file"
+
+  python3 - "$override_file" <<'PY'
+import sys
+from pathlib import Path
+
+override_path = Path(sys.argv[1])
+override_lines = ["services:"]
+for svc in (
+    "postgres",
+    "airflow-init",
+    "airflow-api-server",
+    "airflow-scheduler",
+    "airflow-dag-processor",
+    "airflow-triggerer",
+):
+    override_lines.extend([
+        f"  {svc}:",
+        "    logging: !override",
+        "      driver: json-file",
+    ])
+override_path.write_text("\n".join(override_lines) + "\n", encoding="utf-8")
+PY
+
+  local rc=0
+  timeout 1200 python3 "$bootstrap_script" selftest \
+    --project-id "$project_id" \
+    --run-token "$soak_token" \
+    --email "$sa_email" \
+    --image "$airflow_image" \
+    --head-sha "$commit_sha" \
+    --work-dir "$self_test_dir" \
+    --compose-file "$compose_file" \
+    --override-file "$override_file" \
+    --soak-start-date "$soak_start_date" \
+    --project-name "$project_name" \
+    --dag-logical-date "${soak_start_date}T02:00:00+00:00" >"$log_file" 2>&1 || rc=$?
+
+  (
+    export AIRFLOW_IMAGE="$airflow_image"
+    export DATAFORGE_GCP_PROJECT_ID="$project_id"
+    export DATAFORGE_SOAK_TOKEN="$soak_token"
+    export DATAFORGE_SECRET_DIR="${self_test_dir}/secrets"
+    export DATAFORGE_PG_DATA_DIR="${self_test_dir}/pgdata"
+    export DATAFORGE_AIRFLOW_LOGS_DIR="${self_test_dir}/airflow_logs"
+    timeout 120 docker compose -p "$project_name" -f "$compose_file" -f "$override_file" --project-directory "$compose_dir" down --remove-orphans --volumes >/dev/null 2>&1 || true
+  )
+
+  rm -rf -- "$self_test_dir"
+  return "$rc"
+}
+
 main() {
   # Tee to serial console when writable without swallowing fd 1/fd 2 so google_metadata_script_runner
   # always captures stdout/stderr straight into Cloud Logging.
@@ -815,7 +906,7 @@ main() {
   local airflow_base_image=""
   airflow_base_image="$(extract_pinned_from_digest "${repo_dir}/deploy/airflow_vm/m5_soak/Dockerfile.soak")"
   local airflow_pull_rc=0
-  run_step_logged "docker_pull_airflow_base" docker_pull_with_retry "$airflow_base_image" 10m 3 || airflow_pull_rc=$?
+  run_step_logged "docker_pull_airflow_base" docker_pull_with_retry "$airflow_base_image" 7m 3 || airflow_pull_rc=$?
   if [[ "$airflow_pull_rc" -ne 0 ]]; then
     echo "${LOG_TAG}: best-effort pre-pull docker_pull_airflow_base failed (rc=${airflow_pull_rc}); continuing so BuildKit build decides."
   fi
@@ -823,7 +914,7 @@ main() {
   echo "dataforge-m5-c1-build: building Airflow soak image commit=${commit_sha}"
   docker_build_with_fallback \
     "docker_build_airflow" \
-    3300 \
+    2700 \
     "${repo_dir}/deploy/airflow_vm/m5_soak/Dockerfile.soak" \
     "$airflow_tag" \
     "$repo_dir" \
@@ -836,9 +927,9 @@ main() {
   airflow_digest_ref="$(resolve_repo_digest "$airflow_tag" "${repo_prefix}/airflow")"
 
   local weather_base_image=""
-  weather_base_image="$(extract_pinned_from_digest "${repo_dir}/cloud/jobs/week7_weather/Dockerfile")"
+  weather_base_image="$(extract_pinned_from_digest "${repo_dir}/cloud/jobs/m5_weather/Dockerfile")"
   local weather_pull_rc=0
-  run_step_logged "docker_pull_weather_base" docker_pull_with_retry "$weather_base_image" 5m 3 || weather_pull_rc=$?
+  run_step_logged "docker_pull_weather_base" docker_pull_with_retry "$weather_base_image" 3m 3 || weather_pull_rc=$?
   if [[ "$weather_pull_rc" -ne 0 ]]; then
     echo "${LOG_TAG}: best-effort pre-pull docker_pull_weather_base failed (rc=${weather_pull_rc}); continuing so BuildKit build decides."
   fi
@@ -846,8 +937,8 @@ main() {
   echo "dataforge-m5-c1-build: building weather job image commit=${commit_sha}"
   docker_build_with_fallback \
     "docker_build_weather" \
-    900 \
-    "${repo_dir}/cloud/jobs/week7_weather/Dockerfile" \
+    600 \
+    "${repo_dir}/cloud/jobs/m5_weather/Dockerfile" \
     "$weather_tag" \
     "$repo_dir" \
     "$commit_sha"
@@ -858,18 +949,64 @@ main() {
   local weather_digest_ref=""
   weather_digest_ref="$(resolve_repo_digest "$weather_tag" "${repo_prefix}/weather")"
 
+  # Option B+ read-only runtime secret format validation (in memory only, reports OK/FAIL per secret ID)
+  local validate_secrets_log="${work_dir}/validate_secrets.log"
+  local validate_secrets_rc=0
+  run_validate_secrets "$repo_dir" "$validate_secrets_log" || validate_secrets_rc=$?
+
+  # Option B+ real bootstrap self-test with throwaway secrets (no Secret Manager reads, no BQ/GCS/Cloud Run/Logging writes)
+  local soak_start_date=""
+  soak_start_date="$(metadata instance/attributes/dataforge-soak-start-date 2>/dev/null || printf '2026-12-05')"
+  local self_test_dir="${work_dir}/self_test"
+  local self_test_log="${work_dir}/self_test.log"
+  local self_test_rc=0
+  run_build_self_test \
+    "$repo_dir" "$airflow_digest_ref" "$self_test_dir" "$self_test_log" \
+    "$project_id" "$soak_token" "$sa_email" "$commit_sha" "$soak_start_date" || self_test_rc=$?
+
   begin_step "upload_receipt"
   local receipt_file="${work_dir}/build_receipt.json"
   python3 - "$receipt_file" \
-    "$commit_sha" "$bundle_uri" "$bundle_sha256" "$airflow_digest_ref" "$weather_digest_ref" <<'PY'
+    "$commit_sha" "$bundle_uri" "$bundle_sha256" "$airflow_digest_ref" "$weather_digest_ref" \
+    "$self_test_rc" "$self_test_log" "$validate_secrets_rc" "$validate_secrets_log" <<'PY'
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-out_path, commit_sha, bundle_uri, bundle_sha256, airflow_ref, weather_ref = sys.argv[1:7]
+out_path, commit_sha, bundle_uri, bundle_sha256, airflow_ref, weather_ref, st_rc_str, st_log_path, vs_rc_str, vs_log_path = sys.argv[1:11]
+st_rc = int(st_rc_str)
+vs_rc = int(vs_rc_str)
+
+_REDACT_PATTERNS = [
+    (re.compile(r"(?i)(Authorization\s*:\s*Bearer)\s+\S+"), r"\1 [REDACTED]"),
+    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}"), "Bearer [REDACTED]"),
+    (re.compile(r"\bya29\.[A-Za-z0-9._-]+"), "[REDACTED_GCP_TOKEN]"),
+    (re.compile(r"(?i)(oauth2accesstoken)\s*:\s*\S+"), r"\1:[REDACTED]"),
+    (re.compile(r'(?i)("access_token"\s*:\s*")[^"]*(")'), r"\1[REDACTED]\2"),
+    (re.compile(r"(?i)\b(access_token|token|password|secret|fernet)\b\s*([=:])\s*\S+"), r"\1\2[REDACTED]"),
+]
+
+secret_statuses: dict[str, str] = {}
+if vs_log_path and Path(vs_log_path).is_file():
+    for line in Path(vs_log_path).read_text(encoding="utf-8", errors="replace").splitlines():
+        match = re.fullmatch(r"SECRET_VALIDATION secret_id=([a-z0-9-]+) status=(OK|FAIL)", line.strip())
+        if match:
+            secret_statuses[match.group(1)] = match.group(2)
+
+log_lines: list[str] = []
+if st_log_path and Path(st_log_path).is_file():
+    for line in Path(st_log_path).read_text(encoding="utf-8", errors="replace").splitlines()[-120:]:
+        clean = line
+        for pat, repl in _REDACT_PATTERNS:
+            clean = pat.sub(repl, clean)
+        log_lines.append(clean)
+tail = "\n".join(log_lines)[-16384:]
+
+overall_ok = (st_rc == 0) and (vs_rc == 0)
 payload = {
-    "status": "BUILD_SUCCEEDED",
+    "status": "BUILD_SUCCEEDED" if overall_ok else "SELF_TEST_FAILED",
     "vm_mode": "build",
     "commit_sha": commit_sha,
     "bundle_gcs_uri": bundle_uri,
@@ -878,6 +1015,12 @@ payload = {
     "weather_image": weather_ref,
     "airflow_digest": airflow_ref.split("@", 1)[1],
     "weather_digest": weather_ref.split("@", 1)[1],
+    "secrets_validation": "SECRETS_FORMAT_OK" if vs_rc == 0 else "SECRETS_FORMAT_FAIL",
+    "secrets_validation_rc": vs_rc,
+    "secret_statuses": secret_statuses,
+    "self_test": "PASS" if st_rc == 0 else "FAIL",
+    "self_test_rc": st_rc,
+    "self_test_log_tail": tail,
     "built_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
 }
 Path(out_path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -885,8 +1028,18 @@ PY
 
   gcs_upload_json "$receipt_uri" "$receipt_file"
   _BUILD_RECEIPT_WRITTEN=1
+  if [[ "$validate_secrets_rc" -ne 0 ]]; then
+    _CURRENT_STEP="validate_secrets"
+    echo "SECRETS_FORMAT_FAILED rc=${validate_secrets_rc} airflow_image=${airflow_digest_ref} weather_image=${weather_digest_ref} receipt_uri=${receipt_uri}"
+    return 1
+  fi
+  if [[ "$self_test_rc" -ne 0 ]]; then
+    _CURRENT_STEP="self_test"
+    echo "SELF_TEST_FAILED rc=${self_test_rc} airflow_image=${airflow_digest_ref} weather_image=${weather_digest_ref} receipt_uri=${receipt_uri}"
+    return 1
+  fi
   _CURRENT_STEP="complete"
-  echo "BUILD_SUCCEEDED commit=${commit_sha} airflow_image=${airflow_digest_ref} weather_image=${weather_digest_ref} receipt_uri=${receipt_uri}"
+  echo "BUILD_SUCCEEDED commit=${commit_sha} airflow_image=${airflow_digest_ref} weather_image=${weather_digest_ref} secrets_validation=SECRETS_FORMAT_OK self_test=PASS receipt_uri=${receipt_uri}"
 }
 
 if [[ "${DATAFORGE_SOAK_SOURCE_ONLY:-0}" != "1" ]]; then

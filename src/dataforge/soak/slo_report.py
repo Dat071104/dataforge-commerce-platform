@@ -11,7 +11,10 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from dataforge.generator_v2.daily import expected_daily_order_count
+from dataforge.generator_v2.profiles import PROFILES
 from dataforge.soak.platform import compute_slo_deadline
+from dataforge.weather import CITY_LOCATIONS
 
 SOAK_WINDOW_DAYS = 14
 SLO_TARGET_GOOD_DAYS = 13
@@ -406,8 +409,15 @@ def write_illustrative_slo_chart(output_path: Path, t0_date: date = date(2026, 1
             )
 
     for row in sample_rows:
-        row["expected_controls_json"] = '{"commerce_orders":120,"weather_rows":3}'
-        row["actual_controls_json"] = '{"commerce_orders":120,"weather_rows":3}'
+        sample_day = date.fromisoformat(str(row["logical_date"])[:10])
+        # These are illustrative rows; keep their synthetic control counts aligned
+        # with the deterministic daily profile instead of implying a fixed 120.
+        controls = {
+            "commerce_orders": expected_daily_order_count(sample_day, PROFILES["daily"]),
+            "weather_rows": len(CITY_LOCATIONS),
+        }
+        row["expected_controls_json"] = json.dumps(controls, sort_keys=True)
+        row["actual_controls_json"] = json.dumps(controls, sort_keys=True)
     scorecard = evaluate_soak_scorecard(
         t0_date, sample_rows, source_kind="ILLUSTRATIVE_DRY_RUN_RENDERED"
     )

@@ -24,6 +24,7 @@ from dataforge.soak.platform import (
     validate_soak_dataset,
 )
 from dataforge.soak.slo_report import evaluate_run_completeness
+from dataforge.weather import CITY_LOCATIONS
 
 _GCP_PROJECT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 _SOAK_RUN_TOKEN_RE = re.compile(r"^[a-z0-9]{8}$")
@@ -132,7 +133,7 @@ def emit_soak_structured_log(
 
     if sink is not None:
         insert_id = hashlib.sha256(
-            f"{normalized.get('run_id', '')}:{normalized['event_type']}:{normalized['severity']}:{normalized.get('task_id', '')}".encode(
+            f"{normalized.get('run_id', '')}:{normalized['event_type']}:{normalized['severity']}:{normalized.get('task_id', '')}:{normalized.get('try_number', '')}".encode(
                 "utf-8"
             )
         ).hexdigest()[:32]
@@ -321,7 +322,6 @@ def apply_wap_publication_or_noop(
     if (
         existing_checkpoint is not None
         and existing_checkpoint.published
-        and existing_checkpoint.business_date == business_date
         and existing_checkpoint.content_hash == content_hash
     ):
         return existing_checkpoint, "NO_OP"
@@ -360,6 +360,7 @@ class MockSoakBoundaries:
     ) -> dict[str, Any]:
         commerce_rows = 0
         weather_rows = 0
+        expected_controls = dict(envelope.get("expected_controls") or {})
         job_ids: list[str] = []
         for item in upstreams:
             if not isinstance(item, dict):
@@ -367,16 +368,28 @@ class MockSoakBoundaries:
             stage = str(item.get("stage", ""))
             if stage == "commerce_incremental_extract_bronze":
                 commerce_rows = int(item.get("rows_extracted", 0))
+                raw_expected = item.get("expected_controls")
+                if isinstance(raw_expected, dict):
+                    expected_controls.update(raw_expected)
             elif stage == "weather_cloud_run":
                 weather_rows = int(item.get("weather_rows", 0))
+                raw_expected = item.get("expected_controls")
+                if isinstance(raw_expected, dict):
+                    expected_controls.update(raw_expected)
                 if item.get("job_name"):
                     job_ids.append(str(item["job_name"]))
             if item.get("job_id"):
                 job_ids.append(str(item["job_id"]))
-        expected_controls = dict(
-            envelope.get("expected_controls")
-            or {"commerce_orders": 120, "weather_rows": 3}
-        )
+        if "commerce_orders" not in expected_controls:
+            from dataforge.generator_v2.daily import expected_daily_order_count
+            from dataforge.generator_v2.profiles import PROFILES
+            from dataforge.weather import CITY_LOCATIONS
+
+            business_date = date.fromisoformat(str(envelope["business_date"]))
+            expected_controls["commerce_orders"] = expected_daily_order_count(
+                business_date, PROFILES["daily"]
+            )
+            expected_controls.setdefault("weather_rows", len(CITY_LOCATIONS))
         actual_controls = {
             "commerce_orders": commerce_rows,
             "weather_rows": weather_rows,
@@ -400,7 +413,12 @@ class MockSoakBoundaries:
         return payload
 
     def generate_daily_commerce(self, spec: dict[str, Any]) -> dict[str, Any]:
-        expected_orders = 120
+        from dataforge.generator_v2.daily import expected_daily_order_count
+        from dataforge.generator_v2.profiles import PROFILES
+
+        expected_orders = expected_daily_order_count(
+            date.fromisoformat(str(spec["business_date"])), PROFILES["daily"]
+        )
         evaluate_pre_materialization_scalar(expected_orders, source_name="commerce_generator_daily")
         return self._record(
             "commerce_generator_daily",
@@ -408,6 +426,10 @@ class MockSoakBoundaries:
                 **spec,
                 "stage": "commerce_generator_daily",
                 "orders_generated": expected_orders,
+                "expected_controls": {
+                    "commerce_orders": expected_orders,
+                    "weather_rows": len(CITY_LOCATIONS),
+                },
                 "status": "DRY_RUN_SKELETON",
             },
         )
@@ -450,7 +472,8 @@ class MockSoakBoundaries:
                 **spec,
                 "stage": "weather_cloud_run",
                 "job_name": "m5-weather-m5token1",
-                "weather_rows": 3,
+                "weather_rows": len(CITY_LOCATIONS),
+                "expected_controls": {"weather_rows": len(CITY_LOCATIONS)},
                 "status": "DRY_RUN_SKELETON",
             },
         )
@@ -569,10 +592,7 @@ class MockSoakBoundaries:
             published_at: str | None = None
             publication_version = "unpublished"
             layer_counts = dict(spec.get("layer_counts") or {"raw": 0, "core": 0, "marts": 0, "dq": 0})
-            expected_controls = dict(
-                envelope.get("expected_controls")
-                or {"commerce_orders": 120, "weather_rows": 3}
-            )
+            expected_controls = dict(envelope.get("expected_controls") or {})
             actual_controls = dict(
                 spec.get("actual_controls") or {"commerce_orders": 0, "weather_rows": 0}
             )
@@ -747,8 +767,17 @@ def require_authorized_live_boundaries() -> SoakBoundaries:
     for forbidden in PROTECTED_DATASETS:
         if os.environ.get("DATAFORGE_SOAK_TARGET_DATASET", "") == forbidden:
             raise SoakBoundaryError(f"Live mode refused protected dataset: {forbidden}")
-    raise NotImplementedError(
-        "M5.2 live VM task clients activate only after M5.1 cloud apply and Part B smoke"
+    # Import lazily: live.py reuses helpers from this module, while the DAG only
+    # needs the authorized boundary after the live-mode guards above pass.
+    from dataforge.soak.live import LiveSoakBoundaries
+
+    return LiveSoakBoundaries(
+        project_id=project_id,
+        run_token=token,
+        region=os.environ.get("DATAFORGE_SOAK_REGION", "us-central1"),
+        bucket_name=os.environ.get("DATAFORGE_SOAK_BUCKET") or None,
+        r_timestamp=os.environ.get("DATAFORGE_SOAK_R_TIMESTAMP") or None,
+        soak_start_date=os.environ.get("DATAFORGE_SOAK_START_DATE") or None,
     )
 
 
@@ -757,9 +786,12 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
     ctx = context or {}
     dag_run = ctx.get("dag_run")
     params = ctx.get("params") or {}
+    conf = getattr(dag_run, "conf", None)
+    conf_map = conf if isinstance(conf, dict) else {}
     dag_run_id = str(getattr(dag_run, "run_id", None) or "unknown_dag_run")
     run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled").lower()
-    is_recovery = bool(params.get("is_recovery", False))
+    is_recovery = bool(conf_map.get("is_recovery", params.get("is_recovery", False)))
+    raw_recovery_biz = conf_map.get("recovery_business_date", params.get("recovery_business_date"))
     raw_logical = ctx.get("logical_date") or getattr(dag_run, "logical_date", None)
     ict_tz = ZoneInfo(SOAK_TIMEZONE)
     if isinstance(raw_logical, datetime):
@@ -775,6 +807,13 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         logical_dt = datetime.now(ict_tz).date()
 
     business_dt = logical_dt - timedelta(days=1)
+    if is_recovery and isinstance(raw_recovery_biz, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_recovery_biz.strip()):
+        try:
+            parsed_biz = date.fromisoformat(raw_recovery_biz.strip())
+            if parsed_biz <= logical_dt:
+                business_dt = parsed_biz
+        except ValueError:
+            pass
     run_id = derive_run_id(dag_run_id, logical_dt)
     if run_type == "scheduled":
         classification = "SCHEDULED"
@@ -783,9 +822,13 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         dl_utc_str: str | None = dl_utc.isoformat().replace("+00:00", "Z")
     elif is_recovery:
         classification = "RECOVERY"
-        dl_ict, dl_utc = compute_slo_deadline(logical_dt)
-        dl_ict_str = dl_ict.isoformat()
-        dl_utc_str = dl_utc.isoformat().replace("+00:00", "Z")
+        if isinstance(raw_logical, datetime) and raw_logical.tzinfo is not None and raw_logical.astimezone(ict_tz).hour == 9 and raw_logical.astimezone(ict_tz).minute == 0:
+            dl_ict, dl_utc = compute_slo_deadline(logical_dt)
+            dl_ict_str = dl_ict.isoformat()
+            dl_utc_str = dl_utc.isoformat().replace("+00:00", "Z")
+        else:
+            dl_ict_str = None
+            dl_utc_str = None
     else:
         classification = "OFF_SLO_DIAGNOSTIC"
         dl_ict_str = None
@@ -802,9 +845,9 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         "is_late_recovery": is_recovery,
         "slo_deadline_ict": dl_ict_str,
         "slo_deadline_utc": dl_utc_str,
-        "dq_mode": str(params.get("dq_mode", "warn")),
-        "dry_run": bool(params.get("dry_run", True)),
-        "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+        "dq_mode": str(conf_map.get("dq_mode", params.get("dq_mode", "warn"))),
+        "dry_run": bool(conf_map.get("dry_run", params.get("dry_run", True))),
+        "expected_controls": {},
         "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
         "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),
         "resolver_failed": True,

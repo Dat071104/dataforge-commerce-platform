@@ -175,7 +175,9 @@ resource "google_compute_instance" "soak_airflow" {
       startup-script                  = local.airflow_startup_script
       dataforge-vm-mode               = var.vm_mode
       dataforge-airflow-image         = var.vm_mode == "runtime" ? var.airflow_image : null
+      dataforge-head-sha              = var.vm_mode == "runtime" ? var.build_commit_sha : null
       dataforge-weather-cloud-enabled = var.vm_mode == "runtime" ? tostring(var.airflow_dag_enabled) : null
+      dataforge-soak-live-schedule    = var.vm_mode == "runtime" ? (var.airflow_dag_enabled ? "enabled" : "disabled") : null
       dataforge-build-bundle-uri      = var.vm_mode == "build" ? var.build_bundle_gcs_uri : null
       dataforge-build-bundle-sha256   = var.vm_mode == "build" ? var.build_bundle_sha256 : null
       dataforge-build-commit          = var.vm_mode == "build" ? var.build_commit_sha : null
