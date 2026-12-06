@@ -13,6 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from google.api_core.exceptions import NotFound
@@ -630,3 +631,113 @@ def test_live_run_metadata_fails_closed_without_vm_provenance(
             },
             None,
         )
+
+
+def test_recovery_business_date_dispatches_weather_and_preserves_original_scheduled_row(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_module = importlib.import_module("dags.dataforge_daily_platform")
+
+    project = "demo-project"
+    token = "m5token1"
+    bucket_name = f"{project}-dataforge-m5-{token}"
+    storage = _FakeStorageClient()
+    bq = _BigQueryFake(project)
+    http = _FakeWeatherHttp(bq, storage, project, bucket_name)
+    dbt_runner = _FakeDbtRunner(bq, project)
+
+    # Pre-seed the failed original scheduled row so recovery can be verified not to overwrite it.
+    failed_scheduled_key = ("f" * 24, 1)
+    bq.metadata_rows[failed_scheduled_key] = {
+        "run_id": "f" * 24,
+        "attempt": 1,
+        "dag_run_id": "scheduled__2026-12-09T02:00:00",
+        "logical_date": "2026-12-09",
+        "business_date": "2026-12-08",
+        "run_classification": "SCHEDULED",
+        "slo_qualifying": True,
+        "is_late_recovery": False,
+        "status": "FAILED",
+    }
+
+    boundaries = LiveSoakBoundaries(
+        project_id=project,
+        run_token=token,
+        bucket_name=bucket_name,
+        r_timestamp="2027-01-01T00:00:00Z",
+        soak_start_date="2026-12-05",
+        dbt_project_dir=tmp_path,
+        dbt_profiles_dir=tmp_path,
+        storage_client=storage,
+        bigquery_client=bq,
+        cloud_run_http=http,
+        dbt_runner=dbt_runner,
+        access_token_fn=lambda: "fake-token",
+    )
+
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
+    monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", "disabled")
+    monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
+    monkeypatch.setenv("DATAFORGE_WEATHER_CLOUD_ENABLED", "true")
+    monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", project)
+    monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", token)
+    monkeypatch.setenv("DATAFORGE_SOAK_R_TIMESTAMP", "2027-01-01T00:00:00Z")
+    monkeypatch.setenv("DATAFORGE_HEAD_SHA", "c" * 40)
+    monkeypatch.setenv("DATAFORGE_IMAGE_DIGEST", "sha256:" + "d" * 64)
+    monkeypatch.setattr(dag_module, "require_authorized_live_boundaries", lambda: boundaries)
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> "_FixedDatetime":
+            base = cls(2026, 12, 12, 10, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+            return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
+
+    monkeypatch.setattr(dag_module, "datetime", _FixedDatetime)
+    monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
+
+    monkeypatch.setattr(
+        dag_module,
+        "get_current_context",
+        lambda: {
+            "dag_run": SimpleNamespace(
+                run_id="manual_recovery_2026-12-08_20261212T033000Z",
+                run_type="manual",
+                conf={
+                    "dry_run": False,
+                    "is_recovery": True,
+                    "recovery_business_date": "2026-12-08",
+                    "allow_weather_cloud_smoke": True,
+                },
+            ),
+            "logical_date": None,
+            "params": {"dry_run": True, "is_recovery": False, "dq_mode": "warn"},
+            "task_instance": SimpleNamespace(try_number=1),
+        },
+    )
+
+    spec = captured["tasks"]["resolve_soak_run"].fn()
+    weather = boundaries.invoke_weather_cloud_run({**spec, "try_number": 1})
+    metadata = boundaries.persist_run_metadata(
+        spec,
+        {
+            "published": True,
+            "published_at": "2026-12-12T03:35:00Z",
+            "publication_version": f"v-{spec['run_id'][:8]}",
+            "status": "SUCCESS",
+            "expected_controls": {"commerce_orders": 1, "weather_rows": 3},
+            "actual_controls": {"commerce_orders": 1, "weather_rows": 3},
+            "job_ids": weather["job_ids"],
+        },
+    )
+
+    assert f"business_date=2026-12-08/run_id={spec['run_id']}/manifest.json" in weather["dispatch_manifest_uri"]
+    assert metadata["business_date"] == "2026-12-08"
+    assert metadata["run_classification"] == "RECOVERY"
+    assert metadata["slo_qualifying"] is False
+    assert metadata["is_late_recovery"] is True
+    assert bq.metadata_rows[failed_scheduled_key]["status"] == "FAILED"
+    assert bq.metadata_rows[failed_scheduled_key]["run_classification"] == "SCHEDULED"
+    assert bq.metadata_rows[(spec["run_id"], 1)]["run_classification"] == "RECOVERY"

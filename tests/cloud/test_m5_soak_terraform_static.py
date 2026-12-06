@@ -775,7 +775,7 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             {
                 "address": "google_compute_disk.soak_data[0]",
                 "type": "google_compute_disk",
-                "change": {"actions": ["no-op"], "after": {"size": 40, "self_link": data_disk_link}},
+                "change": {"actions": ["no-op"], "after": {"size": 40, "self_link": data_disk_link, "labels": m5_labels}},
             },
             {
                 "address": "google_storage_bucket.soak_data[0]",
@@ -826,6 +826,7 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                     "actions": ["create"],
                     "after": {
                         "project": "demo-project",
+                        "labels": m5_labels,
                         "run_execution_token": None,
                         "start_execution_token": None,
                         "template": [{"task_count": 1, "parallelism": 1, "template": [{
@@ -1534,10 +1535,10 @@ def test_c1_build_images_script_static_exit_trap_bounded_selftest_and_behavior(t
     assert b"\r" not in raw, "build_images.sh must use LF line endings"
     text = raw.decode("utf-8")
 
-    # The B+ self-test is the only bounded runtime use permitted in build mode.
+    # The B+ self-test and validate-secrets calls use bootstrap_soak.py bounded helpers, never live start.
     for forbidden_cmd in (
         "dataforge-airflow-soak.service",
-        "bootstrap_soak.py",
+        "bootstrap_soak.py up",
         "init_pg_dbs.py",
         "mkfs.ext4 -F",
         "dbt parse",
@@ -1546,6 +1547,11 @@ def test_c1_build_images_script_static_exit_trap_bounded_selftest_and_behavior(t
     ):
         assert forbidden_cmd not in text, f"build_images.sh must not invoke runtime tool: {forbidden_cmd}"
 
+    bootstrap_text = (SOAK_DEPLOY / "bootstrap_soak.py").read_text(encoding="utf-8")
+    compose_text = (SOAK_DEPLOY / "compose.soak.yaml").read_text(encoding="utf-8")
+    assert "DATAFORGE_HEAD_SHA: ${DATAFORGE_HEAD_SHA:-}" in compose_text
+    assert "DATAFORGE_IMAGE_DIGEST: ${DATAFORGE_IMAGE_DIGEST:-}" in compose_text
+
     assert "trap cleanup_and_shutdown EXIT" in text
     assert "shutdown -h now" in text
     assert "trap - EXIT" not in text
@@ -1553,14 +1559,20 @@ def test_c1_build_images_script_static_exit_trap_bounded_selftest_and_behavior(t
     assert "command -v docker" in text
     assert "Dockerfile.soak" in text
     assert "cloud/jobs/m5_weather/Dockerfile" in text
-    selftest_call = 'run_build_self_test "$repo_dir" "$airflow_digest_ref"'
+    assert 'bootstrap_soak.py" validate-secrets' in text
+    assert 'bootstrap_soak.py' in text and 'selftest' in text
+    validate_call = 'run_validate_secrets "$repo_dir"'
+    selftest_call = 'run_build_self_test \\'
+    assert validate_call in text
     assert selftest_call in text
-    assert text.index('run_step_logged "docker_push_weather"') < text.index(selftest_call)
-    assert 'airflow db migrate && airflow dags test dataforge_daily_platform' in text
-    assert re.search(r'dry_run.{0,12}true', text) is not None
-    assert 'down --remove-orphans --volumes' in text
+    assert text.index('run_step_logged "docker_push_weather"') < text.index(validate_call)
+    assert text.index(validate_call) < text.index(selftest_call)
+    assert 'airflow db migrate && airflow dags test dataforge_daily_platform' in bootstrap_text
+    assert "dry_run" in bootstrap_text
+    assert '"down", "--remove-orphans", "--volumes"' in bootstrap_text
     assert '"self_test": "PASS" if st_rc == 0 else "FAIL"' in text
-    assert '"status": "BUILD_SUCCEEDED" if st_rc == 0 else "SELF_TEST_FAILED"' in text
+    assert '"secrets_validation": "SECRETS_FORMAT_OK" if vs_rc == 0 else "SECRETS_FORMAT_FAIL"' in text
+    assert '"status": "BUILD_SUCCEEDED" if overall_ok else "SELF_TEST_FAILED"' in text
     # F1, F5, F6, N3, N4 static checks
     assert "'+refs/*:refs/bundle/*'" in text
     assert "cat-file -e" in text

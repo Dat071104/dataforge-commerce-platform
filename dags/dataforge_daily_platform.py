@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pendulum
 from airflow.sdk import (
@@ -29,8 +31,10 @@ from dataforge.soak.adapters import (
 )
 from dataforge.soak.platform import (
     DOMAINS,
+    SOAK_WINDOW_DAYS,
     build_run_spec,
     classify_soak_run,
+    parse_validated_recovery_business_date,
     resolve_domain_stage_tasks,
 )
 
@@ -48,6 +52,7 @@ def resolve_dag_deadline(
     run_type: str = "scheduled",
     is_recovery: bool = False,
     allow_off_slo_diagnostic: bool = False,
+    recovery_business_date: date | None = None,
 ) -> tuple[Any, Any] | None:
     """Resolve 10:00 ICT (and UTC) SLO deadline under canonical logical-date enforcement."""
     _ = queued_at
@@ -56,10 +61,36 @@ def resolve_dag_deadline(
         run_type=run_type,
         is_recovery=is_recovery,
         allow_off_slo_diagnostic=allow_off_slo_diagnostic,
+        recovery_business_date=recovery_business_date,
     )
     if decision.slo_deadline_ict is None or decision.slo_deadline_utc is None:
         return None
     return decision.slo_deadline_ict, decision.slo_deadline_utc
+
+
+def _resolve_soak_window_bounds() -> tuple[date, date]:
+    """Return [T0, E) ICT dates for the active soak window."""
+    t0_date = _resolve_soak_start_date().date()
+    raw_e = os.environ.get("DATAFORGE_SOAK_E_TIMESTAMP", "").strip()
+    if raw_e:
+        parsed_e = datetime.fromisoformat(raw_e.replace("Z", "+00:00"))
+        if parsed_e.tzinfo is not None:
+            e_date = parsed_e.astimezone(ZoneInfo(TIMEZONE)).date()
+            return date(t0_date.year, t0_date.month, t0_date.day), e_date
+    start_dt = date(t0_date.year, t0_date.month, t0_date.day)
+    return start_dt, start_dt + timedelta(days=SOAK_WINDOW_DAYS)
+
+
+def _resolve_conf_or_param(
+    dag_run: Any,
+    params: Mapping[str, Any],
+    key: str,
+    default: Any = None,
+) -> Any:
+    run_conf = getattr(dag_run, "conf", None)
+    if isinstance(run_conf, dict) and key in run_conf:
+        return run_conf[key]
+    return params.get(key, default)
 
 
 def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
@@ -174,6 +205,7 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
         "dq_mode": Param("warn", type="string", enum=["warn", "block"]),
         "dry_run": Param(True, type="boolean"),
         "is_recovery": Param(False, type="boolean"),
+        "recovery_business_date": Param(None, type=["null", "string"]),
         "allow_off_slo_diagnostic": Param(False, type="boolean"),
     },
     default_args={
@@ -198,16 +230,9 @@ def dataforge_daily_platform() -> None:
         raw_logical = context.get("logical_date")
         run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled")
         run_conf = getattr(dag_run, "conf", None)
-        raw_recovery = (
-            run_conf.get("is_recovery")
-            if isinstance(run_conf, dict) and "is_recovery" in run_conf
-            else params.get("is_recovery", False)
-        )
-        raw_off_slo_diagnostic = (
-            run_conf.get("allow_off_slo_diagnostic")
-            if isinstance(run_conf, dict) and "allow_off_slo_diagnostic" in run_conf
-            else params.get("allow_off_slo_diagnostic", False)
-        )
+        raw_recovery = _resolve_conf_or_param(dag_run, params, "is_recovery", False)
+        raw_off_slo_diagnostic = _resolve_conf_or_param(dag_run, params, "allow_off_slo_diagnostic", False)
+        raw_recovery_business_date = _resolve_conf_or_param(dag_run, params, "recovery_business_date", None)
         allow_weather_smoke = (
             run_type.strip().lower() == "manual"
             and isinstance(run_conf, dict)
@@ -215,24 +240,40 @@ def dataforge_daily_platform() -> None:
         )
         is_recovery = raw_recovery is True
         allow_off_slo_diag = raw_off_slo_diagnostic is True
+        soak_start_dt, soak_end_dt = _resolve_soak_window_bounds()
+        today_ict = datetime.now(ZoneInfo(TIMEZONE)).date()
+        recovery_biz_dt = parse_validated_recovery_business_date(
+            raw_recovery_business_date,
+            run_type=run_type,
+            is_recovery=is_recovery,
+            soak_start_date=soak_start_dt,
+            soak_end_date=soak_end_dt,
+            today_ict=today_ict,
+        )
+        dag_run_id = str(getattr(dag_run, "run_id", "") or "").strip()
+        if recovery_biz_dt is not None and not dag_run_id:
+            raise ValueError("recovery_business_date requires a new non-empty dag_run run_id")
         clock_decision = classify_soak_run(
             logical_date=raw_logical,
             run_type=run_type,
             is_recovery=is_recovery,
             allow_off_slo_diagnostic=allow_off_slo_diag,
+            recovery_business_date=recovery_biz_dt,
         )
-        logical_dt = (
-            raw_logical.date()
-            if raw_logical is not None and hasattr(raw_logical, "date")
-            else date.today()
-        )
+        if raw_logical is not None and hasattr(raw_logical, "astimezone") and getattr(raw_logical, "tzinfo", None) is not None:
+            logical_dt = raw_logical.astimezone(ZoneInfo(TIMEZONE)).date()
+        elif raw_logical is not None and hasattr(raw_logical, "date"):
+            logical_dt = raw_logical.date()
+        else:
+            logical_dt = today_ict
         dry_run = _context_is_dry_run(context)
         if not dry_run:
             require_authorized_live_boundaries()
         spec = build_run_spec(
-            logical_date=logical_dt if isinstance(logical_dt, date) else date.today(),
+            logical_date=logical_dt if isinstance(logical_dt, date) else today_ict,
             dag_run_id=str(dag_run.run_id),
-            dq_mode=str(params.get("dq_mode", "warn")),
+            business_date=recovery_biz_dt,
+            dq_mode=str(_resolve_conf_or_param(dag_run, params, "dq_mode", "warn")),
             dry_run=dry_run,
             domains=DOMAINS,
         )

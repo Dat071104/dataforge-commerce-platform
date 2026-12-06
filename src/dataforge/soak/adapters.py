@@ -786,9 +786,12 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
     ctx = context or {}
     dag_run = ctx.get("dag_run")
     params = ctx.get("params") or {}
+    conf = getattr(dag_run, "conf", None)
+    conf_map = conf if isinstance(conf, dict) else {}
     dag_run_id = str(getattr(dag_run, "run_id", None) or "unknown_dag_run")
     run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled").lower()
-    is_recovery = bool(params.get("is_recovery", False))
+    is_recovery = bool(conf_map.get("is_recovery", params.get("is_recovery", False)))
+    raw_recovery_biz = conf_map.get("recovery_business_date", params.get("recovery_business_date"))
     raw_logical = ctx.get("logical_date") or getattr(dag_run, "logical_date", None)
     ict_tz = ZoneInfo(SOAK_TIMEZONE)
     if isinstance(raw_logical, datetime):
@@ -804,6 +807,13 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         logical_dt = datetime.now(ict_tz).date()
 
     business_dt = logical_dt - timedelta(days=1)
+    if is_recovery and isinstance(raw_recovery_biz, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_recovery_biz.strip()):
+        try:
+            parsed_biz = date.fromisoformat(raw_recovery_biz.strip())
+            if parsed_biz <= logical_dt:
+                business_dt = parsed_biz
+        except ValueError:
+            pass
     run_id = derive_run_id(dag_run_id, logical_dt)
     if run_type == "scheduled":
         classification = "SCHEDULED"
@@ -812,9 +822,13 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         dl_utc_str: str | None = dl_utc.isoformat().replace("+00:00", "Z")
     elif is_recovery:
         classification = "RECOVERY"
-        dl_ict, dl_utc = compute_slo_deadline(logical_dt)
-        dl_ict_str = dl_ict.isoformat()
-        dl_utc_str = dl_utc.isoformat().replace("+00:00", "Z")
+        if isinstance(raw_logical, datetime) and raw_logical.tzinfo is not None and raw_logical.astimezone(ict_tz).hour == 9 and raw_logical.astimezone(ict_tz).minute == 0:
+            dl_ict, dl_utc = compute_slo_deadline(logical_dt)
+            dl_ict_str = dl_ict.isoformat()
+            dl_utc_str = dl_utc.isoformat().replace("+00:00", "Z")
+        else:
+            dl_ict_str = None
+            dl_utc_str = None
     else:
         classification = "OFF_SLO_DIAGNOSTIC"
         dl_ict_str = None
@@ -831,8 +845,8 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         "is_late_recovery": is_recovery,
         "slo_deadline_ict": dl_ict_str,
         "slo_deadline_utc": dl_utc_str,
-        "dq_mode": str(params.get("dq_mode", "warn")),
-        "dry_run": bool(params.get("dry_run", True)),
+        "dq_mode": str(conf_map.get("dq_mode", params.get("dq_mode", "warn"))),
+        "dry_run": bool(conf_map.get("dry_run", params.get("dry_run", True))),
         "expected_controls": {},
         "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
         "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),
