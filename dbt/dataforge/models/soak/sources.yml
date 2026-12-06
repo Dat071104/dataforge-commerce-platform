@@ -1,12 +1,99 @@
 version: 2
 
 sources:
+  - name: soak_raw
+    description: Isolated M5 soak Bronze/raw landing tables in m_soak_raw (synthetic data only).
+    schema: m_soak_raw
+    config:
+      enabled: "{{ target.name in ['soak', 'soak_offline'] }}"
+    tables:
+      - name: commerce_orders
+        description: Incremental M5 soak commerce orders extracted from PG16 into m_soak_raw.
+        columns:
+          - name: order_id
+            description: Synthetic business order key.
+          - name: customer_id
+            description: Synthetic customer identifier.
+          - name: order_date
+            description: Business order date.
+          - name: province_id
+            description: Vietnam province code.
+          - name: status
+            description: Current order status.
+          - name: order_net_amount
+            description: Order net monetary amount in VND.
+          - name: is_deleted
+            description: Soft-delete tombstone flag from source journal.
+          - name: change_seq
+            description: Monotonic journal sequence number.
+          - name: source_updated_at
+            description: Source event update timestamp.
+      - name: commerce_payment_events
+        description: Incremental M5 soak payment events extracted from PG16 into m_soak_raw.
+        columns:
+          - name: payment_id
+            description: Synthetic business payment event key.
+          - name: order_id
+            description: Foreign order key.
+          - name: payment_date
+            description: Payment event date.
+          - name: amount
+            description: Payment amount in VND.
+          - name: status
+            description: Payment status.
+          - name: method
+            description: Payment method.
+          - name: is_deleted
+            description: Soft-delete tombstone flag from source journal.
+          - name: change_seq
+            description: Monotonic journal sequence number.
+      - name: weather_landing
+        description: Open-Meteo soak weather landing rows in m_soak_raw populated by m5_weather.
+        columns:
+          - name: province_id
+            description: Vietnam province code.
+          - name: observation_date
+            description: Settled Open-Meteo ERA5 observation date.
+          - name: business_date
+            description: Associated DAG business date.
+          - name: precipitation_mm
+            description: Daily precipitation sum in millimeters.
+          - name: temp_max_c
+            description: Daily maximum temperature in Celsius.
+          - name: source
+            description: Weather source identifier.
+          - name: model
+            description: Reanalysis model identifier.
+          - name: request_id
+            description: Content-addressed Open-Meteo request SHA-256.
+          - name: source_sha256
+            description: Immutable Bronze Parquet SHA-256.
+          - name: manifest_uri
+            description: Create-only GCS manifest URI.
+          - name: manifest_generation
+            description: Exact GCS manifest generation.
+          - name: landed_at
+            description: BigQuery landing UTC timestamp.
+
   - name: soak_dq
     description: Durable M5 soak DQ and operational telemetry dataset (m_soak_dq).
     schema: m_soak_dq
     config:
       enabled: "{{ target.name in ['soak', 'soak_offline'] }}"
     tables:
+      - name: dq_results
+        description: Persistent G0/G1/G2 summary rows written to m_soak_dq.dq_results.
+        columns:
+          - name: run_id
+            description: Soak run key.
+          - name: check_id
+            description: DQ or safety check identifier.
+          - name: layer
+            description: Gate layer (G0, G1, G2).
+          - name: severity
+            description: Severity level (P1, P2, P3, None).
+          - name: status
+            description: PASS, FAIL, WARN, or NOOP.
       - name: run_metadata
         description: Per-run telemetry written at the end of every M5 soak DAG execution.
         columns:
@@ -15,9 +102,9 @@ sources:
           - name: dag_run_id
             description: Airflow DagRun identifier.
           - name: logical_date
-            description: Canonical ICT logical run date.
+            description: Canonical ICT logical run date for scheduled runs, or trigger/execution ICT date for manual recovery runs.
           - name: business_date
-            description: Frozen business date evaluated by the run.
+            description: Frozen business date evaluated or recovered by the run (distinct from logical_date execution date on manual recovery runs).
           - name: run_classification
             description: SCHEDULED, RECOVERY, MANUAL_CANONICAL, OFF_SLO_DIAGNOSTIC, or DRILL.
           - name: slo_qualifying

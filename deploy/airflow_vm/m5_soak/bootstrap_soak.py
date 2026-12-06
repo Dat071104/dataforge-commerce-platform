@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -35,6 +37,7 @@ SECRET_FILE_NAMES = {
 _TOKEN_RE = re.compile(r"^[a-z0-9]{8}$")
 _PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 _START_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_HEAD_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 class SoakBootstrapError(RuntimeError):
@@ -62,7 +65,7 @@ def _request(
     request = urllib.request.Request(url, headers=headers or {})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read()
+            return bytes(response.read())
     except urllib.error.HTTPError as exc:
         raise SoakBootstrapError(f"HTTP request failed with status {exc.code}") from None
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -147,21 +150,37 @@ def _secret(token: str, project_id: str, secret_id: str) -> str:
     return _decode_secret_response(raw, secret_id)
 
 
-def _validate_secrets(secrets: dict[str, str]) -> None:
-    try:
-        key_bytes = base64.b64decode(
-            secrets["AIRFLOW_FERNET_KEY"],
-            altchars=b"-_",
-            validate=True,
-        )
-    except (KeyError, ValueError):
-        raise SoakBootstrapError("Airflow Fernet key is not valid URL-safe base64") from None
-    if len(key_bytes) != 32:
-        raise SoakBootstrapError("Airflow Fernet key must decode to 32 bytes")
-    for name in ("POSTGRES_PASSWORD", "AIRFLOW_ADMIN_PASSWORD", "SOURCE_DB_PASSWORD"):
-        value = secrets.get(name, "")
+def _validate_single_secret(env_name: str, value: str) -> None:
+    """Validate one secret value in memory using the exact runtime bootstrap format rules."""
+    if env_name == "AIRFLOW_FERNET_KEY":
+        try:
+            key_bytes = base64.b64decode(
+                value,
+                altchars=b"-_",
+                validate=True,
+            )
+        except ValueError:
+            raise SoakBootstrapError("Airflow Fernet key is not valid URL-safe base64") from None
+        if len(key_bytes) != 32:
+            raise SoakBootstrapError("Airflow Fernet key must decode to 32 bytes")
+        return
+    if env_name in ("POSTGRES_PASSWORD", "AIRFLOW_ADMIN_PASSWORD", "SOURCE_DB_PASSWORD"):
         if len(value) < 32 or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
-            raise SoakBootstrapError(f"{name} must be a strong URL-safe generated value")
+            raise SoakBootstrapError(f"{env_name} must be a strong URL-safe generated value")
+        return
+    raise SoakBootstrapError(f"Unsupported secret key: {env_name}")
+
+
+def _validate_secrets(secrets_map: dict[str, str]) -> None:
+    if "AIRFLOW_FERNET_KEY" not in secrets_map:
+        raise SoakBootstrapError("Airflow Fernet key is not valid URL-safe base64")
+    for name in (
+        "AIRFLOW_FERNET_KEY",
+        "POSTGRES_PASSWORD",
+        "AIRFLOW_ADMIN_PASSWORD",
+        "SOURCE_DB_PASSWORD",
+    ):
+        _validate_single_secret(name, secrets_map.get(name, ""))
 
 
 def _is_mountpoint(mount_table: str, mount_path: str, expected_fs: str | None = None) -> bool:
@@ -231,54 +250,104 @@ def _compose_environment(
     run_token: str,
     cloud_enabled: str,
     soak_start_date: str = DEFAULT_SOAK_START_DATE,
+    r_timestamp: str | None = None,
+    live_schedule: str = "disabled",
+    head_sha: str = "",
+    image_digest: str = "",
+    execution_mode: str = "authorized_vm",
+    secret_dir: Path | None = None,
+    pg_data_dir: Path | None = None,
+    airflow_logs_dir: Path | None = None,
 ) -> dict[str, str]:
     validated_start_date = validate_soak_start_date(soak_start_date)
-    return {
+    if execution_mode not in {"authorized_vm", ""}:
+        raise SoakBootstrapError("DATAFORGE_SOAK_EXECUTION_MODE must be authorized_vm or empty for selftest")
+    if live_schedule not in {"enabled", "disabled"}:
+        raise SoakBootstrapError("DATAFORGE_SOAK_LIVE_SCHEDULE metadata must be enabled or disabled")
+    if live_schedule == "enabled" and (cloud_enabled != "true" or execution_mode != "authorized_vm"):
+        raise SoakBootstrapError("scheduled live mode requires the weather Cloud Run gate and authorized VM mode")
+    env = {
         "AIRFLOW_IMAGE": image,
         "DATAFORGE_GCP_PROJECT_ID": project_id,
         "DATAFORGE_AIRFLOW_SERVICE_ACCOUNT": email,
         "DATAFORGE_SOAK_TOKEN": run_token,
-        "DATAFORGE_SOAK_EXECUTION_MODE": "authorized_vm",
+        "DATAFORGE_SOAK_EXECUTION_MODE": execution_mode,
         "DATAFORGE_SOAK_START_DATE": validated_start_date,
         "DATAFORGE_WEATHER_CLOUD_ENABLED": cloud_enabled,
-        "DATAFORGE_SECRET_DIR": SECRET_DIR.as_posix(),
-        "DATAFORGE_PG_DATA_DIR": PG_DATA_DIR.as_posix(),
-        "DATAFORGE_AIRFLOW_LOGS_DIR": AIRFLOW_LOGS_DIR.as_posix(),
+        "DATAFORGE_SOAK_LIVE_SCHEDULE": live_schedule,
+        "DATAFORGE_HEAD_SHA": head_sha,
+        "DATAFORGE_IMAGE_DIGEST": image_digest,
+        "DATAFORGE_SECRET_DIR": (secret_dir or SECRET_DIR).as_posix(),
+        "DATAFORGE_PG_DATA_DIR": (pg_data_dir or PG_DATA_DIR).as_posix(),
+        "DATAFORGE_AIRFLOW_LOGS_DIR": (airflow_logs_dir or AIRFLOW_LOGS_DIR).as_posix(),
+        "DATAFORGE_DBT_PROFILES_DIR": "/opt/dataforge/dbt/dataforge",
+        "DBT_DATAFORGE_PROJECT_ID": project_id,
+        "DBT_DATAFORGE_LOCATION": "us-central1",
         "PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"),
         "HOME": os.environ.get("HOME", "/root"),
     }
+    if r_timestamp:
+        env["DATAFORGE_SOAK_R_TIMESTAMP"] = r_timestamp.strip()
+    return env
 
 
-def _compose_argv(args: list[str]) -> list[str]:
-    docker_compose = shutil.which("docker-compose")
-    base = [docker_compose] if docker_compose else ["docker", "compose"]
-    return [
-        *base,
-        "--file",
-        str(COMPOSE_FILE),
-        "--project-directory",
-        str(COMPOSE_FILE.parent),
-        *args,
-    ]
+def _compose_argv(
+    args: list[str],
+    *,
+    compose_file: Path | None = None,
+    override_file: Path | None = None,
+    project_name: str | None = None,
+) -> list[str]:
+    base_compose = compose_file or COMPOSE_FILE
+    command = ["docker", "compose"]
+    if project_name:
+        command.extend(["--project-name", project_name])
+    command.extend(["--file", str(base_compose)])
+    if override_file is not None:
+        command.extend(["--file", str(override_file)])
+    command.extend(["--project-directory", str(base_compose.parent), *args])
+    return command
 
 
-def _run_compose(args: list[str], env: dict[str, str], *, persistent: bool = False) -> None:
-    command = _compose_argv(args)
+def _run_compose(
+    args: list[str],
+    env: dict[str, str],
+    *,
+    persistent: bool = False,
+    compose_file: Path | None = None,
+    override_file: Path | None = None,
+    project_name: str | None = None,
+) -> None:
+    command = _compose_argv(
+        args,
+        compose_file=compose_file,
+        override_file=override_file,
+        project_name=project_name,
+    )
     if persistent:
-        result = subprocess.run(command, check=False, env=env)
+        returncode = subprocess.run(command, check=False, env=env).returncode
     else:
-        result = subprocess.run(command, check=False, env=env, capture_output=True, text=True)
-    if result.returncode:
+        returncode = subprocess.run(command, check=False, env=env, capture_output=True, text=True).returncode
+    if returncode:
         raise SoakBootstrapError(
-            f"Soak Compose command failed (exit {result.returncode}); output suppressed"
+            f"Soak Compose command failed (exit {returncode}); output suppressed"
         )
     if persistent:
         raise SoakBootstrapError("Soak Compose runtime exited unexpectedly")
 
 
-def _wait_for_postgres(env: dict[str, str]) -> None:
+def _wait_for_postgres(
+    env: dict[str, str],
+    *,
+    compose_file: Path | None = None,
+    override_file: Path | None = None,
+    project_name: str | None = None,
+) -> None:
     command = _compose_argv(
-        ["exec", "--no-TTY", "postgres", "pg_isready", "-U", "airflow", "-d", "airflow"]
+        ["exec", "--no-TTY", "postgres", "pg_isready", "-U", "airflow", "-d", "airflow"],
+        compose_file=compose_file,
+        override_file=override_file,
+        project_name=project_name,
     )
     for _ in range(60):
         if subprocess.run(command, check=False, env=env, capture_output=True, text=True).returncode == 0:
@@ -287,15 +356,14 @@ def _wait_for_postgres(env: dict[str, str]) -> None:
     raise SoakBootstrapError("PostgreSQL did not become ready within startup bound")
 
 
-def _validate_soak_vm_identity() -> tuple[str, str, str, str, str, str]:
+def _validate_identity_coordinates(
+    *,
+    project_id: str | None,
+    email: str | None,
+    run_token: str | None,
+) -> tuple[str, str, str]:
     if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
         raise SoakBootstrapError("attached identity mode forbids GOOGLE_APPLICATION_CREDENTIALS")
-    project_id = _metadata("project/project-id")
-    email = _metadata("instance/service-accounts/default/email")
-    run_token = _metadata("instance/attributes/dataforge-soak-token")
-    image = _metadata("instance/attributes/dataforge-airflow-image")
-    cloud_enabled = _metadata("instance/attributes/dataforge-weather-cloud-enabled", optional=True)
-    raw_start_date = _metadata("instance/attributes/dataforge-soak-start-date", optional=True)
     if not project_id or not _PROJECT_RE.fullmatch(project_id):
         raise SoakBootstrapError("invalid VM project metadata")
     if not run_token or not _TOKEN_RE.fullmatch(run_token):
@@ -303,6 +371,55 @@ def _validate_soak_vm_identity() -> tuple[str, str, str, str, str, str]:
     expected_sa = f"dataforge-m5-airflow-{run_token}@{project_id}.iam.gserviceaccount.com"
     if email != expected_sa:
         raise SoakBootstrapError("VM attached service account is outside M5 soak scope")
+    return project_id, email, run_token
+
+
+def _validate_runtime_coordinates(
+    *,
+    project_id: str | None,
+    email: str | None,
+    run_token: str | None,
+    image: str | None,
+    head_sha: str,
+    cloud_enabled: str | None,
+    raw_start_date: str | None,
+) -> tuple[str, str, str, str, str, str, str]:
+    validated_project, validated_email, validated_token = _validate_identity_coordinates(
+        project_id=project_id,
+        email=email,
+        run_token=run_token,
+    )
+    if image is None:
+        raise SoakBootstrapError("VM metadata missing dataforge-airflow-image")
+    validate_soak_image(image, validated_project, validated_token)
+    if cloud_enabled not in (None, "false", "true"):
+        raise SoakBootstrapError("VM weather-cloud gate metadata must be true or false")
+    soak_start_date = validate_soak_start_date(raw_start_date or DEFAULT_SOAK_START_DATE)
+    if not _HEAD_SHA_RE.fullmatch(head_sha):
+        raise SoakBootstrapError("VM metadata missing a valid dataforge-head-sha")
+    image_digest = "sha256:" + image.rsplit("@", 1)[-1].removeprefix("sha256:")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
+        raise SoakBootstrapError("Airflow image metadata does not contain a valid sha256 digest")
+    return (
+        validated_project,
+        validated_email,
+        validated_token,
+        image,
+        cloud_enabled or "false",
+        soak_start_date,
+        image_digest,
+    )
+
+
+def _validate_soak_vm_identity() -> tuple[str, str, str, str, str, str]:
+    project_id, email, run_token = _validate_identity_coordinates(
+        project_id=_metadata("project/project-id"),
+        email=_metadata("instance/service-accounts/default/email"),
+        run_token=_metadata("instance/attributes/dataforge-soak-token"),
+    )
+    image = _metadata("instance/attributes/dataforge-airflow-image")
+    cloud_enabled = _metadata("instance/attributes/dataforge-weather-cloud-enabled", optional=True)
+    raw_start_date = _metadata("instance/attributes/dataforge-soak-start-date", optional=True)
     if image is None:
         raise SoakBootstrapError("VM metadata missing dataforge-airflow-image")
     validate_soak_image(image, project_id, run_token)
@@ -312,8 +429,119 @@ def _validate_soak_vm_identity() -> tuple[str, str, str, str, str, str]:
     return project_id, email, run_token, image, cloud_enabled or "false", soak_start_date
 
 
+def _execute_bootstrap_stack(
+    *,
+    runtime_env: dict[str, str],
+    secret_values: dict[str, str],
+    secret_dir: Path,
+    compose_file: Path = COMPOSE_FILE,
+    override_file: Path | None = None,
+    project_name: str | None = None,
+    post_init_command: list[str] | None = None,
+    cleanup_on_success: bool = False,
+) -> None:
+    """Write validated secrets and run the ordered PG16 + Airflow Compose sequence."""
+    _validate_secrets(secret_values)
+    _write_secret_files(secret_values, secret_dir)
+    down_args = ["down", "--remove-orphans", "--volumes"] if cleanup_on_success else ["down", "--remove-orphans"]
+    try:
+        _run_compose(
+            ["up", "--detach", "--remove-orphans", "--no-build", "postgres"],
+            runtime_env,
+            compose_file=compose_file,
+            override_file=override_file,
+            project_name=project_name,
+        )
+        _wait_for_postgres(
+            runtime_env,
+            compose_file=compose_file,
+            override_file=override_file,
+            project_name=project_name,
+        )
+        _run_compose(
+            ["run", "--rm", "--no-deps", "--no-build", "airflow-init"],
+            runtime_env,
+            compose_file=compose_file,
+            override_file=override_file,
+            project_name=project_name,
+        )
+        if post_init_command is not None:
+            _run_compose(
+                post_init_command,
+                runtime_env,
+                compose_file=compose_file,
+                override_file=override_file,
+                project_name=project_name,
+            )
+        else:
+            _run_compose(
+                [
+                    "up",
+                    "--no-deps",
+                    "--abort-on-container-exit",
+                    "--no-build",
+                    "airflow-api-server",
+                    "airflow-scheduler",
+                    "airflow-dag-processor",
+                    "airflow-triggerer",
+                ],
+                runtime_env,
+                persistent=True,
+                compose_file=compose_file,
+                override_file=override_file,
+                project_name=project_name,
+            )
+    except SoakBootstrapError:
+        try:
+            _run_compose(
+                down_args,
+                runtime_env,
+                compose_file=compose_file,
+                override_file=override_file,
+                project_name=project_name,
+            )
+        finally:
+            _remove_secret_files(secret_dir)
+        raise
+    if cleanup_on_success:
+        try:
+            _run_compose(
+                down_args,
+                runtime_env,
+                compose_file=compose_file,
+                override_file=override_file,
+                project_name=project_name,
+            )
+        finally:
+            _remove_secret_files(secret_dir)
+
+
 def _start() -> None:
     project_id, email, run_token, image, cloud_enabled, soak_start_date = _validate_soak_vm_identity()
+    r_timestamp = _metadata("instance/attributes/soak-r-timestamp", optional=True)
+    live_schedule = _metadata("instance/attributes/dataforge-soak-live-schedule", optional=True) or "disabled"
+    head_sha = _metadata("instance/attributes/dataforge-head-sha", optional=True) or ""
+    _, _, _, _, _, _, image_digest = _validate_runtime_coordinates(
+        project_id=project_id,
+        email=email,
+        run_token=run_token,
+        image=image,
+        head_sha=head_sha,
+        cloud_enabled=cloud_enabled,
+        raw_start_date=soak_start_date,
+    )
+    runtime_env = _compose_environment(
+        project_id=project_id,
+        email=email,
+        image=image,
+        run_token=run_token,
+        cloud_enabled=cloud_enabled,
+        soak_start_date=soak_start_date,
+        r_timestamp=r_timestamp,
+        live_schedule=live_schedule,
+        head_sha=head_sha,
+        image_digest=image_digest,
+    )
     secret_ids = secret_ids_for_token(run_token)
     token = _access_token()
     secret_values = {
@@ -323,7 +551,147 @@ def _start() -> None:
     del token
     _validate_secrets(secret_values)
     _verify_filesystems()
-    _write_secret_files(secret_values)
+    _execute_bootstrap_stack(
+        runtime_env=runtime_env,
+        secret_values=secret_values,
+        secret_dir=SECRET_DIR,
+        cleanup_on_success=False,
+    )
+
+
+def _validate_runtime_secrets() -> dict[str, str]:
+    """Read and validate all 4 M5 runtime secrets in memory, reporting only OK/FAIL per ID."""
+    project_id, _, run_token = _validate_identity_coordinates(
+        project_id=_metadata("project/project-id"),
+        email=_metadata("instance/service-accounts/default/email"),
+        run_token=_metadata("instance/attributes/dataforge-soak-token"),
+    )
+    secret_ids = secret_ids_for_token(run_token)
+    token = _access_token()
+    results: dict[str, str] = {}
+    failed_ids: list[str] = []
+    try:
+        for env_name, secret_id in secret_ids.items():
+            raw_value: str | None = None
+            status = "FAIL"
+            try:
+                raw_value = _secret(token, project_id, secret_id)
+                _validate_single_secret(env_name, raw_value)
+                status = "OK"
+            except Exception:
+                failed_ids.append(secret_id)
+            finally:
+                raw_value = None
+                del raw_value
+            results[secret_id] = status
+            print(f"SECRET_VALIDATION secret_id={secret_id} status={status}", flush=True)
+    finally:
+        token = ""
+        del token
+    if failed_ids:
+        raise SoakBootstrapError(
+            f"Secret Manager format validation failed for {', '.join(failed_ids)}"
+        )
+    return results
+
+
+def _generate_throwaway_secrets() -> dict[str, str]:
+    return {
+        "AIRFLOW_FERNET_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii"),
+        "POSTGRES_PASSWORD": secrets.token_urlsafe(30),
+        "AIRFLOW_ADMIN_PASSWORD": secrets.token_urlsafe(30),
+        "SOURCE_DB_PASSWORD": secrets.token_urlsafe(30),
+    }
+
+
+def _build_dry_run_dag_test_command(logical_date_iso: str) -> list[str]:
+    dag_cmd = (
+        f'airflow db migrate && airflow dags test dataforge_daily_platform "{logical_date_iso}" '
+        '\'--conf\' \'{"dry_run": true, "dq_mode": "warn", "allow_off_slo_diagnostic": true}\''
+    )
+    return [
+        "run",
+        "--rm",
+        "--no-deps",
+        "--no-build",
+        "--entrypoint",
+        "bash",
+        "airflow-scheduler",
+        "-ec",
+        dag_cmd,
+    ]
+
+
+def _validate_selftest_work_dir(work_dir: Path) -> Path:
+    """Refuse the real data-mount root or real PG, logs, or secret directories."""
+    resolved_work = work_dir.resolve()
+    mount_root = DATA_MOUNT.resolve()
+    protected_subtrees = (
+        SECRET_DIR.resolve(),
+        PG_DATA_DIR.resolve(),
+        AIRFLOW_LOGS_DIR.resolve(),
+    )
+    if resolved_work == mount_root or resolved_work in protected_subtrees:
+        raise SoakBootstrapError("selftest --work-dir must use an isolated throwaway directory")
+    if any(root in resolved_work.parents for root in protected_subtrees):
+        raise SoakBootstrapError("selftest --work-dir must not live inside PG, logs, or secret directories")
+    for sub_name in ("secrets", "pgdata", "airflow_logs"):
+        resolved_sub = (resolved_work / sub_name).resolve()
+        if (
+            resolved_sub == mount_root
+            or resolved_sub in protected_subtrees
+            or any(root in resolved_sub.parents for root in protected_subtrees)
+        ):
+            raise SoakBootstrapError(
+                "selftest --work-dir subdirectories must not target protected runtime directories"
+            )
+    return resolved_work
+
+
+def _selftest(argv: list[str] | None = None) -> None:
+    """Exercise the real bootstrap Compose setup with throwaway secrets and fake metadata."""
+    parser = argparse.ArgumentParser(prog="bootstrap_soak.py selftest")
+    parser.add_argument("--project-id", required=True)
+    parser.add_argument("--run-token", required=True)
+    parser.add_argument("--email", required=True)
+    parser.add_argument("--image", required=True)
+    parser.add_argument("--head-sha", required=True)
+    parser.add_argument("--work-dir", required=True, type=Path)
+    parser.add_argument("--compose-file", type=Path, default=Path(__file__).resolve().with_name("compose.soak.yaml"))
+    parser.add_argument("--override-file", required=True, type=Path)
+    parser.add_argument("--soak-start-date", default=DEFAULT_SOAK_START_DATE)
+    parser.add_argument("--project-name", default="dataforge-m5-selftest")
+    parser.add_argument("--dag-logical-date", default="2026-12-05T02:00:00+00:00")
+    args = parser.parse_args(argv)
+
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\+00:00|Z)", args.dag_logical_date):
+        raise SoakBootstrapError("selftest --dag-logical-date must use canonical UTC ISO format")
+
+    resolved_work = _validate_selftest_work_dir(args.work_dir)
+
+    project_id, email, run_token, image, cloud_enabled, soak_start_date, image_digest = (
+        _validate_runtime_coordinates(
+            project_id=args.project_id,
+            email=args.email,
+            run_token=args.run_token,
+            image=args.image,
+            head_sha=args.head_sha,
+            cloud_enabled="false",
+            raw_start_date=args.soak_start_date,
+        )
+    )
+
+    secrets_dir = resolved_work / "secrets"
+    pgdata_dir = resolved_work / "pgdata"
+    logs_dir = resolved_work / "airflow_logs"
+    pgdata_dir.mkdir(parents=True, exist_ok=True)
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    if os.geteuid() == 0 if hasattr(os, "geteuid") else False:
+        os.chmod(pgdata_dir, 0o700)
+        shutil.chown(pgdata_dir, user=70, group=70)
+        os.chmod(logs_dir, 0o775)
+        shutil.chown(logs_dir, user=50000, group=0)
+
     runtime_env = _compose_environment(
         project_id=project_id,
         email=email,
@@ -331,31 +699,29 @@ def _start() -> None:
         run_token=run_token,
         cloud_enabled=cloud_enabled,
         soak_start_date=soak_start_date,
+        r_timestamp="",
+        live_schedule="disabled",
+        head_sha=args.head_sha,
+        image_digest=image_digest,
+        execution_mode="",
+        secret_dir=secrets_dir,
+        pg_data_dir=pgdata_dir,
+        airflow_logs_dir=logs_dir,
     )
+    secret_values = _generate_throwaway_secrets()
     try:
-        _run_compose(["up", "--detach", "--remove-orphans", "--no-build", "postgres"], runtime_env)
-        _wait_for_postgres(runtime_env)
-        _run_compose(["run", "--rm", "--no-deps", "airflow-init"], runtime_env)
-        _run_compose(
-            [
-                "up",
-                "--no-deps",
-                "--abort-on-container-exit",
-                "--no-build",
-                "airflow-api-server",
-                "airflow-scheduler",
-                "airflow-dag-processor",
-                "airflow-triggerer",
-            ],
-            runtime_env,
-            persistent=True,
+        _execute_bootstrap_stack(
+            runtime_env=runtime_env,
+            secret_values=secret_values,
+            secret_dir=secrets_dir,
+            compose_file=args.compose_file,
+            override_file=args.override_file,
+            project_name=args.project_name,
+            post_init_command=_build_dry_run_dag_test_command(args.dag_logical_date),
+            cleanup_on_success=True,
         )
-    except SoakBootstrapError:
-        try:
-            _run_compose(["down", "--remove-orphans"], runtime_env)
-        finally:
-            _remove_secret_files()
-        raise
+    finally:
+        secret_values.clear()
 
 
 def _stop() -> None:
@@ -378,14 +744,18 @@ def _stop() -> None:
 
 def main() -> int:
     action = sys.argv[1] if len(sys.argv) > 1 else "up"
-    if action not in ("up", "down"):
-        print("Usage: bootstrap_soak.py [up|down]", file=sys.stderr)
+    if action not in ("up", "down", "validate-secrets", "selftest"):
+        print("Usage: bootstrap_soak.py [up|down|validate-secrets|selftest]", file=sys.stderr)
         return 2
     try:
         if action == "up":
             _start()
-        else:
+        elif action == "down":
             _stop()
+        elif action == "validate-secrets":
+            _validate_runtime_secrets()
+        else:
+            _selftest(sys.argv[2:])
     except SoakBootstrapError as exc:
         print(f"M5 soak bootstrap failed: {exc}", file=sys.stderr)
         return 1

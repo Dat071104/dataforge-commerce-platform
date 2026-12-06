@@ -120,6 +120,24 @@ def test_f3_example_schedule_has_exact_14_starts_and_derived_r_and_budget() -> N
     assert _count_ict_starts("2026-12-05T00:00:00Z", exp_match.group(1)) == 14
 
 
+def test_m5_r_expiration_is_required_and_never_falls_back_to_runtime_time() -> None:
+    main_tf = (SOAK_TF / "main.tf").read_text(encoding="utf-8")
+    variables_tf = (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
+    r_block = re.search(r'variable "r_timestamp"\s*\{(?P<body>.*?)\n\}', variables_tf, re.DOTALL)
+    assert r_block is not None
+    body = r_block.group("body")
+    assert "default" not in body
+    assert "nullable    = false" in body
+    assert 'r_timestamp     = var.r_timestamp' in main_tf
+    assert 'coalesce(var.r_timestamp' not in main_tf
+    assert "timeadd(var.t0_timestamp, \"504h\")" in body
+    for source in (
+        (ROOT / "src" / "dataforge" / "soak" / "live.py").read_text(encoding="utf-8"),
+        (ROOT / "cloud" / "jobs" / "m5_weather" / "weather_job.py").read_text(encoding="utf-8"),
+    ):
+        assert "now() + timedelta(days=21)" not in source
+
+
 def test_f4_f8_f10_f11_f12_soak_terraform_hardening() -> None:
     iam_tf = (SOAK_TF / "iam.tf").read_text(encoding="utf-8")
     assert "roles/run.developer" not in iam_tf
@@ -130,7 +148,8 @@ def test_f4_f8_f10_f11_f12_soak_terraform_hardening() -> None:
     assert '"run.executions.get"' in iam_tf
     assert '"run.executions.list"' not in iam_tf
     assert '"run.operations.get"' not in iam_tf
-    assert "var.enable_weather_overrides_for_drill" in iam_tf
+    assert "run.jobs.runWithOverrides" not in iam_tf
+    assert "enable_weather_overrides_for_drill" not in (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
 
     net_tf = (SOAK_TF / "network_vm.tf").read_text(encoding="utf-8")
     nat_block = _extract_resource_block(net_tf, "google_compute_router_nat", "soak")
@@ -254,6 +273,8 @@ def test_f2_soak_vm_overlay_startup_and_bootstrap_contracts(tmp_path: Path) -> N
         cloud_enabled="false",
     )
     assert env["DATAFORGE_PG_DATA_DIR"] == "/mnt/disks/dataforge-soak-data/pgdata"
+    assert env["DBT_DATAFORGE_PROJECT_ID"] == "demo-project"
+    assert env["DBT_DATAFORGE_LOCATION"] == "us-central1"
     assert all(val not in json.dumps(env) for val in secret_values.values())
     bootstrap_soak._remove_secret_files(secret_dir)
     assert not secret_dir.exists()
@@ -340,6 +361,18 @@ def _write_lf_script(path: Path, content: str) -> None:
     path.chmod(0o755)
 
 
+def _git_show_text(path: Path, ref: str = "HEAD") -> str:
+    relative = path.relative_to(ROOT).as_posix()
+    result = subprocess.run(
+        ["git", "show", f"{ref}:{relative}"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout
+
+
 def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
     tmp_path: Path,
 ) -> None:
@@ -413,13 +446,28 @@ def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
         "if [[ \"$1\" = cp && \"${FAIL_CP:-0}\" = 1 ]]; then exit 23; fi\n"
         "exit 0\n",
     )
-    for noop_bin in ("docker-compose", "curl", "python3"):
+    for noop_bin in ("curl", "python3", "gpg"):
         _write_lf_script(
             shim_dir / noop_bin,
             "#!/usr/bin/env bash\n"
             f"echo \"{noop_bin} $*\" >> \"$TEST_STATE_DIR/calls.log\"\n"
             "exit 0\n",
         )
+    _write_lf_script(
+        shim_dir / "dpkg-query",
+        "#!/usr/bin/env bash\n"
+        "pkg=\"${!#}\"\n"
+        "case \"$pkg\" in\n"
+        "  containerd|runc) exit 1 ;;\n"
+        "  docker-ce) version='5:28.5.2-1~debian.12~bookworm' ;;\n"
+        "  docker-ce-cli) version='5:28.5.2-1~debian.12~bookworm' ;;\n"
+        "  containerd.io) version='1.7.29-1~debian.12~bookworm' ;;\n"
+        "  docker-buildx-plugin) version='0.29.1-1~debian.12~bookworm' ;;\n"
+        "  docker-compose-plugin) version='2.40.3-1~debian.12~bookworm' ;;\n"
+        "  *) exit 1 ;;\n"
+        "esac\n"
+        "if [[ \"$*\" == *Version* ]]; then printf 'install ok installed\\t%s\\n' \"$version\"; else printf 'install ok installed\\n'; fi\n",
+    )
     _write_lf_script(
         shim_dir / "apt-get",
         "#!/usr/bin/env bash\n"
@@ -534,7 +582,7 @@ def test_r3_r4_r5_startup_soak_disk_guard_container_cleanup_and_pkg_check(
         blkid_rc=0,
         fail_cp=1,
         fn_call=(
-            'wrapper() { local bundle_container="bundle-name"; '
+            'wrapper() { local bundle_container="bundle-name"; trap cleanup_runtime_bootstrap EXIT; '
             'extract_runtime_bundle "img@sha256:' + ("a" * 64) + '" '
             f'"{(tmp_path / "install_dir").as_posix()}" "$bundle_container" "{service_dest.as_posix()}"; '
             "}; wrapper"
@@ -654,8 +702,8 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     }
     assert m5_check_plan_safety.check_plan_safety(stage_b_ok, stage="b") == []
 
-    build_script_text = (SOAK_DEPLOY / "build_images.sh").read_text(encoding="utf-8")
-    runtime_script_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
+    build_script_text = _git_show_text(SOAK_DEPLOY / "build_images.sh")
+    runtime_script_text = _git_show_text(SOAK_DEPLOY / "startup_soak.sh")
 
     # build_receipt_gcs_uri Terraform validation must match build_images.sh's build_receipts/*.json restriction.
     receipt_var_match = re.search(r'variable "build_receipt_gcs_uri"\s*\{(.*?)\n\}', vars_text, re.S)
@@ -701,12 +749,38 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
     assert m5_check_plan_safety.check_plan_safety(stage_c1_ok, stage="c1") == []
 
     # Valid stage (c2) runtime with real digests, disabled alerts, temp writer explicitly deleted, no schedule
+    data_disk_link = "https://www.googleapis.com/compute/v1/projects/demo-project/zones/us-central1-a/disks/dataforge-m5-data-m5token1"
+    r_timestamp = "2027-01-01T00:00:00Z"
+    m5_labels = {
+        "managed_by": "terraform",
+        "phase": "m5",
+        "project": "dataforge",
+        "purpose": "soak",
+        "synthetic": "true",
+        "team": "dataforge",
+        "ttl": "2027-01-01",
+    }
     stage_c2_ok = {
         "resource_changes": [
             {
+                "address": "google_service_account.airflow[0]",
+                "type": "google_service_account",
+                "change": {"actions": ["no-op"], "after": {"email": "airflow-test-service-account"}},
+            },
+            {
+                "address": "google_service_account.weather[0]",
+                "type": "google_service_account",
+                "change": {"actions": ["no-op"], "after": {"email": "weather-test-service-account"}},
+            },
+            {
                 "address": "google_compute_disk.soak_data[0]",
                 "type": "google_compute_disk",
-                "change": {"actions": ["no-op"], "after": {"size": 40}},
+                "change": {"actions": ["no-op"], "after": {"size": 40, "self_link": data_disk_link, "labels": m5_labels}},
+            },
+            {
+                "address": "google_storage_bucket.soak_data[0]",
+                "type": "google_storage_bucket",
+                "change": {"actions": ["no-op"], "after": {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1", "labels": m5_labels}},
             },
             {
                 "address": "google_compute_instance.soak_airflow[0]",
@@ -714,12 +788,29 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                 "change": {
                     "actions": ["update"],
                     "after": {
+                        "machine_type": "e2-standard-2",
+                        "labels": m5_labels,
+                        "tags": ["dataforge-m5-m5token1"],
+                        "can_ip_forward": False,
+                        "attached_disk": [{"device_name": "dataforge-soak-data", "source": data_disk_link}],
+                        "shielded_instance_config": [{"enable_secure_boot": True, "enable_vtpm": True, "enable_integrity_monitoring": True}],
                         "metadata": {
+                            "block-project-ssh-keys": "TRUE",
+                            "enable-oslogin": "TRUE",
                             "dataforge-vm-mode": "runtime",
                             "dataforge-airflow-image": real_airflow,
+                            "dataforge-head-sha": "b" * 40,
+                            "dataforge-soak-token": "m5token1",
+                            "dataforge-soak-live-schedule": "disabled",
+                            "soak-r-timestamp": r_timestamp,
+                            "dataforge-weather-cloud-enabled": "false",
                             "startup-script": runtime_script_text,
                         },
                         "resource_policies": [],
+                        "desired_status": None,
+                        "network_interface": [{"access_config": []}],
+                        "service_account": [{"email": "airflow-test-service-account"}],
+                        "scheduling": [{"instance_termination_action": "STOP", "max_run_duration": [{"seconds": 14400}]}],
                     },
                 },
             },
@@ -733,27 +824,85 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
                 "type": "google_cloud_run_v2_job",
                 "change": {
                     "actions": ["create"],
-                    "after": {"template": [{"template": [{"containers": [{"image": real_weather}]}]}]},
+                    "after": {
+                        "project": "demo-project",
+                        "labels": m5_labels,
+                        "run_execution_token": None,
+                        "start_execution_token": None,
+                        "template": [{"task_count": 1, "parallelism": 1, "template": [{
+                                "max_retries": 1,
+                                "timeout": "600s",
+                                "service_account": "weather-test-service-account",
+                                "containers": [{"image": real_weather, "env": [
+                                    {"name": "DATAFORGE_SOAK_BUCKET", "value": "demo-project-dataforge-m5-m5token1", "value_source": []},
+                                    {"name": "DATAFORGE_SOAK_RAW_DATASET", "value": "m_soak_raw", "value_source": []},
+                                    {"name": "DATAFORGE_SOAK_DQ_DATASET", "value": "m_soak_dq", "value_source": []},
+                                    {"name": "DATAFORGE_SOAK_R_TIMESTAMP", "value": r_timestamp, "value_source": []},
+                                ], "resources": [{"limits": {"cpu": "1", "memory": "1Gi"}}]}],
+                            }]}],
+                    },
+                },
+            },
+            {
+                "address": "google_project_iam_custom_role.weather_job_runner[0]",
+                "type": "google_project_iam_custom_role",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "name": "projects/demo-project/roles/m5WeatherRunm5token1",
+                        "role_id": "m5WeatherRunm5token1",
+                        "project": "demo-project",
+                        "permissions": ["run.jobs.run", "run.executions.get"],
+                    },
+                },
+            },
+            {
+                "address": "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]",
+                "type": "google_cloud_run_v2_job_iam_member",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "role": "projects/demo-project/roles/m5WeatherRunm5token1",
+                        "member": "serviceAccount:airflow-test-service-account",
+                        "project": "demo-project",
+                    },
                 },
             },
             {
                 "address": "google_monitoring_alert_policy.deadman[0]",
                 "type": "google_monitoring_alert_policy",
-                "change": {"actions": ["create"], "after": {"enabled": False}},
+                    "change": {"actions": ["create"], "after": {"enabled": False, "notification_channels": ["projects/example/notificationChannels/123"]}},
             },
             {
                 "address": 'google_logging_metric.soak["dq_failure"]',
                 "type": "google_logging_metric",
-                "change": {"actions": ["create"], "after": {}},
+                "change": {"actions": ["create"], "after": {"project": "demo-project", "name": "m5_m5token1_dq_failure", "filter": 'logName="projects/demo-project/logs/dataforge-m5-m5token1"\nAND (jsonPayload.event_type="DQ_GATE_FAILED" OR jsonPayload.event_type="SOAK_DEADLINE_MISSED")\nAND jsonPayload.phase="m5"'}},
+            },
+            {
+                "address": 'google_logging_metric.soak["heartbeat"]',
+                "type": "google_logging_metric",
+                "change": {"actions": ["create"], "after": {"project": "demo-project", "name": "m5_m5token1_heartbeat", "filter": 'logName="projects/demo-project/logs/dataforge-m5-m5token1"\nAND jsonPayload.event_type="SOAK_HEARTBEAT"\nAND jsonPayload.phase="m5"'}},
+            },
+            {
+                "address": 'google_logging_metric.soak["cost"]',
+                "type": "google_logging_metric",
+                "change": {"actions": ["create"], "after": {"project": "demo-project", "name": "m5_m5token1_cost", "filter": 'logName="projects/demo-project/logs/dataforge-m5-m5token1"\nAND jsonPayload.event_type="SOAK_COST_EVENT"\nAND jsonPayload.phase="m5"'}},
             },
             {
                 "address": "google_monitoring_alert_policy.dq_p1[0]",
                 "type": "google_monitoring_alert_policy",
-                "change": {"actions": ["create"], "after": {"enabled": False}},
+                    "change": {"actions": ["create"], "after": {"enabled": False, "notification_channels": ["projects/example/notificationChannels/123"]}},
             },
         ]
     }
-    assert m5_check_plan_safety.check_plan_safety(stage_c2_ok, stage="c2") == []
+    assert m5_check_plan_safety.check_plan_safety(
+        stage_c2_ok,
+        stage="c2",
+        airflow_digest=real_airflow,
+        weather_digest=real_weather,
+        notification_channel="projects/example/notificationChannels/123",
+        head_sha="b" * 40,
+    ) == []
     # F6: Legacy 4th freshness metric/policy is outside the approved Part X allowlist.
     for unapproved_addr, rtype in (
         ('google_logging_metric.soak["freshness"]', "google_logging_metric"),
@@ -1018,8 +1167,8 @@ def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) 
     assert 'role       = "roles/artifactregistry.writer"' in temp_writer_block
     assert "var.temporary_ar_writer_enabled" in temp_writer_block
 
-    build_script_text = (SOAK_DEPLOY / "build_images.sh").read_text(encoding="utf-8")
-    runtime_script_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
+    build_script_text = _git_show_text(SOAK_DEPLOY / "build_images.sh")
+    runtime_script_text = _git_show_text(SOAK_DEPLOY / "startup_soak.sh")
 
     # build_receipt_gcs_uri Terraform validation must match build_images.sh's build_receipts/*.json restriction.
     receipt_var_match = re.search(r'variable "build_receipt_gcs_uri"\s*\{(.*?)\n\}', vars_text, re.S)
@@ -1094,7 +1243,7 @@ def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) 
     c1_json = tmp_path / "synthetic_c1_plan.json"
     c1_json.write_text(json.dumps({"resource_changes": c1_changes}), encoding="utf-8")
     assert m5_check_plan_safety.check_plan_safety({"resource_changes": c1_changes}, stage="c1") == []
-    assert m5_check_plan_safety.main([str(c1_json), "--stage", "c1"]) == 0
+    assert m5_check_plan_safety.main([str(c1_json), "--stage", "c1", "--ref", "HEAD"]) == 0
 
     # F2 & F4 negative tests: VM/network replace in c2, runtime/update/bad-script in c1, build keys in c2.
     c2_replace_vm = {
@@ -1379,30 +1528,29 @@ def test_c1_terraform_build_mode_and_plan_safety_synthetic_json(tmp_path: Path) 
     )
 
 
-def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_path: Path) -> None:
-    """build_images.sh builds/pushes images only, uses R3 disk guard, never starts runtime, and shuts down in EXIT trap."""
+def test_c1_build_images_script_static_exit_trap_bounded_selftest_and_behavior(tmp_path: Path) -> None:
+    """build_images.sh builds/pushes images, runs the authorized bounded B+ self-test, and shuts down in EXIT trap."""
     script_path = SOAK_DEPLOY / "build_images.sh"
     raw = script_path.read_bytes()
     assert b"\r" not in raw, "build_images.sh must use LF line endings"
     text = raw.decode("utf-8")
 
-    # Forbidden runtime/orchestration commands outside Dockerfile path strings.
+    # The B+ self-test and validate-secrets calls use bootstrap_soak.py bounded helpers, never live start.
     for forbidden_cmd in (
-        "docker compose",
-        "docker-compose",
-        "compose.soak.yaml",
         "dataforge-airflow-soak.service",
-        "bootstrap_soak.py",
+        "bootstrap_soak.py up",
         "init_pg_dbs.py",
         "mkfs.ext4 -F",
         "dbt parse",
         "dbt build",
         "dbt run",
-        "airflow db",
-        "airflow dags",
-        "pg_isready",
     ):
         assert forbidden_cmd not in text, f"build_images.sh must not invoke runtime tool: {forbidden_cmd}"
+
+    bootstrap_text = (SOAK_DEPLOY / "bootstrap_soak.py").read_text(encoding="utf-8")
+    compose_text = (SOAK_DEPLOY / "compose.soak.yaml").read_text(encoding="utf-8")
+    assert "DATAFORGE_HEAD_SHA: ${DATAFORGE_HEAD_SHA:-}" in compose_text
+    assert "DATAFORGE_IMAGE_DIGEST: ${DATAFORGE_IMAGE_DIGEST:-}" in compose_text
 
     assert "trap cleanup_and_shutdown EXIT" in text
     assert "shutdown -h now" in text
@@ -1410,7 +1558,22 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "blkid -p" in text and "wipefs -n" in text and "blkid_rc -eq 2" in text
     assert "command -v docker" in text
     assert "Dockerfile.soak" in text
-    assert "cloud/jobs/week7_weather/Dockerfile" in text
+    assert "cloud/jobs/m5_weather/Dockerfile" in text
+    assert 'bootstrap_soak.py" validate-secrets' in text
+    assert 'bootstrap_soak.py' in text and 'selftest' in text
+    validate_call = 'run_validate_secrets "$repo_dir"'
+    selftest_call = 'run_build_self_test \\'
+    assert validate_call in text
+    assert selftest_call in text
+    assert text.index('run_step_logged "docker_push_weather"') < text.index(validate_call)
+    assert text.index(validate_call) < text.index(selftest_call)
+    assert 'airflow db migrate && airflow dags test dataforge_daily_platform' in bootstrap_text
+    assert "dry_run" in bootstrap_text
+    assert '"down", "--remove-orphans", "--volumes"' in bootstrap_text
+    assert 'docker compose -p "$project_name" -f "$compose_file" -f "$override_file" --project-directory "$compose_dir" down --remove-orphans --volumes' in text
+    assert '"self_test": "PASS" if st_rc == 0 else "FAIL"' in text
+    assert '"secrets_validation": "SECRETS_FORMAT_OK" if vs_rc == 0 else "SECRETS_FORMAT_FAIL"' in text
+    assert '"status": "BUILD_SUCCEEDED" if overall_ok else "SELF_TEST_FAILED"' in text
     # F1, F5, F6, N3, N4 static checks
     assert "'+refs/*:refs/bundle/*'" in text
     assert "cat-file -e" in text
@@ -1434,6 +1597,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert 'DOCKER_APT_KEY_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"' in text
     assert 'DOCKER_APT_REPO_URL="https://download.docker.com/linux/debian"' in text
     assert 'DOCKER_APT_SUITE="bookworm"' in text and 'DOCKER_APT_COMPONENT="stable"' in text
+    assert 'DOCKER_COMPOSE_PLUGIN_VERSION="2.40.3-1~debian.12~bookworm"' in text
     assert re.search(r'^DOCKER_CE_VERSION="5:28\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
     assert re.search(r'^DOCKER_CE_CLI_VERSION="5:28\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
     assert re.search(r'^CONTAINERD_IO_VERSION="1\.[0-9]+\.[0-9]+-1~debian\.12~bookworm"$', text, re.M)
@@ -1443,8 +1607,10 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert '"docker-ce-cli=${DOCKER_CE_CLI_VERSION}"' in text
     assert '"containerd.io=${CONTAINERD_IO_VERSION}"' in text
     assert '"docker-buildx-plugin=${DOCKER_BUILDX_PLUGIN_VERSION}"' in text
+    assert '"docker-compose-plugin=${DOCKER_COMPOSE_PLUGIN_VERSION}"' in text
     assert not re.search(r'apt-get\s+install[^\n]*\b(docker-ce|docker-ce-cli|containerd\.io|docker-buildx-plugin)(?!=)', text)
-    assert "for legacy_pkg in docker.io containerd runc;" in text
+    assert 'legacy_docker_pkg+=".io"' in text
+    assert 'for legacy_pkg in "$legacy_docker_pkg" containerd runc;' in text
     assert 'apt-get remove --yes "${legacy_pkgs[@]}"' in text
     assert text.index("verify_and_install_docker_apt_key") < text.index("write_docker_apt_source_list")
     key_fn_body = text.split("verify_and_install_docker_apt_key() {", 1)[1].split("\n}\n", 1)[0]
@@ -1513,6 +1679,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
             '  docker-ce-cli) printf "install ok installed\\t5:28.5.2-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             '  containerd.io) printf "install ok installed\\t1.7.29-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             '  docker-buildx-plugin) printf "install ok installed\\t0.29.1-1~debian.12~bookworm\\n"; exit 0 ;;\n'
+            '  docker-compose-plugin) printf "install ok installed\\t2.40.3-1~debian.12~bookworm\\n"; exit 0 ;;\n'
             "  *) exit 1 ;;\n"
             "esac\n"
         ),
@@ -2074,6 +2241,7 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "docker-ce-cli=5:28.5.2-1~debian.12~bookworm" in up_calls[install_idx]
     assert "containerd.io=1.7.29-1~debian.12~bookworm" in up_calls[install_idx]
     assert "docker-buildx-plugin=0.29.1-1~debian.12~bookworm" in up_calls[install_idx]
+    assert "docker-compose-plugin=2.40.3-1~debian.12~bookworm" in up_calls[install_idx]
     assert (tmp_path / "up_ok" / "keyrings" / "docker.gpg").is_file()
     docker_list_txt = (tmp_path / "up_ok" / "sources.list.d" / "docker.list").read_text(encoding="utf-8")
     assert "https://download.docker.com/linux/debian bookworm stable" in docker_list_txt
@@ -2088,12 +2256,42 @@ def test_c1_build_images_script_static_exit_trap_no_runtime_and_behavior(tmp_pat
     assert "--dearmor" not in bad_calls and "apt-get install" not in bad_calls
 
 
+def test_runtime_and_builder_use_the_same_pinned_docker_package_set() -> None:
+    build_text = (SOAK_DEPLOY / "build_images.sh").read_text(encoding="utf-8")
+    runtime_text = (SOAK_DEPLOY / "startup_soak.sh").read_text(encoding="utf-8")
+    package_vars = (
+        "DOCKER_CE_VERSION",
+        "DOCKER_CE_CLI_VERSION",
+        "CONTAINERD_IO_VERSION",
+        "DOCKER_BUILDX_PLUGIN_VERSION",
+        "DOCKER_COMPOSE_PLUGIN_VERSION",
+    )
+    values: list[dict[str, str]] = []
+    for text in (build_text, runtime_text):
+        matches = dict(re.findall(r'^([A-Z_]+_VERSION)="([^"]+)"$', text, re.M))
+        values.append({name: matches[name] for name in package_vars})
+        for package, variable in (
+            ("docker-ce", "DOCKER_CE_VERSION"),
+            ("docker-ce-cli", "DOCKER_CE_CLI_VERSION"),
+            ("containerd.io", "CONTAINERD_IO_VERSION"),
+            ("docker-buildx-plugin", "DOCKER_BUILDX_PLUGIN_VERSION"),
+            ("docker-compose-plugin", "DOCKER_COMPOSE_PLUGIN_VERSION"),
+        ):
+            assert f'"{package}=${{{variable}}}"' in text
+        assert not re.search(r'apt-get\s+install[^\n]*\bdocker\.io(?:=|\s|$)', text)
+        assert not re.search(r'apt-get\s+install[^\n]*\bdocker-compose(?:=|\s|$)', text)
+        assert "docker.io" not in text
+    assert values[0] == values[1]
+    assert values[0]["DOCKER_COMPOSE_PLUGIN_VERSION"] == "2.40.3-1~debian.12~bookworm"
+
+
 def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_alert() -> None:
-    """N1 keeps compose default empty while R2-1 bootstrap sets authorized_vm; R2-2 avoids duplicate alerts."""
+    """Live scheduling stays off by default and only explicit stage-d metadata enables it."""
     compose_doc = yaml.safe_load((SOAK_DEPLOY / "compose.soak.yaml").read_text(encoding="utf-8"))
     for svc in ("airflow-api-server", "airflow-scheduler", "airflow-dag-processor", "airflow-triggerer"):
         env = compose_doc["services"][svc]["environment"]
         assert env["DATAFORGE_SOAK_EXECUTION_MODE"] == "${DATAFORGE_SOAK_EXECUTION_MODE:-}"
+        assert env["DATAFORGE_SOAK_LIVE_SCHEDULE"] == "${DATAFORGE_SOAK_LIVE_SCHEDULE:-disabled}"
 
     boot_env = bootstrap_soak._compose_environment(
         project_id="demo-project",
@@ -2103,6 +2301,25 @@ def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_ale
         cloud_enabled="false",
     )
     assert boot_env["DATAFORGE_SOAK_EXECUTION_MODE"] == "authorized_vm"
+    assert boot_env["DATAFORGE_SOAK_LIVE_SCHEDULE"] == "disabled"
+    enabled_env = bootstrap_soak._compose_environment(
+        project_id="demo-project",
+        email="dataforge-m5-airflow-m5token1@demo-project.iam.gserviceaccount.com",
+        image="us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:" + ("a" * 64),
+        run_token="m5token1",
+        cloud_enabled="true",
+        live_schedule="enabled",
+    )
+    assert enabled_env["DATAFORGE_SOAK_LIVE_SCHEDULE"] == "enabled"
+    with pytest.raises(bootstrap_soak.SoakBootstrapError, match="weather Cloud Run gate"):
+        bootstrap_soak._compose_environment(
+            project_id="demo-project",
+            email="dataforge-m5-airflow-m5token1@demo-project.iam.gserviceaccount.com",
+            image="us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:" + ("a" * 64),
+            run_token="m5token1",
+            cloud_enabled="false",
+            live_schedule="enabled",
+        )
 
     mon_tf = (SOAK_TF / "monitoring.tf").read_text(encoding="utf-8")
     dq_p1_block = _extract_resource_block(mon_tf, "google_monitoring_alert_policy", "dq_p1")

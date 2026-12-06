@@ -1,6 +1,6 @@
 locals {
   e_timestamp     = coalesce(var.e_timestamp, timeadd(var.t0_timestamp, "336h"))
-  r_timestamp     = coalesce(var.r_timestamp, timeadd(var.t0_timestamp, "504h"))
+  r_timestamp     = var.r_timestamp
   ttl_label       = coalesce(var.ttl_label, substr(local.r_timestamp, 0, 10))
   soak_start_date = formatdate("YYYY-MM-DD", timeadd(var.t0_timestamp, "7h"))
 

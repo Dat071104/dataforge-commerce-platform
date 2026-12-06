@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pendulum
 from airflow.sdk import (
@@ -29,8 +31,10 @@ from dataforge.soak.adapters import (
 )
 from dataforge.soak.platform import (
     DOMAINS,
+    SOAK_WINDOW_DAYS,
     build_run_spec,
     classify_soak_run,
+    parse_validated_recovery_business_date,
     resolve_domain_stage_tasks,
 )
 
@@ -48,6 +52,7 @@ def resolve_dag_deadline(
     run_type: str = "scheduled",
     is_recovery: bool = False,
     allow_off_slo_diagnostic: bool = False,
+    recovery_business_date: date | None = None,
 ) -> tuple[Any, Any] | None:
     """Resolve 10:00 ICT (and UTC) SLO deadline under canonical logical-date enforcement."""
     _ = queued_at
@@ -56,10 +61,36 @@ def resolve_dag_deadline(
         run_type=run_type,
         is_recovery=is_recovery,
         allow_off_slo_diagnostic=allow_off_slo_diagnostic,
+        recovery_business_date=recovery_business_date,
     )
     if decision.slo_deadline_ict is None or decision.slo_deadline_utc is None:
         return None
     return decision.slo_deadline_ict, decision.slo_deadline_utc
+
+
+def _resolve_soak_window_bounds() -> tuple[date, date]:
+    """Return [T0, E) ICT dates for the active soak window."""
+    t0_date = _resolve_soak_start_date().date()
+    raw_e = os.environ.get("DATAFORGE_SOAK_E_TIMESTAMP", "").strip()
+    if raw_e:
+        parsed_e = datetime.fromisoformat(raw_e.replace("Z", "+00:00"))
+        if parsed_e.tzinfo is not None:
+            e_date = parsed_e.astimezone(ZoneInfo(TIMEZONE)).date()
+            return date(t0_date.year, t0_date.month, t0_date.day), e_date
+    start_dt = date(t0_date.year, t0_date.month, t0_date.day)
+    return start_dt, start_dt + timedelta(days=SOAK_WINDOW_DAYS)
+
+
+def _resolve_conf_or_param(
+    dag_run: Any,
+    params: Mapping[str, Any],
+    key: str,
+    default: Any = None,
+) -> Any:
+    run_conf = getattr(dag_run, "conf", None)
+    if isinstance(run_conf, dict) and key in run_conf:
+        return run_conf[key]
+    return params.get(key, default)
 
 
 def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
@@ -72,10 +103,25 @@ def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
     return pendulum.datetime(int(parsed.year), int(parsed.month), int(parsed.day), 9, 0, tz=TIMEZONE)
 
 
-def _get_boundaries(payload: dict[str, Any]) -> MockSoakBoundaries:
-    if not payload.get("dry_run", False):
-        require_authorized_live_boundaries()
+def _get_boundaries(payload: dict[str, Any]) -> Any:
+    if not payload.get("dry_run", True):
+        return require_authorized_live_boundaries()
     return MockSoakBoundaries()
+
+
+def _context_is_dry_run(context: Any) -> bool:
+    """Resolve dry_run from explicit run conf or the authorized schedule activation flag."""
+    if not isinstance(context, dict):
+        return True
+    dag_run = context.get("dag_run")
+    conf = getattr(dag_run, "conf", None)
+    if isinstance(conf, dict) and "dry_run" in conf:
+        return bool(conf["dry_run"])
+    live_schedule = (
+        os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() == "authorized_vm"
+        and os.environ.get("DATAFORGE_SOAK_LIVE_SCHEDULE", "").strip() == "enabled"
+    )
+    return not live_schedule
 
 
 def _safe_current_context() -> dict[str, Any]:
@@ -122,7 +168,7 @@ def local_soak_failure_log(context: dict[str, Any]) -> None:
         timed_out=is_timeout,
         failure_scope="SOAK_TASK_FAILED",
     )
-    is_dry_run = os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() != "authorized_vm"
+    is_dry_run = _context_is_dry_run(context)
     emit_soak_structured_log(payload, logger=_LOGGER, dry_run=is_dry_run)
 
 
@@ -136,7 +182,7 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
         dag_id=getattr(dag_run, "dag_id", DAG_ID),
         run_id=getattr(dag_run, "run_id", None),
     )
-    is_dry_run = os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip() != "authorized_vm"
+    is_dry_run = _context_is_dry_run(ctx)
     emit_soak_structured_log(payload, logger=_LOGGER, dry_run=is_dry_run)
 
 
@@ -159,6 +205,7 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
         "dq_mode": Param("warn", type="string", enum=["warn", "block"]),
         "dry_run": Param(True, type="boolean"),
         "is_recovery": Param(False, type="boolean"),
+        "recovery_business_date": Param(None, type=["null", "string"]),
         "allow_off_slo_diagnostic": Param(False, type="boolean"),
     },
     default_args={
@@ -182,26 +229,51 @@ def dataforge_daily_platform() -> None:
         params = context.get("params", {})
         raw_logical = context.get("logical_date")
         run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled")
-        is_recovery = bool(params.get("is_recovery", False))
-        allow_off_slo_diag = bool(params.get("allow_off_slo_diagnostic", False))
+        run_conf = getattr(dag_run, "conf", None)
+        raw_recovery = _resolve_conf_or_param(dag_run, params, "is_recovery", False)
+        raw_off_slo_diagnostic = _resolve_conf_or_param(dag_run, params, "allow_off_slo_diagnostic", False)
+        raw_recovery_business_date = _resolve_conf_or_param(dag_run, params, "recovery_business_date", None)
+        allow_weather_smoke = (
+            run_type.strip().lower() == "manual"
+            and isinstance(run_conf, dict)
+            and run_conf.get("allow_weather_cloud_smoke") is True
+        )
+        is_recovery = raw_recovery is True
+        allow_off_slo_diag = raw_off_slo_diagnostic is True
+        soak_start_dt, soak_end_dt = _resolve_soak_window_bounds()
+        today_ict = datetime.now(ZoneInfo(TIMEZONE)).date()
+        recovery_biz_dt = parse_validated_recovery_business_date(
+            raw_recovery_business_date,
+            run_type=run_type,
+            is_recovery=is_recovery,
+            soak_start_date=soak_start_dt,
+            soak_end_date=soak_end_dt,
+            today_ict=today_ict,
+        )
+        dag_run_id = str(getattr(dag_run, "run_id", "") or "").strip()
+        if recovery_biz_dt is not None and not dag_run_id:
+            raise ValueError("recovery_business_date requires a new non-empty dag_run run_id")
         clock_decision = classify_soak_run(
             logical_date=raw_logical,
             run_type=run_type,
             is_recovery=is_recovery,
             allow_off_slo_diagnostic=allow_off_slo_diag,
+            recovery_business_date=recovery_biz_dt,
         )
-        logical_dt = (
-            raw_logical.date()
-            if raw_logical is not None and hasattr(raw_logical, "date")
-            else date.today()
-        )
-        dry_run = bool(params.get("dry_run", True))
+        if raw_logical is not None and hasattr(raw_logical, "astimezone") and getattr(raw_logical, "tzinfo", None) is not None:
+            logical_dt = raw_logical.astimezone(ZoneInfo(TIMEZONE)).date()
+        elif raw_logical is not None and hasattr(raw_logical, "date"):
+            logical_dt = raw_logical.date()
+        else:
+            logical_dt = today_ict
+        dry_run = _context_is_dry_run(context)
         if not dry_run:
             require_authorized_live_boundaries()
         spec = build_run_spec(
-            logical_date=logical_dt if isinstance(logical_dt, date) else date.today(),
+            logical_date=logical_dt if isinstance(logical_dt, date) else today_ict,
             dag_run_id=str(dag_run.run_id),
-            dq_mode=str(params.get("dq_mode", "warn")),
+            business_date=recovery_biz_dt,
+            dq_mode=str(_resolve_conf_or_param(dag_run, params, "dq_mode", "warn")),
             dry_run=dry_run,
             domains=DOMAINS,
         )
@@ -222,7 +294,9 @@ def dataforge_daily_platform() -> None:
             ),
             "dq_mode": spec.dq_mode,
             "dry_run": spec.dry_run,
-            "expected_controls": {"commerce_orders": 120, "weather_rows": 3},
+            "run_type": run_type,
+            "allow_weather_cloud_smoke": allow_weather_smoke,
+            "expected_controls": {},
             "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
             "image_digest": os.environ.get("DATAFORGE_IMAGE_DIGEST", "local-dry-run"),
         }
@@ -256,7 +330,11 @@ def dataforge_daily_platform() -> None:
                 if _stage == "commerce_incremental_extract_bronze":
                     return boundaries.extract_bronze_commerce(upstream_payload, upstream_payload)
                 if _stage == "weather_cloud_run":
-                    return boundaries.invoke_weather_cloud_run(upstream_payload)
+                    task_context = get_current_context()
+                    weather_spec = dict(upstream_payload)
+                    task_instance = task_context.get("task_instance")
+                    weather_spec["try_number"] = max(1, int(getattr(task_instance, "try_number", 1) or 1))
+                    return boundaries.invoke_weather_cloud_run(weather_spec)
                 raise ValueError(f"unsupported stage: {_stage}")
 
             previous = domain_stage(previous)
@@ -279,7 +357,7 @@ def dataforge_daily_platform() -> None:
     @task(
         task_id="write_run_metadata",
         trigger_rule="all_done",
-        execution_timeout=timedelta(minutes=5),
+        execution_timeout=timedelta(minutes=20),
     )
     def write_run_metadata(
         spec_payload: dict[str, Any] | None = None,
@@ -296,6 +374,9 @@ def dataforge_daily_platform() -> None:
             if isinstance(spec_payload, dict)
             else build_fallback_run_spec(ctx)
         )
+        task_instance = ctx.get("task_instance")
+        raw_attempt = getattr(task_instance, "try_number", 1)
+        resolved_spec["attempt"] = max(1, int(raw_attempt or 1))
         if terminal_status is not None:
             resolved_spec["upstream_status"] = terminal_status
             resolved_spec["upstream_error"] = terminal_error
@@ -325,17 +406,6 @@ def dataforge_daily_platform() -> None:
                     run_id=run_id,
                     status=status or "FAILED",
                     error=metadata.get("error") if isinstance(metadata, dict) else "missing metadata",
-                ),
-                logger=_LOGGER,
-                dry_run=dry_run,
-            )
-            emit_soak_structured_log(
-                build_soak_log_payload(
-                    event_type="SOAK_HEARTBEAT",
-                    severity="ERROR",
-                    dag_id=DAG_ID,
-                    run_id=run_id,
-                    status=status or "FAILED",
                 ),
                 logger=_LOGGER,
                 dry_run=dry_run,
