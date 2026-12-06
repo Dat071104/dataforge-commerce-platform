@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import sys
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -107,6 +108,8 @@ _STAGE_D_TTL_LABEL_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"^google_storage_bucket\.soak_data\[0\]$",
         r"^google_artifact_registry_repository\.soak\[0\]$",
         r'^google_secret_manager_secret\.soak\["(fernet|metadata_db_password|admin_password|source_db_password)"\]$',
+        r"^google_compute_disk\.soak_data\[0\]$",
+        r"^google_cloud_run_v2_job\.weather\[0\]$",
     )
 )
 
@@ -220,6 +223,135 @@ def _configuration_resource(plan_doc: dict[str, Any], address: str) -> dict[str,
     return visit(root_module)
 
 
+def _validate_google_label_maps(
+    address: str,
+    *,
+    before: dict[str, Any] | None,
+    after: dict[str, Any],
+    expected_labels: dict[str, str],
+    check_stage_d_diff: bool,
+    allow_unchanged_ttl: bool = False,
+) -> list[str]:
+    """Validate labels, effective_labels, and terraform_labels match M5 expectations and only ttl changes."""
+    errs: list[str] = []
+    if after.get("labels") != expected_labels:
+        errs.append(f"{address} labels must exactly match the M5 contract and configured R date")
+    for map_attr in ("effective_labels", "terraform_labels"):
+        present = map_attr in after or (isinstance(before, dict) and map_attr in before)
+        if not present:
+            continue
+        raw_after_map = after.get(map_attr)
+        if not isinstance(raw_after_map, dict):
+            errs.append(f"{address} {map_attr} must be a label mapping matching the M5 contract")
+            continue
+        provisioned = raw_after_map.get("goog-terraform-provisioned")
+        if provisioned not in (None, "true"):
+            errs.append(f"{address} {map_attr} has unexpected goog-terraform-provisioned value: {provisioned!r}")
+        stripped = {k: v for k, v in raw_after_map.items() if k != "goog-terraform-provisioned"}
+        if stripped != expected_labels:
+            errs.append(f"{address} {map_attr} must exactly match the M5 contract and configured R date")
+
+    if not check_stage_d_diff:
+        return errs
+
+    before_labels = before.get("labels") if isinstance(before, dict) else None
+    after_labels = after.get("labels")
+    if not isinstance(before_labels, dict) or not isinstance(after_labels, dict):
+        errs.append(f"{address} stage d label update requires before/after labels")
+        return errs
+
+    changed_label_keys = {
+        key
+        for key in set(before_labels) | set(after_labels)
+        if before_labels.get(key) != after_labels.get(key)
+    }
+    if allow_unchanged_ttl:
+        if not changed_label_keys <= {"ttl"}:
+            errs.append(f"{address} stage d may change only the ttl label")
+    elif changed_label_keys != {"ttl"}:
+        errs.append(f"{address} stage d may change only the ttl label")
+
+    for map_attr in ("effective_labels", "terraform_labels"):
+        has_before = isinstance(before, dict) and isinstance(before.get(map_attr), dict)
+        has_after = isinstance(after.get(map_attr), dict)
+        if not (has_before or has_after):
+            continue
+        before_map = before.get(map_attr) if has_before and isinstance(before, dict) else None
+        after_map = after.get(map_attr) if has_after else None
+        if not isinstance(before_map, dict) or not isinstance(after_map, dict):
+            errs.append(f"{address} stage d {map_attr} update requires before/after label maps")
+            continue
+        diff_keys = {
+            key
+            for key in set(before_map) | set(after_map)
+            if before_map.get(key) != after_map.get(key)
+        }
+        if diff_keys != changed_label_keys:
+            errs.append(f"{address} stage d {map_attr} may change only the ttl label")
+    return errs
+
+
+def _weather_template_only_changed_r_timestamp(
+    before_template: Any,
+    after_template: Any,
+    expected_r_timestamp: str,
+) -> bool:
+    """Return True iff Cloud Run job template diff is confined to DATAFORGE_SOAK_R_TIMESTAMP."""
+    norm_before = deepcopy(before_template)
+    norm_after = deepcopy(after_template)
+    for tpl in (norm_before, norm_after):
+        containers = _nested_list(_nested_list(tpl, "template"), "containers")
+        if not isinstance(containers, list) or not containers or not isinstance(containers[0], dict):
+            return False
+        env_list = containers[0].get("env")
+        if not isinstance(env_list, list):
+            return False
+        matched = False
+        for entry in env_list:
+            if isinstance(entry, dict) and entry.get("name") == "DATAFORGE_SOAK_R_TIMESTAMP":
+                if entry.get("value_source"):
+                    return False
+                entry["value"] = expected_r_timestamp
+                matched = True
+        if not matched:
+            return False
+    return bool(norm_before == norm_after)
+
+
+def _vm_boot_disk_only_changed_ttl(
+    before_boot: Any,
+    after_boot: Any,
+    expected_labels: dict[str, str],
+) -> bool:
+    """Return True iff boot_disk changes only initialize_params[0].labels['ttl'] to expected_labels."""
+    if not isinstance(before_boot, list) or not isinstance(after_boot, list) or len(before_boot) != 1 or len(after_boot) != 1:
+        return False
+    norm_before = deepcopy(before_boot)
+    norm_after = deepcopy(after_boot)
+    if not isinstance(norm_before[0], dict) or not isinstance(norm_after[0], dict):
+        return False
+    b_init_list = norm_before[0].get("initialize_params")
+    a_init_list = norm_after[0].get("initialize_params")
+    if (
+        not isinstance(b_init_list, list)
+        or not isinstance(a_init_list, list)
+        or len(b_init_list) != 1
+        or len(a_init_list) != 1
+        or not isinstance(b_init_list[0], dict)
+        or not isinstance(a_init_list[0], dict)
+    ):
+        return False
+    b_labels = b_init_list[0].get("labels")
+    a_labels = a_init_list[0].get("labels")
+    if not isinstance(b_labels, dict) or not isinstance(a_labels, dict) or a_labels != expected_labels:
+        return False
+    diff_keys = {k for k in set(b_labels) | set(a_labels) if b_labels.get(k) != a_labels.get(k)}
+    if not diff_keys <= {"ttl"}:
+        return False
+    b_labels["ttl"] = expected_labels["ttl"]
+    return bool(norm_before == norm_after)
+
+
 def _canonical_whitespace(value: str) -> str:
     return re.sub(r"\s+", " ", value.strip())
 
@@ -261,6 +393,8 @@ def _expected_action(address: str, stage: str) -> set[tuple[str, ...]] | None:
             return {("create",), ("no-op",)}
         if stage == "d":
             if address.startswith("google_monitoring_alert_policy."):
+                return {("update",), ("no-op",)}
+            if address == "google_cloud_run_v2_job.weather[0]":
                 return {("update",), ("no-op",)}
             return {("no-op",)}
     if _matches_any(address, _STAGE_D_EXTRA_PATTERNS):
@@ -414,8 +548,61 @@ def _check_plan_contract(
         r_timestamp = metadata.get("soak-r-timestamp")
         if not _aware_r_timestamp(r_timestamp):
             errors.append(f"{vm_addr} requires an absolute configured soak-r-timestamp")
-        elif vm.get("labels") != _m5_common_labels(str(r_timestamp)[:10]):
-            errors.append(f"{vm_addr} labels must exactly match the M5 contract and configured R date")
+        else:
+            expected_vm_labels = _m5_common_labels(str(r_timestamp)[:10])
+            vm_change = next(
+                (i.get("change") or {} for i in changes if str(i.get("address", "")) == vm_addr),
+                {},
+            )
+            vm_before = vm_change.get("before") if isinstance(vm_change.get("before"), dict) else None
+            vm_actions = tuple(str(a).lower() for a in (vm_change.get("actions") or ()))
+            errors.extend(
+                _validate_google_label_maps(
+                    vm_addr,
+                    before=vm_before,
+                    after=vm,
+                    expected_labels=expected_vm_labels,
+                    check_stage_d_diff=stage == "d" and vm_actions == ("update",) and vm_before is not None,
+                    allow_unchanged_ttl=True,
+                )
+            )
+            boot_disk = vm.get("boot_disk")
+            if isinstance(boot_disk, list) and boot_disk:
+                init_params_list = boot_disk[0].get("initialize_params") if isinstance(boot_disk[0], dict) else None
+                init_labels = (
+                    init_params_list[0].get("labels")
+                    if isinstance(init_params_list, list) and init_params_list and isinstance(init_params_list[0], dict)
+                    else None
+                )
+                if init_labels is not None and init_labels != expected_vm_labels:
+                    errors.append(f"{vm_addr} boot_disk.initialize_params.labels must match the M5 contract and R date")
+            if stage == "d" and vm_actions == ("update",) and vm_before is not None:
+                allowed_vm_d_attrs = {
+                    "metadata",
+                    "metadata_fingerprint",
+                    "resource_policies",
+                    "labels",
+                    "effective_labels",
+                    "terraform_labels",
+                    "label_fingerprint",
+                    "boot_disk",
+                }
+                changed_vm_attrs = sorted(
+                    key
+                    for key in (set(vm_before) | set(vm))
+                    if key not in allowed_vm_d_attrs and vm_before.get(key) != vm.get(key)
+                )
+                if changed_vm_attrs:
+                    errors.append(
+                        f"{vm_addr} stage d refreeze changes disallowed non-refreeze attributes: {changed_vm_attrs}"
+                    )
+                if vm_before.get("boot_disk") != vm.get("boot_disk"):
+                    if not _vm_boot_disk_only_changed_ttl(
+                        vm_before.get("boot_disk"), vm.get("boot_disk"), expected_vm_labels
+                    ):
+                        errors.append(
+                            f"{vm_addr} stage d boot_disk update may change only initialize_params.labels.ttl"
+                        )
         if airflow_digest and metadata.get("dataforge-airflow-image") != airflow_digest:
             errors.append(f"{vm_addr} Airflow image does not match --airflow-digest")
         if not airflow_digest:
@@ -452,27 +639,34 @@ def _check_plan_contract(
             r_timestamp = vm_metadata.get("soak-r-timestamp")
             ttl_date = str(r_timestamp)[:10] if _aware_r_timestamp(r_timestamp) else ""
             purpose = "ci-pr-scratch" if address.startswith("google_bigquery_dataset.ci_pr[") else "soak"
-            if after.get("labels") != _m5_common_labels(ttl_date, purpose=purpose):
-                errors.append(f"{address} labels must exactly match the M5 contract and configured R date")
-            if stage == "d" and tuple(change.get("actions") or ()) == ("update",):
-                before = change.get("before")
-                before_labels = before.get("labels") if isinstance(before, dict) else None
-                after_labels = after.get("labels")
-                if not isinstance(before_labels, dict) or not isinstance(after_labels, dict):
-                    errors.append(f"{address} stage d label update requires before/after labels")
-                else:
-                    changed_label_keys = {
-                        key
-                        for key in set(before_labels) | set(after_labels)
-                        if before_labels.get(key) != after_labels.get(key)
-                    }
-                    if changed_label_keys != {"ttl"}:
-                        errors.append(f"{address} stage d may change only the ttl label")
+            is_d_update = stage == "d" and tuple(change.get("actions") or ()) == ("update",)
+            before_value = change.get("before")
+            before_attrs: dict[str, Any] = before_value if isinstance(before_value, dict) else {}
+            errors.extend(
+                _validate_google_label_maps(
+                    address,
+                    before=before_value if isinstance(before_value, dict) else None,
+                    after=after,
+                    expected_labels=_m5_common_labels(ttl_date, purpose=purpose),
+                    check_stage_d_diff=is_d_update,
+                    allow_unchanged_ttl=(address == "google_cloud_run_v2_job.weather[0]"),
+                )
+            )
+            if is_d_update:
                 allowed_label_attrs = {"labels", "effective_labels", "terraform_labels", "label_fingerprint"}
-                before_attrs: dict[str, Any] = {}
-                before_value = change.get("before")
-                if isinstance(before_value, dict):
-                    before_attrs.update(before_value)
+                if address == "google_cloud_run_v2_job.weather[0]":
+                    allowed_label_attrs |= {"template"}
+                    if before_attrs.get("template") != after.get("template") and (
+                        not isinstance(r_timestamp, str)
+                        or not _weather_template_only_changed_r_timestamp(
+                            before_attrs.get("template"),
+                            after.get("template"),
+                            r_timestamp,
+                        )
+                    ):
+                        errors.append(
+                            f"{address} stage d template update may change only DATAFORGE_SOAK_R_TIMESTAMP"
+                        )
                 changed_attrs = sorted(
                     key
                     for key in set(before_attrs) | set(after)
@@ -665,6 +859,22 @@ def _check_plan_contract(
                 errors.append("c2/d requires --notification-channel to validate alert routing")
             elif channels != [notification_channel]:
                 errors.append(f"notification channel is not allowlisted for {address}")
+            vm_metadata = (after_by_address.get(vm_addr) or {}).get("metadata") or {}
+            r_timestamp = vm_metadata.get("soak-r-timestamp")
+            if _aware_r_timestamp(r_timestamp) and "user_labels" in after:
+                expected_alert_labels = _m5_common_labels(str(r_timestamp)[:10])
+                if after.get("user_labels") != expected_alert_labels:
+                    errors.append(f"{address} user_labels must match the M5 contract and configured R date")
+                if stage == "d" and tuple(change.get("actions") or ()) == ("update",):
+                    before_obj = change.get("before")
+                    if isinstance(before_obj, dict) and isinstance(before_obj.get("user_labels"), dict):
+                        diff_user_labels = {
+                            key
+                            for key in set(before_obj["user_labels"]) | set(after["user_labels"])
+                            if before_obj["user_labels"].get(key) != after["user_labels"].get(key)
+                        }
+                        if not diff_user_labels <= {"ttl"}:
+                            errors.append(f"{address} stage d user_labels may change only ttl")
 
     expected_metrics = {
         'google_logging_metric.soak["dq_failure"]',

@@ -178,3 +178,183 @@ def test_real_start_path_rejects_invalid_image_metadata_before_compose(
     with pytest.raises(bootstrap_soak.SoakBootstrapError, match="digest-pinned"):
         bootstrap_soak._start()
     assert compose_calls == []
+
+
+def test_validate_secrets_reports_only_ok_fail_and_never_leaks_secret_values(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    image = (
+        "us-central1-docker.pkg.dev/example-project/dataforge-m5-m5token1/airflow@sha256:"
+        + "a" * 64
+    )
+    passwords = _install_fake_metadata_and_secrets(monkeypatch, image=image)
+    secret_dir = _install_fake_local_mounts(monkeypatch, tmp_path)
+    monkeypatch.setattr(bootstrap_soak.sys, "argv", ["bootstrap_soak.py", "validate-secrets"])
+
+    rc = bootstrap_soak.main()
+    captured = capsys.readouterr()
+
+    assert rc == 0
+    combined_output = captured.out + captured.err
+    for secret_id in (
+        "m5-m5token1-fernet",
+        "m5-m5token1-metadata-db-password",
+        "m5-m5token1-admin-password",
+        "m5-m5token1-source-db-password",
+    ):
+        assert f"SECRET_VALIDATION secret_id={secret_id} status=OK" in captured.out
+    for secret_val in passwords.values():
+        assert secret_val not in combined_output
+        assert all(secret_val not in env_val for env_val in bootstrap_soak.os.environ.values())
+    assert not secret_dir.exists()
+
+    # Negative check: one invalid secret fails validation without leaking valid or invalid secret payloads.
+    bad_secret_sentinel = "BAD-SHORT-SENTINEL-SECRET"
+    original_request = bootstrap_soak._request
+
+    def fake_request_with_bad_secret(
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: float = 10,
+    ) -> bytes:
+        if "/secrets/m5-m5token1-admin-password/versions/latest:access" in url:
+            return json.dumps(
+                {"payload": {"data": base64.b64encode(bad_secret_sentinel.encode()).decode()}}
+            ).encode("utf-8")
+        return original_request(url, headers=headers, timeout=timeout)
+
+    monkeypatch.setattr(bootstrap_soak, "_request", fake_request_with_bad_secret)
+    rc_bad = bootstrap_soak.main()
+    captured_bad = capsys.readouterr()
+
+    assert rc_bad == 1
+    assert "SECRET_VALIDATION secret_id=m5-m5token1-fernet status=OK" in captured_bad.out
+    assert "SECRET_VALIDATION secret_id=m5-m5token1-metadata-db-password status=OK" in captured_bad.out
+    assert "SECRET_VALIDATION secret_id=m5-m5token1-admin-password status=FAIL" in captured_bad.out
+    assert "SECRET_VALIDATION secret_id=m5-m5token1-source-db-password status=OK" in captured_bad.out
+    for leaked in (*passwords.values(), bad_secret_sentinel):
+        assert leaked not in (captured_bad.out + captured_bad.err)
+        assert all(leaked not in env_val for env_val in bootstrap_soak.os.environ.values())
+    assert not secret_dir.exists()
+
+
+def test_selftest_entry_point_exercises_real_bootstrap_sequence_with_throwaway_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    image = (
+        "us-central1-docker.pkg.dev/example-project/dataforge-m5-m5token1/airflow@sha256:"
+        + "a" * 64
+    )
+    compose_file = tmp_path / "compose.soak.yaml"
+    compose_file.write_text("services:\n  postgres: {}\n", encoding="utf-8")
+    override_file = tmp_path / "compose.selftest.override.yaml"
+    override_file.write_text("services:\n  postgres:\n    logging: {}\n", encoding="utf-8")
+    work_dir = tmp_path / "selftest_work"
+    compose_calls: list[tuple[list[str], dict[str, str]]] = []
+    staged_secret_names: set[str] = set()
+
+    def fake_subprocess_run(
+        command: list[str],
+        *,
+        check: bool,
+        env: dict[str, str],
+        capture_output: bool = False,
+        text: bool = False,
+    ) -> SimpleNamespace:
+        del check, capture_output, text
+        compose_calls.append((command, env))
+        if "airflow-scheduler" in command:
+            sec_path = Path(env["DATAFORGE_SECRET_DIR"])
+            staged_secret_names.update(p.name for p in sec_path.iterdir())
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(bootstrap_soak.subprocess, "run", fake_subprocess_run)
+    monkeypatch.setattr(
+        bootstrap_soak.sys,
+        "argv",
+        [
+            "bootstrap_soak.py",
+            "selftest",
+            "--project-id",
+            "example-project",
+            "--run-token",
+            "m5token1",
+            "--email",
+            "dataforge-m5-airflow-m5token1" + chr(64) + "example-project.iam.gserviceaccount.com",
+            "--image",
+            image,
+            "--head-sha",
+            "c" * 40,
+            "--work-dir",
+            str(work_dir),
+            "--compose-file",
+            str(compose_file),
+            "--override-file",
+            str(override_file),
+            "--soak-start-date",
+            "2026-12-05",
+            "--project-name",
+            "dataforge-m5-selftest",
+        ],
+    )
+
+    rc = bootstrap_soak.main()
+
+    assert rc == 0
+    assert staged_secret_names == {
+        "fernet_key",
+        "metadata_db_password",
+        "admin_password",
+        "source_db_password",
+    }
+    assert not (work_dir / "secrets").exists()
+    assert len(compose_calls) == 5
+    commands = [cmd for cmd, _ in compose_calls]
+    assert "postgres" in commands[0] and "up" in commands[0]
+    assert "pg_isready" in commands[1]
+    assert "airflow-init" in commands[2]
+    assert "airflow-scheduler" in commands[3]
+    assert "airflow db migrate && airflow dags test dataforge_daily_platform" in commands[3][-1]
+    assert "down" in commands[4] and "--volumes" in commands[4]
+    selftest_env = compose_calls[3][1]
+    assert selftest_env["DATAFORGE_SOAK_EXECUTION_MODE"] == ""
+    assert selftest_env["DATAFORGE_SOAK_LIVE_SCHEDULE"] == "disabled"
+    assert selftest_env["DATAFORGE_WEATHER_CLOUD_ENABLED"] == "false"
+    assert selftest_env["DATAFORGE_IMAGE_DIGEST"] == "sha256:" + "a" * 64
+    assert selftest_env["DATAFORGE_HEAD_SHA"] == "c" * 40
+    assert selftest_env["DATAFORGE_SECRET_DIR"] == (work_dir / "secrets").resolve().as_posix()
+    assert selftest_env["DATAFORGE_PG_DATA_DIR"] == (work_dir / "pgdata").resolve().as_posix()
+
+    # Refuses production persistent disk directories.
+    monkeypatch.setattr(bootstrap_soak, "DATA_MOUNT", tmp_path / "prod-data")
+    monkeypatch.setattr(bootstrap_soak, "PG_DATA_DIR", tmp_path / "prod-data" / "pgdata")
+    monkeypatch.setattr(bootstrap_soak, "AIRFLOW_LOGS_DIR", tmp_path / "prod-data" / "airflow_logs")
+    monkeypatch.setattr(
+        bootstrap_soak.sys,
+        "argv",
+        [
+            "bootstrap_soak.py",
+            "selftest",
+            "--project-id",
+            "example-project",
+            "--run-token",
+            "m5token1",
+            "--email",
+            "dataforge-m5-airflow-m5token1" + chr(64) + "example-project.iam.gserviceaccount.com",
+            "--image",
+            image,
+            "--head-sha",
+            "c" * 40,
+            "--work-dir",
+            bootstrap_soak.PG_DATA_DIR.as_posix(),
+            "--compose-file",
+            str(compose_file),
+            "--override-file",
+            str(override_file),
+        ],
+    )
+    assert bootstrap_soak.main() == 1

@@ -83,6 +83,7 @@ def _valid_c2_plan() -> dict[str, Any]:
     }
     weather_job = {
         "project": "demo-project",
+        "labels": common_labels,
         "run_execution_token": None,
         "start_execution_token": None,
         "template": [
@@ -116,7 +117,7 @@ def _valid_c2_plan() -> dict[str, Any]:
             _change("google_service_account.airflow[0]", "google_service_account", ["no-op"], {"email": airflow_sa}),
             _change("google_service_account.weather[0]", "google_service_account", ["no-op"], {"email": weather_sa}),
             _change("google_compute_instance.soak_airflow[0]", "google_compute_instance", ["update"], vm),
-            _change("google_compute_disk.soak_data[0]", "google_compute_disk", ["no-op"], {"size": 40, "self_link": data_disk_link}),
+            _change("google_compute_disk.soak_data[0]", "google_compute_disk", ["no-op"], {"size": 40, "self_link": data_disk_link, "labels": common_labels}),
             _change("google_storage_bucket.soak_data[0]", "google_storage_bucket", ["no-op"], {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1", "labels": common_labels}),
             _change(
                 "google_artifact_registry_repository_iam_member.airflow_ar_reader[0]",
@@ -327,6 +328,11 @@ def _stage_d_ttl_update_plan(address: str) -> dict[str, Any]:
 
     if address == "google_storage_bucket.soak_data[0]":
         stable_attrs = {"force_destroy": False, "name": "demo-project-dataforge-m5-m5token1"}
+    elif address == "google_compute_disk.soak_data[0]":
+        stable_attrs = {
+            "size": 40,
+            "self_link": "https://www.googleapis.com/compute/v1/projects/demo-project/zones/us-central1-a/disks/dataforge-m5-data-m5token1",
+        }
     elif address.startswith("google_bigquery_dataset.soak["):
         stable_attrs = {"dataset_id": address.split('"')[1]}
     elif address.startswith("google_bigquery_dataset.ci_pr["):
@@ -416,6 +422,7 @@ def test_stage_d_runtime_contract_accepts_enabled_metadata_schedule_gate() -> No
         'google_bigquery_dataset.soak["m_soak_dq"]',
         'google_bigquery_dataset.ci_pr["dbt_ci_pr_77"]',
         "google_storage_bucket.soak_data[0]",
+        "google_compute_disk.soak_data[0]",
         "google_artifact_registry_repository.soak[0]",
         'google_secret_manager_secret.soak["fernet"]',
         'google_secret_manager_secret.soak["metadata_db_password"]',
@@ -564,3 +571,194 @@ def test_checker_hashes_runtime_script_from_git_ref_and_requires_ref_for_c2(
     assert "require --ref" in capsys.readouterr().err
     assert main([str(plan_path), "--stage", "c2", "--ref", "HEAD"]) == 1
     assert "require --head-sha" in capsys.readouterr().err
+
+
+def _stage_d_refreeze_plan() -> dict[str, Any]:
+    """Synthetic realistic stage d plan refreezing T0/E/R across VM, boot_disk, data_disk, Cloud Run, alerts, and Stage-B resources."""
+    plan = deepcopy(_valid_c2_plan())
+    temp_writer = "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
+    plan["resource_changes"] = [
+        item for item in plan["resource_changes"] if item["address"] != temp_writer
+    ]
+    old_r = "2026-12-27T00:00:00Z"
+    new_r = "2027-01-01T00:00:00Z"
+    old_ttl = "2026-12-27"
+    new_ttl = "2027-01-01"
+
+    def _labels(ttl: str, *, purpose: str = "soak") -> dict[str, str]:
+        return {
+            "managed_by": "terraform",
+            "phase": "m5",
+            "project": "dataforge",
+            "purpose": purpose,
+            "synthetic": "true",
+            "team": "dataforge",
+            "ttl": ttl,
+        }
+
+    def _effective(ttl: str, *, purpose: str = "soak") -> dict[str, str]:
+        return {"goog-terraform-provisioned": "true", **_labels(ttl, purpose=purpose)}
+
+    for item in plan["resource_changes"]:
+        address = item["address"]
+        if address == "google_compute_instance.soak_airflow[0]":
+            after_vm = item["change"]["after"]
+            before_vm = deepcopy(after_vm)
+            before_vm["labels"] = _labels(old_ttl)
+            before_vm["effective_labels"] = _effective(old_ttl)
+            before_vm["terraform_labels"] = _effective(old_ttl)
+            before_vm["boot_disk"] = [{"auto_delete": True, "initialize_params": [{"size": 20, "type": "pd-balanced", "labels": _labels(old_ttl)}]}]
+            before_vm["metadata"]["dataforge-weather-cloud-enabled"] = "false"
+            before_vm["metadata"]["dataforge-soak-live-schedule"] = "disabled"
+            before_vm["metadata"]["soak-r-timestamp"] = old_r
+            before_vm["metadata"]["dataforge-soak-start-date"] = "2026-12-05"
+            before_vm["metadata"]["soak-e-timestamp"] = "2026-12-20T00:00:00Z"
+            after_vm["labels"] = _labels(new_ttl)
+            after_vm["effective_labels"] = _effective(new_ttl)
+            after_vm["terraform_labels"] = _effective(new_ttl)
+            after_vm["boot_disk"] = [{"auto_delete": True, "initialize_params": [{"size": 20, "type": "pd-balanced", "labels": _labels(new_ttl)}]}]
+            after_vm["metadata"]["dataforge-weather-cloud-enabled"] = "true"
+            after_vm["metadata"]["dataforge-soak-live-schedule"] = "enabled"
+            after_vm["metadata"]["soak-r-timestamp"] = new_r
+            after_vm["metadata"]["dataforge-soak-start-date"] = "2026-12-11"
+            after_vm["metadata"]["soak-e-timestamp"] = "2026-12-25T00:00:00Z"
+            after_vm["resource_policies"] = ["projects/demo-project/regions/us-central1/resourcePolicies/m5-m5token1-window"]
+            item["change"]["before"] = before_vm
+        elif address in ("google_compute_disk.soak_data[0]", "google_storage_bucket.soak_data[0]"):
+            after_res = item["change"]["after"]
+            before_res = deepcopy(after_res)
+            before_res["labels"] = _labels(old_ttl)
+            before_res["effective_labels"] = _effective(old_ttl)
+            before_res["terraform_labels"] = _effective(old_ttl)
+            after_res["labels"] = _labels(new_ttl)
+            after_res["effective_labels"] = _effective(new_ttl)
+            after_res["terraform_labels"] = _effective(new_ttl)
+            item["change"]["actions"] = ["update"]
+            item["change"]["before"] = before_res
+        elif address == "google_cloud_run_v2_job.weather[0]":
+            after_job = item["change"]["after"]
+            before_job = deepcopy(after_job)
+            before_job["labels"] = _labels(old_ttl)
+            before_job["effective_labels"] = _effective(old_ttl)
+            before_job["terraform_labels"] = _effective(old_ttl)
+            before_job["template"][0]["template"][0]["containers"][0]["env"][3]["value"] = old_r
+            after_job["labels"] = _labels(new_ttl)
+            after_job["effective_labels"] = _effective(new_ttl)
+            after_job["terraform_labels"] = _effective(new_ttl)
+            after_job["template"][0]["template"][0]["containers"][0]["env"][3]["value"] = new_r
+            item["change"]["actions"] = ["update"]
+            item["change"]["before"] = before_job
+        elif address.startswith("google_monitoring_alert_policy."):
+            item["change"]["actions"] = ["update"]
+            item["change"]["before"] = {"enabled": False, "notification_channels": [ALLOWED_CHANNEL], "user_labels": _labels(old_ttl)}
+            item["change"]["after"] = {"enabled": True, "notification_channels": [ALLOWED_CHANNEL], "user_labels": _labels(new_ttl)}
+        elif address.startswith("google_logging_metric.soak["):
+            item["change"]["actions"] = ["no-op"]
+        elif address == "google_project_iam_custom_role.weather_job_runner[0]":
+            item["change"]["actions"] = ["no-op"]
+        elif address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
+            item["change"]["actions"] = ["no-op"]
+
+    for address, extra_attrs, purpose in (
+        ('google_bigquery_dataset.soak["m_soak_raw"]', {"dataset_id": "m_soak_raw"}, "soak"),
+        ('google_bigquery_dataset.ci_pr["dbt_ci_pr_83"]', {"dataset_id": "dbt_ci_pr_83"}, "ci-pr-scratch"),
+        ("google_artifact_registry_repository.soak[0]", {"repository_id": "dataforge-m5-m5token1"}, "soak"),
+        ('google_secret_manager_secret.soak["fernet"]', {"secret_id": "m5-m5token1-fernet"}, "soak"),
+    ):
+        plan["resource_changes"].append(
+            {
+                "address": address,
+                "type": address.split(".", 1)[0],
+                "change": {
+                    "actions": ["update"],
+                    "before": {
+                        **extra_attrs,
+                        "labels": _labels(old_ttl, purpose=purpose),
+                        "effective_labels": _effective(old_ttl, purpose=purpose),
+                        "terraform_labels": _effective(old_ttl, purpose=purpose),
+                    },
+                    "after": {
+                        **extra_attrs,
+                        "labels": _labels(new_ttl, purpose=purpose),
+                        "effective_labels": _effective(new_ttl, purpose=purpose),
+                        "terraform_labels": _effective(new_ttl, purpose=purpose),
+                    },
+                },
+            }
+        )
+    plan["resource_changes"].append(
+        _change("google_compute_resource_policy.soak_window[0]", "google_compute_resource_policy", ["create"], {"name": "m5-m5token1-window"})
+    )
+    return plan
+
+
+def test_stage_d_refreeze_t0_and_r_passes_across_vm_disks_job_alerts_and_base_resources() -> None:
+    assert _args(_stage_d_refreeze_plan(), stage="d") == []
+
+
+@pytest.mark.parametrize(
+    ("mutation", "target_address", "apply"),
+    (
+        (
+            "effective_labels only non-ttl key injection on dataset",
+            'google_bigquery_dataset.soak["m_soak_raw"]',
+            lambda ch: ch["after"]["effective_labels"].__setitem__("rogue_default", "injected"),
+        ),
+        (
+            "terraform_labels only team mutation on bucket",
+            "google_storage_bucket.soak_data[0]",
+            lambda ch: ch["after"]["terraform_labels"].__setitem__("team", "pose"),
+        ),
+        (
+            "effective_labels only goog-terraform-provisioned tampering on data disk",
+            "google_compute_disk.soak_data[0]",
+            lambda ch: ch["after"]["effective_labels"].__setitem__("goog-terraform-provisioned", "false"),
+        ),
+        (
+            "data disk size change alongside ttl refreeze",
+            "google_compute_disk.soak_data[0]",
+            lambda ch: ch["after"].__setitem__("size", 200),
+        ),
+        (
+            "Cloud Run job non-R env mutation inside template alongside R refreeze",
+            "google_cloud_run_v2_job.weather[0]",
+            lambda ch: ch["after"]["template"][0]["template"][0]["containers"][0]["env"][1].__setitem__("value", "silver"),
+        ),
+        (
+            "Cloud Run job terraform_labels mismatch alongside R refreeze",
+            "google_cloud_run_v2_job.weather[0]",
+            lambda ch: ch["after"]["terraform_labels"].__setitem__("extra", "1"),
+        ),
+        (
+            "VM boot disk non-ttl label change",
+            "google_compute_instance.soak_airflow[0]",
+            lambda ch: ch["after"]["boot_disk"][0]["initialize_params"][0]["labels"].__setitem__("team", "pose"),
+        ),
+        (
+            "VM boot disk size change",
+            "google_compute_instance.soak_airflow[0]",
+            lambda ch: ch["after"]["boot_disk"][0]["initialize_params"][0].__setitem__("size", 50),
+        ),
+        (
+            "VM effective_labels only key change",
+            "google_compute_instance.soak_airflow[0]",
+            lambda ch: ch["after"]["effective_labels"].__setitem__("team", "pose"),
+        ),
+        (
+            "Alert policy user_labels non-ttl change",
+            "google_monitoring_alert_policy.deadman[0]",
+            lambda ch: ch["after"]["user_labels"].__setitem__("team", "pose"),
+        ),
+    ),
+)
+def test_stage_d_refreeze_rejects_confined_effective_labels_boot_disk_and_job_mutations(
+    mutation: str,
+    target_address: str,
+    apply: Callable[[dict[str, Any]], None],
+) -> None:
+    plan = _stage_d_refreeze_plan()
+    change = next(
+        item["change"] for item in plan["resource_changes"] if item["address"] == target_address
+    )
+    apply(change)
+    assert _args(plan, stage="d"), mutation

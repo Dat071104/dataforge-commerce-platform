@@ -761,3 +761,148 @@ def test_weather_execution_gate_requires_stage_d_or_explicit_manual_smoke(
     )
     assert result["stage"] == "weather_cloud_run"
     assert len(http.posts) == 1
+
+
+def test_manual_recovery_business_date_trigger_without_logical_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
+    monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", "disabled")
+    monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
+    monkeypatch.delenv("DATAFORGE_SOAK_E_TIMESTAMP", raising=False)
+    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: object())
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> "_FixedDatetime":
+            base = cls(2026, 12, 20, 10, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+            return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
+
+    monkeypatch.setattr(dag_mod, "datetime", _FixedDatetime)
+    monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
+
+    context = {
+        "dag_run": SimpleNamespace(
+            run_id="manual_recovery_2026-12-18_20261220T033000Z",
+            run_type="manual",
+            conf={
+                "dry_run": False,
+                "is_recovery": True,
+                "recovery_business_date": "2026-12-18",
+                "allow_off_slo_diagnostic": True,
+                "dq_mode": "warn",
+            },
+        ),
+        "logical_date": None,
+        "params": {
+            "dry_run": True,
+            "is_recovery": False,
+            "recovery_business_date": None,
+            "dq_mode": "warn",
+        },
+    }
+    monkeypatch.setattr(dag_mod, "get_current_context", lambda: context)
+
+    spec = captured["tasks"]["resolve_soak_run"].fn()
+
+    assert spec["dry_run"] is False
+    assert spec["business_date"] == "2026-12-18"
+    assert spec["logical_date"] == "2026-12-20"
+    assert spec["run_classification"] == "RECOVERY"
+    assert spec["slo_qualifying"] is False
+    assert spec["is_late_recovery"] is True
+    assert spec["slo_deadline_ict"] is None
+    assert spec["slo_deadline_utc"] is None
+
+
+@pytest.mark.parametrize(
+    ("run_type", "conf", "error_pattern"),
+    (
+        (
+            "manual",
+            {"is_recovery": True, "recovery_business_date": "2026/12/10"},
+            "YYYY-MM-DD",
+        ),
+        (
+            "manual",
+            {"is_recovery": True, "recovery_business_date": "2026-02-30"},
+            "valid calendar date",
+        ),
+        (
+            "manual",
+            {"is_recovery": True, "recovery_business_date": 20261210},
+            "YYYY-MM-DD string",
+        ),
+        (
+            "manual",
+            {"is_recovery": True, "recovery_business_date": "2026-12-04"},
+            "outside soak window",
+        ),
+        (
+            "manual",
+            {"is_recovery": True, "recovery_business_date": "2026-12-19"},
+            "outside soak window",
+        ),
+        (
+            "manual",
+            {"is_recovery": True, "recovery_business_date": "2026-12-12"},
+            "past date",
+        ),
+        (
+            "manual",
+            {"is_recovery": True, "recovery_business_date": "2026-12-15"},
+            "past date",
+        ),
+        (
+            "manual",
+            {"is_recovery": False, "recovery_business_date": "2026-12-08"},
+            "is_recovery=true",
+        ),
+        (
+            "scheduled",
+            {"is_recovery": True, "recovery_business_date": "2026-12-08"},
+            "manual DagRuns",
+        ),
+    ),
+)
+def test_recovery_business_date_rejects_bad_future_and_out_of_window_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+    run_type: str,
+    conf: dict[str, Any],
+    error_pattern: str,
+) -> None:
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
+    monkeypatch.delenv("DATAFORGE_SOAK_E_TIMESTAMP", raising=False)
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> "_FixedDatetime":
+            base = cls(2026, 12, 12, 10, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+            return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
+
+    monkeypatch.setattr(dag_mod, "datetime", _FixedDatetime)
+    monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
+
+    context = {
+        "dag_run": SimpleNamespace(
+            run_id="manual_recovery_validation_probe",
+            run_type=run_type,
+            conf=conf,
+        ),
+        "logical_date": (
+            datetime(2026, 12, 12, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+            if run_type == "scheduled"
+            else None
+        ),
+        "params": {"dry_run": True, "is_recovery": False, "recovery_business_date": None},
+    }
+    monkeypatch.setattr(dag_mod, "get_current_context", lambda: context)
+
+    with pytest.raises(ValueError, match=error_pattern):
+        captured["tasks"]["resolve_soak_run"].fn()

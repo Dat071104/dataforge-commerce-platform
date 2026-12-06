@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -16,6 +17,7 @@ from dataforge.generator_v2.hr import raise_not_implemented
 DOMAINS: tuple[str, ...] = ("commerce", "weather")
 HR_EXTENSION_HOOK = "hr"
 SOAK_TIMEZONE = "Asia/Ho_Chi_Minh"
+SOAK_WINDOW_DAYS = 14
 CANONICAL_SCHEDULE_HOUR_ICT = 9
 CANONICAL_SCHEDULE_MINUTE_ICT = 0
 SOAK_SLO_HOUR_ICT = 10
@@ -125,17 +127,80 @@ def is_canonical_logical_date(logical_date: datetime | None) -> bool:
     )
 
 
+def parse_validated_recovery_business_date(
+    raw_value: Any,
+    *,
+    run_type: str,
+    is_recovery: bool,
+    soak_start_date: date,
+    soak_end_date: date | None = None,
+    today_ict: date | None = None,
+) -> date | None:
+    """Validate optional manual recovery_business_date inside [T0, E) and strictly in the past."""
+    if raw_value is None:
+        return None
+    normalized_type = run_type.strip().lower() or "manual"
+    if normalized_type != "manual":
+        raise ValueError("recovery_business_date applies only to manual DagRuns")
+    if not is_recovery:
+        raise ValueError("recovery_business_date requires is_recovery=true")
+    if not isinstance(raw_value, str):
+        raise ValueError("recovery_business_date must be a YYYY-MM-DD string")
+    cleaned = raw_value.strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cleaned):
+        raise ValueError(f"recovery_business_date must match YYYY-MM-DD (got {raw_value!r})")
+    try:
+        parsed = date.fromisoformat(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"recovery_business_date is not a valid calendar date: {raw_value!r}") from exc
+
+    window_end = (
+        soak_end_date
+        if soak_end_date is not None
+        else soak_start_date + timedelta(days=SOAK_WINDOW_DAYS)
+    )
+    if parsed < soak_start_date or parsed >= window_end:
+        raise ValueError(
+            f"recovery_business_date {parsed.isoformat()} is outside soak window "
+            f"[{soak_start_date.isoformat()}, {window_end.isoformat()})"
+        )
+    current_ict = today_ict or datetime.now(ZoneInfo(SOAK_TIMEZONE)).date()
+    if parsed >= current_ict:
+        raise ValueError(
+            f"recovery_business_date {parsed.isoformat()} must be a past date before {current_ict.isoformat()}"
+        )
+    return parsed
+
+
 def classify_soak_run(
     *,
     logical_date: datetime | None,
     run_type: str = "scheduled",
     is_recovery: bool = False,
     allow_off_slo_diagnostic: bool = False,
+    recovery_business_date: date | None = None,
     published_at: datetime | None = None,
 ) -> RunClockDecision:
     """Enforce canonical 09:00 ICT logical_date for SLO runs; reject or quarantine off-SLO manual runs."""
     normalized_type = run_type.strip().lower() or "manual"
     canonical = is_canonical_logical_date(logical_date)
+    if recovery_business_date is not None:
+        if normalized_type != "manual" or not is_recovery:
+            raise ValueError(
+                "recovery_business_date applies only to manual recovery DagRuns with is_recovery=true"
+            )
+        dl_ict: datetime | None = None
+        dl_utc: datetime | None = None
+        if canonical and logical_date is not None:
+            dl_ict, dl_utc = compute_slo_deadline(logical_date)
+        return RunClockDecision(
+            canonical_logical_date=canonical,
+            run_classification="RECOVERY",
+            slo_qualifying=False,
+            is_late_recovery=True,
+            slo_deadline_ict=dl_ict,
+            slo_deadline_utc=dl_utc,
+        )
     if logical_date is None or not canonical:
         if not allow_off_slo_diagnostic:
             raise ValueError(
