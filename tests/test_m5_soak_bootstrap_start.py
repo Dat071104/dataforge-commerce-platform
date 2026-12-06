@@ -664,3 +664,173 @@ def test_selftest_failure_emits_redacted_ps_and_logs_before_down_and_runtime_sta
             assert sec not in str(rt_exc.value)
     finally:
         bootstrap_soak._remove_secret_files(secret_dir)
+
+
+def test_selftest_diagnostics_preserves_command_error_under_postgres_log_flood(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    image = (
+        "us-central1-docker.pkg.dev/example-project/dataforge-m5-m5token1/airflow@sha256:"
+        + "a" * 64
+    )
+    compose_file = tmp_path / "compose.soak.yaml"
+    compose_file.write_text("services:\n  postgres: {}\n", encoding="utf-8")
+    override_file = tmp_path / "compose.selftest.override.yaml"
+    override_file.write_text("services:\n  postgres:\n    logging: {}\n", encoding="utf-8")
+    work_dir = tmp_path / "selftest_flood"
+
+    postgres_flood = "\n".join(
+        f"postgres-1  | 2026-12-06T07:52:0{i % 10}Z LOG:  checkpoint complete line={i:03d} "
+        + ("x" * 60)
+        for i in range(90)
+    )
+    assert len(postgres_flood) > 6000
+    ps_flood = "\n".join(f"soak-service-{i:02d} Up " + ("y" * 60) for i in range(20))
+    init_error_sentinel = "INIT_ERROR_SENTINEL: missing airflow relation"
+
+    def fake_flood_run(
+        command: list[str],
+        *,
+        check: bool,
+        env: dict[str, str],
+        capture_output: bool = False,
+        text: bool = False,
+    ) -> SimpleNamespace:
+        del check, env, capture_output, text
+        if "run" in command and "airflow-init" in command:
+            return SimpleNamespace(returncode=1, stdout="", stderr=init_error_sentinel)
+        if "ps" in command:
+            return SimpleNamespace(returncode=0, stdout=ps_flood, stderr="")
+        if "logs" in command:
+            return SimpleNamespace(returncode=0, stdout=postgres_flood, stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(bootstrap_soak.subprocess, "run", fake_flood_run)
+    monkeypatch.setattr(
+        bootstrap_soak.sys,
+        "argv",
+        [
+            "bootstrap_soak.py",
+            "selftest",
+            "--project-id",
+            "example-project",
+            "--run-token",
+            "m5token1",
+            "--email",
+            "dataforge-m5-airflow-m5token1" + chr(64) + "example-project.iam.gserviceaccount.com",
+            "--image",
+            image,
+            "--head-sha",
+            "c" * 40,
+            "--work-dir",
+            str(work_dir),
+            "--compose-file",
+            str(compose_file),
+            "--override-file",
+            str(override_file),
+        ],
+    )
+    assert bootstrap_soak.main() == 1
+    captured = capsys.readouterr()
+
+    # Apply the same tail slice as build_images.sh (`splitlines()[-120:]`, `[-16384:]`) to prove survival.
+    receipt_tail = "\n".join(captured.err.splitlines()[-120:])[-16384:]
+    assert init_error_sentinel in receipt_tail
+    assert "Soak Compose run failed (exit 1)" in receipt_tail
+    diag_only = captured.err.split("\nM5 soak bootstrap failed:", 1)[0]
+    _, ps_and_logs = diag_only.split("=== compose ps -a ===\n", 1)
+    ps_body, logs_body = ps_and_logs.split("\n=== compose logs --no-color --tail 80 ===\n", 1)
+    assert len(ps_body) <= bootstrap_soak.SELFTEST_PS_TAIL_LIMIT
+    assert len(logs_body.strip()) <= bootstrap_soak.SELFTEST_LOGS_TAIL_LIMIT
+
+
+def test_selftest_diagnostics_handles_non_utf8_bytes_and_exception_without_blocking_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    image = (
+        "us-central1-docker.pkg.dev/example-project/dataforge-m5-m5token1/airflow@sha256:"
+        + "a" * 64
+    )
+    compose_file = tmp_path / "compose.soak.yaml"
+    compose_file.write_text("services:\n  postgres: {}\n", encoding="utf-8")
+    override_file = tmp_path / "compose.selftest.override.yaml"
+    override_file.write_text("services:\n  postgres:\n    logging: {}\n", encoding="utf-8")
+
+    # 1) Non-UTF-8 bytes in subprocess output must decode with replacement and clean up cleanly.
+    work_dir_bytes = tmp_path / "selftest_nonutf8"
+    down_calls: list[list[str]] = []
+
+    def fake_nonutf8_run(
+        command: list[str],
+        *,
+        check: bool,
+        env: dict[str, str],
+        capture_output: bool = False,
+        text: bool = False,
+    ) -> SimpleNamespace:
+        del check, env, capture_output, text
+        if "run" in command and "airflow-init" in command:
+            return SimpleNamespace(
+                returncode=1,
+                stdout=b"",
+                stderr=b"init_err \xff\xfe nonutf8_cmd_marker",
+            )
+        if "ps" in command:
+            return SimpleNamespace(returncode=0, stdout=b"ps_row \x80 ok", stderr=b"")
+        if "logs" in command:
+            return SimpleNamespace(
+                returncode=0,
+                stdout=b"pg_log \xff\xfd nonutf8_log_marker",
+                stderr=b"",
+            )
+        if "down" in command:
+            down_calls.append(list(command))
+        return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(bootstrap_soak.subprocess, "run", fake_nonutf8_run)
+    selftest_argv = [
+        "bootstrap_soak.py",
+        "selftest",
+        "--project-id",
+        "example-project",
+        "--run-token",
+        "m5token1",
+        "--email",
+        "dataforge-m5-airflow-m5token1" + chr(64) + "example-project.iam.gserviceaccount.com",
+        "--image",
+        image,
+        "--head-sha",
+        "c" * 40,
+        "--compose-file",
+        str(compose_file),
+        "--override-file",
+        str(override_file),
+    ]
+    monkeypatch.setattr(bootstrap_soak.sys, "argv", [*selftest_argv, "--work-dir", str(work_dir_bytes)])
+    assert bootstrap_soak.main() == 1
+    captured_bytes = capsys.readouterr()
+    assert "nonutf8_cmd_marker" in captured_bytes.err
+    assert "nonutf8_log_marker" in captured_bytes.err
+    assert "\ufffd" in captured_bytes.err
+    assert len(down_calls) == 1
+    assert not (work_dir_bytes / "secrets").exists()
+
+    # 2) Unexpected diagnostic exception must not mask compose down, secret cleanup, or original error.
+    work_dir_exc = tmp_path / "selftest_diag_exc"
+    down_calls.clear()
+    monkeypatch.setattr(
+        bootstrap_soak,
+        "_emit_selftest_diagnostics",
+        lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("DIAG_BOOM")),
+    )
+    monkeypatch.setattr(bootstrap_soak.sys, "argv", [*selftest_argv, "--work-dir", str(work_dir_exc)])
+    assert bootstrap_soak.main() == 1
+    captured_exc = capsys.readouterr()
+    assert "Selftest diagnostics capture failed (RuntimeError)" in captured_exc.err
+    assert "Soak Compose run failed (exit 1)" in captured_exc.err
+    assert len(down_calls) == 1
+    assert not (work_dir_exc / "secrets").exists()
