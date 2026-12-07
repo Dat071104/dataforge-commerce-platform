@@ -42,6 +42,7 @@ from dataforge.soak.adapters import (
 )
 from dataforge.soak.platform import (
     SOAK_TIMEZONE,
+    normalize_enum_text,
     validate_soak_dataset,
 )
 from dataforge.weather import CITY_LOCATIONS
@@ -1136,7 +1137,7 @@ class LiveSoakBoundaries:
             os.environ.get("DATAFORGE_WEATHER_CLOUD_ENABLED", "false").strip().lower() == "true"
         )
         explicit_manual_smoke = (
-            str(spec.get("run_type", "")).strip().lower() == "manual"
+            normalize_enum_text(spec.get("run_type")) == "manual"
             and spec.get("allow_weather_cloud_smoke") is True
         )
         if not weather_gate_enabled and not explicit_manual_smoke:

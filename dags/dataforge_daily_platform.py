@@ -34,6 +34,7 @@ from dataforge.soak.platform import (
     SOAK_WINDOW_DAYS,
     build_run_spec,
     classify_soak_run,
+    normalize_enum_text,
     parse_validated_recovery_business_date,
     resolve_domain_stage_tasks,
 )
@@ -249,13 +250,13 @@ def dataforge_daily_platform() -> None:
         dag_run = context["dag_run"]
         params = context.get("params", {})
         raw_logical = context.get("logical_date")
-        run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled")
+        run_type = normalize_enum_text(getattr(dag_run, "run_type", None), default="scheduled")
         run_conf = getattr(dag_run, "conf", None)
         raw_recovery = _resolve_conf_or_param(dag_run, params, "is_recovery", False)
         raw_off_slo_diagnostic = _resolve_conf_or_param(dag_run, params, "allow_off_slo_diagnostic", False)
         raw_recovery_business_date = _resolve_conf_or_param(dag_run, params, "recovery_business_date", None)
         allow_weather_smoke = (
-            run_type.strip().lower() == "manual"
+            run_type == "manual"
             and isinstance(run_conf, dict)
             and run_conf.get("allow_weather_cloud_smoke") is True
         )
