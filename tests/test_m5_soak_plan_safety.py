@@ -843,3 +843,194 @@ def test_stage_d_refreeze_rejects_confined_effective_labels_boot_disk_and_job_mu
     )
     apply(change)
     assert _args(plan, stage="d"), mutation
+
+
+def _valid_c2r_plan() -> dict[str, Any]:
+    """Construct a c2 -> c2r rebuild plan transitioning soak_airflow[0] to build mode with temp AR writer and disabled alerts."""
+    c2_plan = _valid_c2_plan()
+    build_script = subprocess.run(
+        ["git", "show", "HEAD:deploy/airflow_vm/m5_soak/build_images.sh"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    changes: list[dict[str, Any]] = []
+    for item in deepcopy(c2_plan["resource_changes"]):
+        address = item["address"]
+        if address == "google_compute_instance.soak_airflow[0]":
+            before_vm = deepcopy(item["change"]["after"])
+            after_vm = deepcopy(before_vm)
+            after_meta = {
+                k: v
+                for k, v in after_vm["metadata"].items()
+                if k
+                not in {
+                    "dataforge-airflow-image",
+                    "dataforge-head-sha",
+                    "dataforge-weather-cloud-enabled",
+                    "dataforge-soak-live-schedule",
+                }
+            }
+            after_meta["dataforge-vm-mode"] = "build"
+            after_meta["dataforge-build-bundle-uri"] = "gs://demo-project-dataforge-m5-m5token1/bundles/fix11.bundle"
+            after_meta["dataforge-build-bundle-sha256"] = "c" * 64
+            after_meta["dataforge-build-commit"] = "d" * 40
+            after_meta["dataforge-build-receipt-uri"] = "gs://demo-project-dataforge-m5-m5token1/build_receipts/fix11.json"
+            after_meta["startup-script"] = build_script
+            after_vm["metadata"] = after_meta
+            after_vm["metadata_fingerprint"] = None
+            item["change"] = {
+                "actions": ["update"],
+                "before": before_vm,
+                "after": after_vm,
+                "after_unknown": {"metadata_fingerprint": True},
+            }
+        elif address == "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]":
+            item["change"] = {
+                "actions": ["create"],
+                "after": {
+                    "role": "roles/artifactregistry.writer",
+                    "member": "serviceAccount:airflow-runtime",
+                },
+            }
+        elif address.startswith("google_monitoring_alert_policy."):
+            item["change"]["actions"] = ["create"]
+        elif address in {
+            "google_cloud_run_v2_job.weather[0]",
+            "google_project_iam_custom_role.weather_job_runner[0]",
+            "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]",
+        } or address.startswith("google_logging_metric.soak["):
+            after_state = deepcopy(item["change"]["after"])
+            item["change"] = {
+                "actions": ["no-op"],
+                "before": deepcopy(after_state),
+                "after": after_state,
+            }
+        changes.append(item)
+    return {"resource_changes": changes}
+
+
+def test_c2r_checker_accepts_happy_path_and_noop_alerts_and_c2_return_path() -> None:
+    c2r_plan = _valid_c2r_plan()
+    assert (
+        check_plan_safety(
+            c2r_plan,
+            stage="c2r",
+            notification_channel=ALLOWED_CHANNEL,
+            ref="HEAD",
+        )
+        == []
+    )
+    # Also accept if the 3 alert policies were already created disabled (no-op).
+    c2r_existing_alerts = deepcopy(c2r_plan)
+    for item in c2r_existing_alerts["resource_changes"]:
+        if item["address"].startswith("google_monitoring_alert_policy."):
+            item["change"]["actions"] = ["no-op"]
+    assert check_plan_safety(c2r_existing_alerts, stage="c2r", notification_channel=ALLOWED_CHANNEL, ref="HEAD") == []
+
+    # Fail-before control: existing c1r stage rejects c2r rebuild plans.
+    assert check_plan_safety(c2r_plan, stage="c1r", ref="HEAD")
+
+    # Return path (c2r -> c2): new airflow & weather digests, temp AR writer deleted, alerts no-op OR create disabled.
+    new_airflow = "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/airflow@sha256:" + "11223344" * 8
+    new_weather = "us-central1-docker.pkg.dev/demo-project/dataforge-m5-m5token1/weather@sha256:" + "55667788" * 8
+    new_head = "e" * 40
+    for alert_action in ("no-op", "create"):
+        c2_return = _valid_c2_plan()
+        for item in c2_return["resource_changes"]:
+            addr = item["address"]
+            if addr == "google_compute_instance.soak_airflow[0]":
+                item["change"]["after"]["metadata"]["dataforge-airflow-image"] = new_airflow
+                item["change"]["after"]["metadata"]["dataforge-head-sha"] = new_head
+            elif addr == "google_cloud_run_v2_job.weather[0]":
+                item["change"]["actions"] = ["update"]
+                item["change"]["after"]["template"][0]["template"][0]["containers"][0]["image"] = new_weather
+            elif addr.startswith("google_monitoring_alert_policy."):
+                item["change"]["actions"] = [alert_action]
+        assert (
+            check_plan_safety(
+                c2_return,
+                stage="c2",
+                airflow_digest=new_airflow,
+                weather_digest=new_weather,
+                notification_channel=ALLOWED_CHANNEL,
+                compute_service_agent_member="serviceAccount:compute-agent-test",
+                head_sha=new_head,
+                ref="HEAD",
+            )
+            == []
+        ), alert_action
+
+
+@pytest.mark.parametrize(
+    ("mutation", "mutate"),
+    [
+        (
+            "delete weather custom role",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_project_iam_custom_role.weather_job_runner[0]")["change"].__setitem__("actions", ["delete"]),
+        ),
+        (
+            "replace VM",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_compute_instance.soak_airflow[0]")["change"].__setitem__("actions", ["delete", "create"]),
+        ),
+        (
+            "weather job image update action",
+            lambda p: (
+                next(i for i in p["resource_changes"] if i["address"] == "google_cloud_run_v2_job.weather[0]")["change"].__setitem__("actions", ["update"]),
+                next(i for i in p["resource_changes"] if i["address"] == "google_cloud_run_v2_job.weather[0]")["change"]["after"]["template"][0]["template"][0]["containers"][0].__setitem__("image", WEATHER_IMAGE.replace("b1c2d3e4", "ffffffff")),
+            ),
+        ),
+        (
+            "weather job image drift even under no-op",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_cloud_run_v2_job.weather[0]")["change"]["after"]["template"][0]["template"][0]["containers"][0].__setitem__("image", WEATHER_IMAGE.replace("b1c2d3e4", "ffffffff")),
+        ),
+        (
+            "enabled alert policy",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_monitoring_alert_policy.cost_warning[0]")["change"]["after"].__setitem__("enabled", True),
+        ),
+        (
+            "alert missing global filter",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_monitoring_alert_policy.cost_warning[0]")["change"]["after"]["conditions"][0]["condition_threshold"][0].__setitem__("filter", 'metric.type="logging.googleapis.com/user/m5_m5token1_cost"'),
+        ),
+        (
+            "schedule resource added",
+            lambda p: p["resource_changes"].append(
+                _change("google_compute_resource_policy.soak_window[0]", "google_compute_resource_policy", ["create"], {"name": "m5-m5token1-window"})
+            ),
+        ),
+        (
+            "budget resource added",
+            lambda p: p["resource_changes"].append(
+                _change("google_billing_budget.soak_forecast[0]", "google_billing_budget", ["create"], {"display_name": "m5-m5token1-budget"})
+            ),
+        ),
+        (
+            "VM attaches schedule policy",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_compute_instance.soak_airflow[0]")["change"]["after"].__setitem__("resource_policies", ["projects/demo-project/regions/us-central1/resourcePolicies/w"]),
+        ),
+        (
+            "VM stays in runtime mode",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_compute_instance.soak_airflow[0]")["change"]["after"]["metadata"].__setitem__("dataforge-vm-mode", "runtime"),
+        ),
+        (
+            "VM startup script is runtime script instead of build_images.sh",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_compute_instance.soak_airflow[0]")["change"]["after"]["metadata"].__setitem__("startup-script", "#!/usr/bin/env bash\necho wrong\n"),
+        ),
+        (
+            "VM disallowed metadata change",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == "google_compute_instance.soak_airflow[0]")["change"]["after"]["metadata"].__setitem__("enable-oslogin", "FALSE"),
+        ),
+        (
+            "metrics updated instead of no-op",
+            lambda p: next(i for i in p["resource_changes"] if i["address"] == 'google_logging_metric.soak["cost"]')["change"].__setitem__("actions", ["update"]),
+        ),
+    ],
+)
+def test_c2r_checker_rejects_unsafe_rebuild_mutations(
+    mutation: str,
+    mutate: Callable[[dict[str, Any]], Any],
+) -> None:
+    plan = _valid_c2r_plan()
+    mutate(plan)
+    assert check_plan_safety(plan, stage="c2r", notification_channel=ALLOWED_CHANNEL, ref="HEAD"), mutation
