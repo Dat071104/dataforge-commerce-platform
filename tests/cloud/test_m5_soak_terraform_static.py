@@ -2367,3 +2367,107 @@ def test_r2_1_authorized_vm_runtime_env_and_r2_2_dq_p1_no_duplicate_deadline_ale
     )
     cond2_matches = deadline_event["event_type"] == "SOAK_DEADLINE_MISSED"
     assert (cond1_matches, cond2_matches) == (False, True)
+
+
+def test_c2r_terraform_variables_allow_build_with_c2_resources_and_keep_runtime_guards() -> None:
+    """c2r allows vm_mode='build' with weather/monitoring only when temp AR writer + build inputs are set."""
+    vars_text = (SOAK_TF / "variables.tf").read_text(encoding="utf-8")
+
+    def _var_block(name: str) -> str:
+        match = re.search(rf'variable "{re.escape(name)}"\s*\{{(.*?)\n\}}', vars_text, re.S)
+        assert match is not None, f"missing variable {name}"
+        return match.group(1)
+
+    weather_blk = _var_block("enable_weather_job")
+    mon_blk = _var_block("enable_monitoring")
+    alerts_blk = _var_block("enable_alert_policies")
+    vm_blk = _var_block("enable_vm")
+    sched_blk = _var_block("enable_schedule")
+    budget_blk = _var_block("enable_budget")
+    dag_blk = _var_block("airflow_dag_enabled")
+
+    # c2r allowances: weather job and monitoring (metrics/dashboard/disabled alerts) permit vm_mode='build'
+    # ONLY when temporary_ar_writer_enabled=true and all three build bundle inputs are present.
+    for blk in (weather_blk, mon_blk):
+        assert "var.temporary_ar_writer_enabled" in blk
+        assert "var.build_bundle_gcs_uri != null" in blk
+        assert "var.build_bundle_sha256 != null" in blk
+        assert "var.build_commit_sha != null" in blk
+
+    # Guards that must remain strictly forbidden in vm_mode='build' and in runtime with temp AR writer:
+    for blk in (alerts_blk, sched_blk, budget_blk, dag_blk):
+        assert 'var.vm_mode != "build"' in blk
+        assert "var.temporary_ar_writer_enabled" not in blk
+    assert '!var.temporary_ar_writer_enabled' in vm_blk
+    assert vars_text.count('vm_mode != "build"') >= 6
+
+    # Evaluate the exact Terraform validation rules over truth-table scenarios.
+    def _tf_c2r_valid(
+        *,
+        vm_mode: str,
+        enable_weather_job: bool,
+        enable_monitoring: bool,
+        enable_alert_policies: bool,
+        enable_schedule: bool,
+        enable_budget: bool,
+        airflow_dag_enabled: bool,
+        temporary_ar_writer_enabled: bool,
+        has_build_inputs: bool,
+    ) -> bool:
+        build_ready = temporary_ar_writer_enabled and has_build_inputs
+        weather_ok = (not enable_weather_job) or (vm_mode != "build" or build_ready)
+        mon_ok = (not enable_monitoring) or (vm_mode != "build" or build_ready)
+        alerts_ok = (not enable_alert_policies) or (enable_monitoring and vm_mode != "build")
+        sched_ok = (not enable_schedule) or (vm_mode != "build")
+        budget_ok = (not enable_budget) or (vm_mode != "build")
+        dag_ok = (not airflow_dag_enabled) or (vm_mode != "build")
+        vm_ok = (
+            (vm_mode == "runtime" and not temporary_ar_writer_enabled)
+            or (vm_mode == "build" and build_ready)
+        )
+        return all((weather_ok, mon_ok, alerts_ok, sched_ok, budget_ok, dag_ok, vm_ok))
+
+    # c2r happy path passes:
+    assert _tf_c2r_valid(
+        vm_mode="build",
+        enable_weather_job=True,
+        enable_monitoring=True,
+        enable_alert_policies=False,
+        enable_schedule=False,
+        enable_budget=False,
+        airflow_dag_enabled=False,
+        temporary_ar_writer_enabled=True,
+        has_build_inputs=True,
+    )
+    # Missing build inputs, disabled temp AR writer, or enabled alerts/schedule/budget/dag fail:
+    for bad_kwargs in (
+        {"temporary_ar_writer_enabled": False},
+        {"has_build_inputs": False},
+        {"enable_alert_policies": True},
+        {"enable_schedule": True},
+        {"enable_budget": True},
+        {"airflow_dag_enabled": True},
+    ):
+        assert not _tf_c2r_valid(
+            vm_mode=str(bad_kwargs.get("vm_mode", "build")),
+            enable_weather_job=bool(bad_kwargs.get("enable_weather_job", True)),
+            enable_monitoring=bool(bad_kwargs.get("enable_monitoring", True)),
+            enable_alert_policies=bool(bad_kwargs.get("enable_alert_policies", False)),
+            enable_schedule=bool(bad_kwargs.get("enable_schedule", False)),
+            enable_budget=bool(bad_kwargs.get("enable_budget", False)),
+            airflow_dag_enabled=bool(bad_kwargs.get("airflow_dag_enabled", False)),
+            temporary_ar_writer_enabled=bool(bad_kwargs.get("temporary_ar_writer_enabled", True)),
+            has_build_inputs=bool(bad_kwargs.get("has_build_inputs", True)),
+        ), bad_kwargs
+    # Runtime with temporary_ar_writer_enabled=true must remain rejected:
+    assert not _tf_c2r_valid(
+        vm_mode="runtime",
+        enable_weather_job=True,
+        enable_monitoring=True,
+        enable_alert_policies=False,
+        enable_schedule=False,
+        enable_budget=False,
+        airflow_dag_enabled=False,
+        temporary_ar_writer_enabled=True,
+        has_build_inputs=False,
+    )

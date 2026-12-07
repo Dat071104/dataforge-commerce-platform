@@ -128,8 +128,20 @@ variable "enable_weather_job" {
   default     = false
 
   validation {
-    condition     = !var.enable_weather_job || (var.enable_foundation && var.weather_image != null && var.vm_mode != "build")
-    error_message = "enable_weather_job requires enable_foundation=true, a digest-pinned weather_image, and vm_mode != 'build'."
+    condition = !var.enable_weather_job || (
+      var.enable_foundation &&
+      var.weather_image != null &&
+      (
+        var.vm_mode != "build" ||
+        (
+          var.temporary_ar_writer_enabled &&
+          var.build_bundle_gcs_uri != null &&
+          var.build_bundle_sha256 != null &&
+          var.build_commit_sha != null
+        )
+      )
+    )
+    error_message = "enable_weather_job requires enable_foundation=true and a digest-pinned weather_image; vm_mode='build' additionally requires temporary_ar_writer_enabled=true and build bundle inputs."
   }
 }
 
@@ -197,8 +209,19 @@ variable "enable_monitoring" {
   default     = false
 
   validation {
-    condition     = !var.enable_monitoring || (var.c9_email_notification_channel_name != null && var.vm_mode != "build")
-    error_message = "enable_monitoring requires the existing C9 email notification channel name and vm_mode != 'build'."
+    condition = !var.enable_monitoring || (
+      var.c9_email_notification_channel_name != null &&
+      (
+        var.vm_mode != "build" ||
+        (
+          var.temporary_ar_writer_enabled &&
+          var.build_bundle_gcs_uri != null &&
+          var.build_bundle_sha256 != null &&
+          var.build_commit_sha != null
+        )
+      )
+    )
+    error_message = "enable_monitoring requires the existing C9 email notification channel name; vm_mode='build' additionally requires temporary_ar_writer_enabled=true and build bundle inputs."
   }
 }
 

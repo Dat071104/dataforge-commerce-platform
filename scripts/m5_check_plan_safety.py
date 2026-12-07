@@ -124,10 +124,21 @@ _C1R_ALLOWED_METADATA_KEYS: frozenset[str] = frozenset(
     }
 )
 
+_C2R_ALLOWED_METADATA_KEYS: frozenset[str] = _C1R_ALLOWED_METADATA_KEYS | frozenset(
+    {
+        "dataforge-vm-mode",
+        "dataforge-airflow-image",
+        "dataforge-head-sha",
+        "dataforge-weather-cloud-enabled",
+        "dataforge-soak-live-schedule",
+    }
+)
+
 _STAGE_ALLOWLISTS: dict[str, tuple[re.Pattern[str], ...]] = {
     "b": _STAGE_B_PATTERNS,
     "c1": _STAGE_B_PATTERNS + _STAGE_C1_EXTRA_PATTERNS,
     "c1r": _STAGE_B_PATTERNS + _STAGE_C1_EXTRA_PATTERNS,
+    "c2r": _STAGE_B_PATTERNS + _STAGE_C1_EXTRA_PATTERNS + _STAGE_C2_EXTRA_PATTERNS,
     "c2": _STAGE_B_PATTERNS + _STAGE_C1_EXTRA_PATTERNS + _STAGE_C2_EXTRA_PATTERNS,
     "d": _STAGE_B_PATTERNS
     + _STAGE_C1_EXTRA_PATTERNS
@@ -376,6 +387,14 @@ def _expected_action(address: str, stage: str) -> set[tuple[str, ...]] | None:
         return {("create",), ("no-op",)}
     if stage == "c1r":
         return {("update",)} if address == "google_compute_instance.soak_airflow[0]" else {("no-op",)}
+    if stage == "c2r":
+        if address == "google_compute_instance.soak_airflow[0]":
+            return {("update",)}
+        if address == "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]":
+            return {("create",), ("no-op",)}
+        if address.startswith("google_monitoring_alert_policy."):
+            return {("create",), ("no-op",)}
+        return {("no-op",)}
     if address == "google_compute_instance.soak_airflow[0]":
         return {("update",)} if stage in {"c2", "d"} else {("create",)}
     if stage == "d" and _stage_d_ttl_label_resource(address):
@@ -389,7 +408,9 @@ def _expected_action(address: str, stage: str) -> set[tuple[str, ...]] | None:
     if _matches_any(address, _STAGE_C2_EXTRA_PATTERNS):
         if stage == "c2":
             if address.startswith("google_monitoring_alert_policy."):
-                return {("create",)}
+                return {("create",), ("no-op",)}
+            if address == "google_cloud_run_v2_job.weather[0]":
+                return {("create",), ("update",), ("no-op",)}
             return {("create",), ("no-op",)}
         if stage == "d":
             if address.startswith("google_monitoring_alert_policy."):
@@ -400,6 +421,49 @@ def _expected_action(address: str, stage: str) -> set[tuple[str, ...]] | None:
     if _matches_any(address, _STAGE_D_EXTRA_PATTERNS):
         return {("create",), ("no-op",)} if stage == "d" else None
     return None
+
+
+def _validate_alert_policy_conditions(address: str, after: dict[str, Any]) -> list[str]:
+    """Validate alert policy conditions restrict monitored resource to global."""
+    errs: list[str] = []
+    conditions = after.get("conditions")
+    if not isinstance(conditions, list) or not conditions:
+        return [f"{address} requires non-empty alert conditions with global resource filters"]
+    for cond_idx, condition in enumerate(conditions):
+        if not isinstance(condition, dict):
+            errs.append(f"{address} conditions[{cond_idx}] must be a mapping")
+            continue
+        checked_subcondition = False
+        for block_key in ("condition_threshold", "condition_absent"):
+            subblocks = condition.get(block_key)
+            if isinstance(subblocks, list) and subblocks:
+                for sub_idx, subblock in enumerate(subblocks):
+                    checked_subcondition = True
+                    filt = subblock.get("filter") if isinstance(subblock, dict) else None
+                    if not isinstance(filt, str) or not re.search(
+                        r'\bresource\.type\s*=\s*"global"', filt
+                    ):
+                        errs.append(
+                            f"{address} conditions[{cond_idx}].{block_key}[{sub_idx}] "
+                            'must restrict resource.type="global" in filter'
+                        )
+        prom_blocks = condition.get("condition_prometheus_query_language")
+        if isinstance(prom_blocks, list) and prom_blocks:
+            for sub_idx, prom in enumerate(prom_blocks):
+                checked_subcondition = True
+                query = prom.get("query") if isinstance(prom, dict) else None
+                if not isinstance(query, str) or not re.search(
+                    r'\{[^}]*\bmonitored_resource\s*=\s*"global"[^}]*\}', query
+                ):
+                    errs.append(
+                        f"{address} conditions[{cond_idx}].condition_prometheus_query_language[{sub_idx}] "
+                        'must select monitored_resource="global" in PromQL query'
+                    )
+        if not checked_subcondition:
+            errs.append(
+                f"{address} conditions[{cond_idx}] must define a threshold, absent, or PromQL condition"
+            )
+    return errs
 
 
 def _check_plan_contract(
@@ -435,8 +499,14 @@ def _check_plan_contract(
         'google_logging_metric.soak["cost"]',
     }
     present_addresses = {str(item.get("address", "")) for item in changes}
-    if stage in {"c2", "d"} and required_addresses - present_addresses:
-        errors.append(f"c2/d plan omits required M5 runtime resources: {sorted(required_addresses - present_addresses)}")
+    if stage in {"c2", "c2r", "d"} and required_addresses - present_addresses:
+        errors.append(
+            f"{stage} plan omits required M5 resources: {sorted(required_addresses - present_addresses)}"
+        )
+    if stage == "c2r" and "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]" not in present_addresses:
+        errors.append(
+            "c2r plan omits required google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
+        )
 
     for item in changes:
         address = str(item.get("address", ""))
@@ -454,6 +524,34 @@ def _check_plan_contract(
             errors.append(f"stage {stage} has no permitted action map entry for {address}")
         elif actions not in expected and not write_only_noop:
             errors.append(f"stage {stage} action map rejects {address} actions={list(actions)} expected={sorted(expected)}")
+
+    if stage == "c2r":
+        for item in changes:
+            address = str(item.get("address", ""))
+            change = item.get("change") or {}
+            actions = tuple(str(action).lower() for action in (change.get("actions") or []))
+            after = change.get("after") if isinstance(change.get("after"), dict) else {}
+            before = change.get("before") if isinstance(change.get("before"), dict) else {}
+            if address == "google_cloud_run_v2_job.weather[0]" and before and after:
+                b_img = _nested_list(
+                    _nested_list(_nested_list(before.get("template"), "template"), "containers"),
+                    "image",
+                )
+                a_img = _nested_list(
+                    _nested_list(_nested_list(after.get("template"), "template"), "containers"),
+                    "image",
+                )
+                if b_img is not None and a_img != b_img:
+                    errors.append(f"{address} weather image cannot change in stage c2r")
+            if address.startswith("google_monitoring_alert_policy.") and actions != ("no-op",):
+                if after.get("enabled") is not False:
+                    errors.append(f"{address} must set enabled=false in stage c2r")
+                if notification_channel:
+                    channels = after.get("notification_channels") or []
+                    if channels != [notification_channel]:
+                        errors.append(f"notification channel is not allowlisted for {address}")
+                errors.extend(_validate_alert_policy_conditions(address, after))
+        return errors
 
     if stage not in {"c2", "d"}:
         return errors
@@ -859,44 +957,7 @@ def _check_plan_contract(
                 errors.append("c2/d requires --notification-channel to validate alert routing")
             elif channels != [notification_channel]:
                 errors.append(f"notification channel is not allowlisted for {address}")
-            conditions = after.get("conditions")
-            if not isinstance(conditions, list) or not conditions:
-                errors.append(f"{address} requires non-empty alert conditions with global resource filters")
-            else:
-                for cond_idx, condition in enumerate(conditions):
-                    if not isinstance(condition, dict):
-                        errors.append(f"{address} conditions[{cond_idx}] must be a mapping")
-                        continue
-                    checked_subcondition = False
-                    for block_key in ("condition_threshold", "condition_absent"):
-                        subblocks = condition.get(block_key)
-                        if isinstance(subblocks, list) and subblocks:
-                            for sub_idx, subblock in enumerate(subblocks):
-                                checked_subcondition = True
-                                filt = subblock.get("filter") if isinstance(subblock, dict) else None
-                                if not isinstance(filt, str) or not re.search(
-                                    r'\bresource\.type\s*=\s*"global"', filt
-                                ):
-                                    errors.append(
-                                        f"{address} conditions[{cond_idx}].{block_key}[{sub_idx}] "
-                                        'must restrict resource.type="global" in filter'
-                                    )
-                    prom_blocks = condition.get("condition_prometheus_query_language")
-                    if isinstance(prom_blocks, list) and prom_blocks:
-                        for sub_idx, prom in enumerate(prom_blocks):
-                            checked_subcondition = True
-                            query = prom.get("query") if isinstance(prom, dict) else None
-                            if not isinstance(query, str) or not re.search(
-                                r'\{[^}]*\bmonitored_resource\s*=\s*"global"[^}]*\}', query
-                            ):
-                                errors.append(
-                                    f"{address} conditions[{cond_idx}].condition_prometheus_query_language[{sub_idx}] "
-                                    'must select monitored_resource="global" in PromQL query'
-                                )
-                    if not checked_subcondition:
-                        errors.append(
-                            f"{address} conditions[{cond_idx}] must define a threshold, absent, or PromQL condition"
-                        )
+            errors.extend(_validate_alert_policy_conditions(address, after))
             vm_metadata = (after_by_address.get(vm_addr) or {}).get("metadata") or {}
             r_timestamp = vm_metadata.get("soak-r-timestamp")
             if _aware_r_timestamp(r_timestamp) and "user_labels" in after:
@@ -1001,22 +1062,31 @@ def check_plan_safety(
                 f"stage {stage} allows create/no-op only; rejected {address} with actions={actions}"
             )
 
-        if stage == "c1r":
+        if stage in {"c1r", "c2r"}:
             if address != "google_compute_instance.soak_airflow[0]":
-                if actions != ["no-op"]:
+                c2r_allowed_non_vm = (
+                    stage == "c2r"
+                    and (
+                        address == "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
+                        or address.startswith("google_monitoring_alert_policy.")
+                    )
+                    and actions in (["create"], ["no-op"])
+                )
+                if actions != ["no-op"] and not is_write_only_secret_noop and not c2r_allowed_non_vm:
+                    suffix = "soak_airflow[0]" if stage == "c1r" else "permitted c2r transitions"
                     violations.append(
-                        f"stage c1r allows no-op only outside soak_airflow[0]; rejected {address} with actions={actions}"
+                        f"stage {stage} allows no-op only outside {suffix}; rejected {address} with actions={actions}"
                     )
                 continue
             if actions != ["update"]:
                 violations.append(
-                    f"stage c1r requires update in-place on {address}; rejected actions={actions}"
+                    f"stage {stage} requires update in-place on {address}; rejected actions={actions}"
                 )
                 continue
             c1r_vm_updates += 1
             if not isinstance(before, dict) or not isinstance(after, dict):
                 violations.append(
-                    f"stage c1r requires before and after attribute maps on {address} to verify metadata-only diff"
+                    f"stage {stage} requires before and after attribute maps on {address} to verify metadata-only diff"
                 )
                 continue
             is_recomputed_fingerprint = (
@@ -1030,7 +1100,7 @@ def check_plan_safety(
             )
             if changed_attrs:
                 violations.append(
-                    f"stage c1r forbids non-metadata attribute changes on {address}: {changed_attrs}"
+                    f"stage {stage} forbids non-metadata attribute changes on {address}: {changed_attrs}"
                 )
             if isinstance(after_unknown, dict):
                 unknown_attrs = sorted(
@@ -1038,33 +1108,34 @@ def check_plan_safety(
                 )
                 if unknown_attrs:
                     violations.append(
-                        f"stage c1r forbids unknown non-metadata attributes on {address}: {unknown_attrs}"
+                        f"stage {stage} forbids unknown non-metadata attributes on {address}: {unknown_attrs}"
                     )
+            allowed_meta_keys = _C2R_ALLOWED_METADATA_KEYS if stage == "c2r" else _C1R_ALLOWED_METADATA_KEYS
             before_meta = before.get("metadata") if isinstance(before.get("metadata"), dict) else None
             after_meta = after.get("metadata") if isinstance(after.get("metadata"), dict) else None
             if before_meta is None or after_meta is None:
                 violations.append(
-                    f"stage c1r requires both before.metadata and after.metadata maps on {address}"
+                    f"stage {stage} requires both before.metadata and after.metadata maps on {address}"
                 )
             else:
                 changed_meta_keys = sorted(
                     k
                     for k in (set(before_meta) | set(after_meta))
-                    if before_meta.get(k) != after_meta.get(k) and k not in _C1R_ALLOWED_METADATA_KEYS
+                    if before_meta.get(k) != after_meta.get(k) and k not in allowed_meta_keys
                 )
                 if changed_meta_keys:
                     violations.append(
-                        f"stage c1r forbids metadata changes on {address} outside allowed keys: {changed_meta_keys}"
+                        f"stage {stage} forbids metadata changes on {address} outside allowed keys: {changed_meta_keys}"
                     )
                 if isinstance(after_unknown, dict) and isinstance(after_unknown.get("metadata"), dict):
                     unknown_meta = sorted(
                         k
                         for k, v in after_unknown["metadata"].items()
-                        if bool(v) and k not in _C1R_ALLOWED_METADATA_KEYS
+                        if bool(v) and k not in allowed_meta_keys
                     )
                     if unknown_meta:
                         violations.append(
-                            f"stage c1r forbids unknown disallowed metadata keys on {address}: {unknown_meta}"
+                            f"stage {stage} forbids unknown disallowed metadata keys on {address}: {unknown_meta}"
                         )
 
         # Temporary AR writer may be created ONLY in c1; c2/d may only delete it (never keep/create/update).
@@ -1091,15 +1162,21 @@ def check_plan_safety(
             img = meta_map.get("dataforge-airflow-image")
             vm_mode = meta_map.get("dataforge-vm-mode")
             startup_script = meta_map.get("startup-script")
-            if stage in {"c1", "c1r"}:
+            if stage in {"c1", "c1r", "c2r"}:
                 if vm_mode != "build":
                     violations.append(
                         f"{address} requires metadata['dataforge-vm-mode'] == 'build' in stage {stage}, got {vm_mode!r}"
                     )
-                if "dataforge-airflow-image" in meta_map and img is not None:
-                    violations.append(
-                        f"{address} must omit metadata['dataforge-airflow-image'] in stage {stage}"
-                    )
+                for runtime_key in (
+                    "dataforge-airflow-image",
+                    "dataforge-head-sha",
+                    "dataforge-weather-cloud-enabled",
+                    "dataforge-soak-live-schedule",
+                ):
+                    if runtime_key in meta_map and meta_map.get(runtime_key) is not None:
+                        violations.append(
+                            f"{address} must omit metadata[{runtime_key!r}] in stage {stage}"
+                        )
                 try:
                     expected_sha = _planned_script_sha(_BUILD_SCRIPT_PATH, ref)
                 except ValueError as exc:
@@ -1148,7 +1225,7 @@ def check_plan_safety(
                     violations.append(
                         f"{address} carries missing or placeholder dataforge-airflow-image: {img!r}"
                     )
-            if stage in {"b", "c1", "c1r", "c2"} and isinstance(after, dict):
+            if stage in {"b", "c1", "c1r", "c2r", "c2"} and isinstance(after, dict):
                 policies = after.get("resource_policies") or []
                 if policies:
                     violations.append(
@@ -1170,20 +1247,20 @@ def check_plan_safety(
             if is_placeholder_digest(img):
                 violations.append(f"{address} carries missing or placeholder image: {img!r}")
 
-        if stage in {"b", "c1", "c1r", "c2"}:
+        if stage in {"b", "c1", "c1r", "c2r", "c2"}:
             if res_type == "google_compute_resource_policy":
                 violations.append(f"stage {stage} forbids schedule resource {address}")
             if res_type == "google_billing_budget":
                 violations.append(f"stage {stage} forbids budget resource {address}")
             if res_type == "google_monitoring_alert_policy" and isinstance(after, dict):
-                if after.get("enabled") is True:
+                if after.get("enabled") is True or (stage == "c2r" and after.get("enabled") is not False):
                     violations.append(
                         f"stage {stage} requires alert policy {address} enabled=false"
                     )
 
-    if stage == "c1r" and c1r_vm_updates != 1:
+    if stage in {"c1r", "c2r"} and c1r_vm_updates != 1:
         violations.append(
-            f"stage c1r requires exactly 1 update in-place of google_compute_instance.soak_airflow[0], got {c1r_vm_updates}"
+            f"stage {stage} requires exactly 1 update in-place of google_compute_instance.soak_airflow[0], got {c1r_vm_updates}"
         )
 
     if stage is not None:
@@ -1208,7 +1285,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("plan_json", type=Path, help="Path to terraform show -json output")
     parser.add_argument(
         "--stage",
-        choices=["b", "c1", "c1r", "c2", "d"],
+        choices=["b", "c1", "c1r", "c2r", "c2", "d"],
         default=None,
         help="Optional staged envelope rules to enforce alongside R2/R3/B1 checks.",
     )
@@ -1220,7 +1297,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--head-sha", help="Exact 40-hex source commit recorded in runtime VM metadata")
     parser.add_argument("--ref", help="Git ref supplying the startup script whose hash is approved")
     args = parser.parse_args(argv)
-    if args.stage in {"c1", "c1r", "c2", "d"} and not args.ref:
+    if args.stage in {"c1", "c1r", "c2r", "c2", "d"} and not args.ref:
         print("PLAN_SAFETY_FAIL: staged VM checks require --ref so startup-script bytes come from an immutable git ref", file=sys.stderr)
         return 1
     if args.stage in {"c2", "d"} and not args.head_sha:

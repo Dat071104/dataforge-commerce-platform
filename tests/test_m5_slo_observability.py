@@ -83,10 +83,16 @@ def test_b_r5_dbt_soak_routing_and_mart_ops_slo_daily_sql() -> None:
     assert outputs["soak_offline"]["dataset"] == "m_soak"
 
     model_sql = (DBT_ROOT / "models" / "soak" / "mart_ops_slo_daily.sql").read_text(encoding="utf-8")
+    assert "alias=" not in model_sql
     assert "GENERATE_DATE_ARRAY" in model_sql
     assert "INTERVAL 13 DAY" in model_sql
     assert "BAD_LATE_RECOVERY" in model_sql
     assert "MISSING_METADATA" in model_sql
+
+    cw_sql = (DBT_ROOT / "models" / "soak" / "mart_soak_commerce_weather_daily.sql").read_text(
+        encoding="utf-8"
+    )
+    assert "alias='cand_mart_soak_commerce_weather_daily'" in cw_sql
 
 
 def test_b_r5_scorecard_14_day_denominator_and_rendered_svg(tmp_path: Path) -> None:
@@ -825,35 +831,42 @@ def test_n3_n4_primary_ordering_and_strict_bool_parity() -> None:
 
 
 def _find_unit_test_row_key_mismatches(doc: Mapping[str, Any], source_label: str) -> list[str]:
-    """Return key-set mismatch descriptions for dict-format given/expect row lists."""
+    """Return key-order (expect) or key-set (given) mismatches for dict-format dbt unit-test rows."""
     errors: list[str] = []
     for ut in doc.get("unit_tests") or []:
         test_name = ut.get("name", "<unnamed>")
-        row_sets: list[tuple[str, Any]] = [
-            (f"given[{g.get('input')}]", g.get("rows"))
+        row_sets: list[tuple[str, Any, bool]] = [
+            (f"given[{g.get('input')}]", g.get("rows"), False)
             for g in ut.get("given", [])
             if g.get("format", "dict") == "dict"
         ]
         exp = ut.get("expect", {})
         if exp.get("format", "dict") == "dict":
-            row_sets.append(("expect", exp.get("rows")))
-        for section, rows in row_sets:
+            row_sets.append(("expect", exp.get("rows"), True))
+        for section, rows, check_order in row_sets:
             if not isinstance(rows, list) or not rows:
                 continue
-            expected_keys = set(rows[0].keys())
+            expected_order = list(rows[0].keys())
+            expected_keys = set(expected_order)
             for idx, row in enumerate(rows[1:], start=1):
-                row_keys = set(row.keys())
+                row_order = list(row.keys())
+                row_keys = set(row_order)
                 if row_keys != expected_keys:
                     errors.append(
                         f"{source_label} :: {test_name} {section} row {idx} key mismatch: "
                         f"missing={sorted(expected_keys - row_keys)}, "
                         f"extra={sorted(row_keys - expected_keys)}"
                     )
+                elif check_order and row_order != expected_order:
+                    errors.append(
+                        f"{source_label} :: {test_name} {section} row {idx} key order mismatch: "
+                        f"expected={expected_order}, actual={row_order}"
+                    )
     return errors
 
 
 def test_all_dbt_unit_tests_have_consistent_row_key_sets() -> None:
-    """Every dict-format given/expect row set across dbt unit-test YAMLs must share one key set."""
+    """Dict-format expect rows must match key order (positional UNION ALL); given rows must match key set."""
     unit_test_files: list[Path] = []
     mismatches: list[str] = []
     for yml_path in sorted((DBT_ROOT / "models").rglob("*.yml")):
@@ -866,14 +879,27 @@ def test_all_dbt_unit_tests_have_consistent_row_key_sets() -> None:
         )
     assert mismatches == [], "\n".join(mismatches)
     assert (DBT_ROOT / "models" / "soak" / "_m5_soak_unit_tests.yml") in unit_test_files
-    # Negative control: catches mismatched expect row keys that break BigQuery UNION ALL.
-    bad_doc = {
+    # Negative control 1: mismatched expect key set fails.
+    bad_set_doc = {
         "unit_tests": [
             {
-                "name": "bad_expect",
+                "name": "bad_expect_set",
                 "given": [{"input": "ref('x')", "rows": [{"a": 1}, {"a": 2}]}],
                 "expect": {"rows": [{"c": 1, "d": 2}, {"c": 3}]},
             }
         ]
     }
-    assert len(_find_unit_test_row_key_mismatches(bad_doc, "synthetic.yml")) == 1
+    assert len(_find_unit_test_row_key_mismatches(bad_set_doc, "synthetic.yml")) == 1
+    # Negative control 2: same keys in different order in expect fails (get_expected_sql is positional).
+    bad_order_doc = {
+        "unit_tests": [
+            {
+                "name": "bad_expect_order",
+                "given": [{"input": "ref('x')", "rows": [{"a": 1, "b": 2}, {"b": 4, "a": 3}]}],
+                "expect": {"rows": [{"c": 1, "d": 2}, {"d": 4, "c": 3}]},
+            }
+        ]
+    }
+    order_errs = _find_unit_test_row_key_mismatches(bad_order_doc, "synthetic.yml")
+    assert len(order_errs) == 1 and "expect row 1 key order mismatch" in order_errs[0]
+    # Note: given row key order was intentionally allowed above because get_fixture_sql updates default_row by column name.
