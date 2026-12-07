@@ -1865,6 +1865,7 @@ class LiveSoakBoundaries:
         }
 
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]:
+        """Publish consumer mart via convergent WRITE_TRUNCATE copy then pointer MERGE."""
         from google.cloud import bigquery
 
         pointer_table = f"{self.project_id}.m_soak_marts.wap_publication_pointer"
@@ -1928,18 +1929,14 @@ class LiveSoakBoundaries:
         published_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         published_candidate = candidate_table
         if action == "PUBLISHED":
-            mart_promote_jid = self._copy_table_safe(
-                candidate_table,
-                consumer_mart_table,
-                write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
-            )
-            if mart_promote_jid:
-                job_ids.append(mart_promote_jid)
             stage_ptr = f"{self.project_id}.m_soak_marts._ptr_stage_{uuid4().hex[:12]}"
             self._ensure_table(
                 stage_ptr, pointer_schema, expiration=self.r_expiration
             )
             try:
+                # Stage the pointer row before copying to the consumer mart so only the
+                # pointer MERGE transaction remains after the copy; stale pointer hashes
+                # converge via idempotent WRITE_TRUNCATE re-copy on retry.
                 self._load_json_into_table(
                     stage_ptr,
                     [
@@ -1956,6 +1953,13 @@ class LiveSoakBoundaries:
                     pointer_schema,
                     write_disposition="WRITE_TRUNCATE",
                 )
+                mart_promote_jid = self._copy_table_safe(
+                    candidate_table,
+                    consumer_mart_table,
+                    write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+                )
+                if mart_promote_jid:
+                    job_ids.append(mart_promote_jid)
                 tx_sql = f"""
                 BEGIN TRANSACTION;
                 MERGE `{pointer_table}` AS target

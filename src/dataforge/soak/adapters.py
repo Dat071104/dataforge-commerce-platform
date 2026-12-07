@@ -315,7 +315,7 @@ def apply_wap_publication_or_noop(
     gate_summary: dict[str, Any],
     next_version: str,
 ) -> tuple[WapCheckpointState, str]:
-    """Perform idempotent NO_OP replay or atomic candidate->live pointer update."""
+    """Perform idempotent NO_OP replay or convergent candidate->live pointer update."""
     if gate_summary.get("publication_blocked"):
         raise SoakBoundaryError(
             "WAP publication aborted: safety/blocking DQ check failed; last-good pointer preserved"
