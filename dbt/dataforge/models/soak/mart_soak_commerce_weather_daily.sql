@@ -2,6 +2,7 @@
     config(
         materialized='table',
         schema='marts',
+        alias='cand_mart_soak_commerce_weather_daily',
         tags=['m5_soak']
     )
 }}
