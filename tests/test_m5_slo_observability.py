@@ -83,10 +83,16 @@ def test_b_r5_dbt_soak_routing_and_mart_ops_slo_daily_sql() -> None:
     assert outputs["soak_offline"]["dataset"] == "m_soak"
 
     model_sql = (DBT_ROOT / "models" / "soak" / "mart_ops_slo_daily.sql").read_text(encoding="utf-8")
+    assert "alias='cand_mart_ops_slo_daily'" in model_sql
     assert "GENERATE_DATE_ARRAY" in model_sql
     assert "INTERVAL 13 DAY" in model_sql
     assert "BAD_LATE_RECOVERY" in model_sql
     assert "MISSING_METADATA" in model_sql
+
+    cw_sql = (DBT_ROOT / "models" / "soak" / "mart_soak_commerce_weather_daily.sql").read_text(
+        encoding="utf-8"
+    )
+    assert "alias='cand_mart_soak_commerce_weather_daily'" in cw_sql
 
 
 def test_b_r5_scorecard_14_day_denominator_and_rendered_svg(tmp_path: Path) -> None:

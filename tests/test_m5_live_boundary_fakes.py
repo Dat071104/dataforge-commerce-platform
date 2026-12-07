@@ -67,6 +67,7 @@ class _BigQueryFake:
         self.pointer: dict[str, Any] | None = None
         self.metadata_rows: dict[tuple[str, int], dict[str, Any]] = {}
         self.query_count = 0
+        self.write_log: list[tuple[str, str]] = []
 
     @staticmethod
     def _qualified(table: Any) -> str:
@@ -118,7 +119,16 @@ class _BigQueryFake:
         self.tables.pop(table_id, None)
         self.rows.pop(table_id, None)
 
-    def load_table_from_json(self, rows: list[dict[str, Any]], table_id: str, *, job_config: Any) -> _Job:
+    def load_table_from_json(
+        self,
+        rows: list[dict[str, Any]],
+        table_id: str,
+        *,
+        job_config: Any,
+        location: str = "us-central1",
+    ) -> _Job:
+        assert location == "us-central1"
+        self.write_log.append((f"load:{job_config.write_disposition}", table_id))
         incoming = list(rows)
         if job_config.write_disposition == bigquery.WriteDisposition.WRITE_TRUNCATE:
             self.rows[table_id] = incoming
@@ -127,8 +137,23 @@ class _BigQueryFake:
         self.get_table(table_id).num_rows = len(self.rows[table_id])
         return self._job([])
 
-    def copy_table(self, source_id: str, target_id: str, *, job_config: Any) -> _Job:
-        assert job_config.write_disposition == bigquery.WriteDisposition.WRITE_EMPTY
+    def copy_table(
+        self,
+        source_id: str,
+        target_id: str,
+        *,
+        job_config: Any,
+        location: str = "us-central1",
+    ) -> _Job:
+        assert location == "us-central1"
+        assert job_config.write_disposition in {
+            bigquery.WriteDisposition.WRITE_EMPTY,
+            bigquery.WriteDisposition.WRITE_TRUNCATE,
+        }
+        self.write_log.append((f"copy:{job_config.write_disposition}", target_id))
+        source_table = self.get_table(source_id)
+        if target_id not in self.tables:
+            self.tables[target_id] = _Table(target_id, list(source_table.schema))
         self.rows[target_id] = deepcopy(self.rows[source_id])
         self.get_table(target_id).num_rows = len(self.rows[target_id])
         return self._job([])
@@ -361,7 +386,7 @@ class _FakeDbtRunner:
                     row["observation_date"] = str(found["observation_date"])
                     row["precipitation_mm"] = found["precipitation_mm"]
                     row["temp_max_c"] = found["temp_max_c"]
-            relation = f"{self.project_id}.m_soak_marts.mart_soak_commerce_weather_daily"
+            relation = f"{self.project_id}.m_soak_marts.cand_mart_soak_commerce_weather_daily"
             schema = [
                 bigquery.SchemaField("order_date", "DATE"),
                 bigquery.SchemaField("province_id", "STRING"),
@@ -372,10 +397,20 @@ class _FakeDbtRunner:
                 bigquery.SchemaField("temp_max_c", "FLOAT64"),
             ]
             self.bq.add_table(relation, schema, list(grouped.values()))
-            run_results = {"results": [{"relation_name": f"`{self.project_id}`.`m_soak_marts`.`mart_soak_commerce_weather_daily`", "adapter_response": {"job_id": "fake-dbt-build-job", "bytes_billed": 64, "slot_ms": 4}}]}
+            self.bq.write_log.append(("dbt_build", relation))
+            slo_cand_relation = f"{self.project_id}.m_soak_marts.cand_mart_ops_slo_daily"
+            self.bq.add_table(slo_cand_relation, [bigquery.SchemaField("soak_date", "DATE")], [{"soak_date": "2026-12-05"}])
+            self.bq.write_log.append(("dbt_build", slo_cand_relation))
+            run_results = {
+                "results": [
+                    {"relation_name": f"`{self.project_id}`.`m_soak_marts`.`cand_mart_soak_commerce_weather_daily`", "adapter_response": {"job_id": "fake-dbt-build-job", "bytes_billed": 64, "slot_ms": 4}},
+                    {"relation_name": f"`{self.project_id}`.`m_soak_marts`.`cand_mart_ops_slo_daily`", "adapter_response": {"job_id": "fake-dbt-build-slo-job", "bytes_billed": 8, "slot_ms": 1}},
+                ]
+            }
         else:
-            relation = f"{self.project_id}.m_soak_marts.mart_ops_slo_daily"
+            relation = f"{self.project_id}.m_soak_marts.cand_mart_ops_slo_daily"
             self.bq.add_table(relation, [bigquery.SchemaField("soak_date", "DATE")], [{"soak_date": "2026-12-05"}])
+            self.bq.write_log.append(("dbt_run", relation))
             run_results = {"results": [{"relation_name": relation, "adapter_response": {"job_id": "fake-dbt-slo-job", "bytes_billed": 8, "slot_ms": 1}}]}
         return 0, "fake dbt success", "", run_results
 
@@ -512,8 +547,16 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     extracted = tasks["commerce_incremental_extract_bronze"].fn(loaded)
     weather = tasks["weather_cloud_run"].fn(spec)
     built = tasks["dbt_candidate_build"].fn(spec, [extracted, weather])
+    consumer_cw = f"{project}.m_soak_marts.mart_soak_commerce_weather_daily"
+    consumer_slo = f"{project}.m_soak_marts.mart_ops_slo_daily"
+    assert consumer_cw not in bq.tables
+    assert consumer_slo not in bq.tables
     gated = tasks["dq_gates_shadow"].fn(built)
+    assert consumer_cw not in bq.tables
+    assert consumer_slo not in bq.tables
     published = tasks["wap_publish"].fn(gated)
+    assert consumer_cw in bq.tables
+    assert consumer_slo in bq.tables
     metadata = tasks["write_run_metadata"].fn(spec, published)
     notified = tasks["notify_soak_status"].fn(metadata)
 
@@ -742,3 +785,276 @@ def test_recovery_business_date_dispatches_weather_and_preserves_original_schedu
     assert bq.metadata_rows[failed_scheduled_key]["status"] == "FAILED"
     assert bq.metadata_rows[failed_scheduled_key]["run_classification"] == "SCHEDULED"
     assert bq.metadata_rows[(spec["run_id"], 1)]["run_classification"] == "RECOVERY"
+
+
+def _seed_p2_22_existing_published_state(bq: _BigQueryFake, project: str, retention: str) -> tuple[str, str, list[dict[str, Any]], list[dict[str, Any]]]:
+    consumer_cw = f"{project}.m_soak_marts.mart_soak_commerce_weather_daily"
+    consumer_slo = f"{project}.m_soak_marts.mart_ops_slo_daily"
+    v1_cw_rows = [
+        {
+            "order_date": "2026-12-04",
+            "province_id": "HCM",
+            "order_count": 10,
+            "net_sales_vnd": Decimal("1000.00"),
+            "observation_date": "2026-12-04",
+            "precipitation_mm": 0.5,
+            "temp_max_c": 31.0,
+        }
+    ]
+    v1_slo_rows = [{"soak_date": "2026-12-05", "scheduled_day_status": "GOOD"}]
+    cw_schema = [bigquery.SchemaField("order_date", "DATE"), bigquery.SchemaField("province_id", "STRING")]
+    slo_schema = [bigquery.SchemaField("soak_date", "DATE"), bigquery.SchemaField("scheduled_day_status", "STRING")]
+    for tbl_id, schema, rows in ((consumer_cw, cw_schema, v1_cw_rows), (consumer_slo, slo_schema, v1_slo_rows)):
+        t = bq.add_table(tbl_id, schema, rows)
+        t.expires = datetime.fromisoformat(retention.replace("Z", "+00:00"))
+    ptr_id = f"{project}.m_soak_marts.wap_publication_pointer"
+    ptr_schema = [
+        bigquery.SchemaField("pointer_key", "STRING", mode="REQUIRED"),
+        bigquery.SchemaField("run_id", "STRING", mode="REQUIRED"),
+        bigquery.SchemaField("business_date", "DATE", mode="REQUIRED"),
+        bigquery.SchemaField("content_hash", "STRING", mode="REQUIRED"),
+        bigquery.SchemaField("publication_version", "STRING", mode="REQUIRED"),
+        bigquery.SchemaField("candidate_table", "STRING", mode="NULLABLE"),
+        bigquery.SchemaField("published_at", "TIMESTAMP", mode="REQUIRED"),
+    ]
+    bq.add_table(ptr_id, ptr_schema, [])
+    bq.pointer = {
+        "pointer_key": "m_soak_marts",
+        "run_id": "prior-good-run",
+        "business_date": "2026-12-04",
+        "content_hash": "1" * 64,
+        "publication_version": "v" + ("1" * 24),
+        "candidate_table": f"{project}.m_soak_marts.candidate_{'1' * 24}",
+        "published_at": "2026-12-05T02:30:00Z",
+    }
+    return consumer_cw, consumer_slo, deepcopy(v1_cw_rows), deepcopy(v1_slo_rows)
+
+
+def test_p2_22_blocked_gates_preserve_consumer_marts_byte_identically(tmp_path: Path) -> None:
+    """When DQ gates block, consumer mart_* tables receive 0 writes across candidate build, gate eval, wap_publish, and metadata."""
+    project = "demo-project"
+    token = "m5token1"
+    retention = "2027-01-01T00:00:00Z"
+    storage = _FakeStorageClient()
+    bq = _BigQueryFake(project)
+    dbt_runner = _FakeDbtRunner(bq, project)
+    consumer_cw, consumer_slo, v1_cw_rows, v1_slo_rows = _seed_p2_22_existing_published_state(
+        bq, project, retention
+    )
+    prior_pointer = deepcopy(bq.pointer)
+
+    # Seed new day's raw tables WITH a duplicate order_id so SAFETY_DUPLICATE_PK blocks publication.
+    bq.add_table(
+        f"{project}.m_soak_raw.commerce_orders",
+        [
+            bigquery.SchemaField("order_id", "STRING"),
+            bigquery.SchemaField("customer_id", "STRING"),
+            bigquery.SchemaField("order_date", "DATE"),
+            bigquery.SchemaField("province_id", "STRING"),
+            bigquery.SchemaField("status", "STRING"),
+            bigquery.SchemaField("order_net_amount", "NUMERIC"),
+            bigquery.SchemaField("is_deleted", "BOOL"),
+            bigquery.SchemaField("change_seq", "INT64"),
+            bigquery.SchemaField("source_updated_at", "TIMESTAMP"),
+        ],
+        [
+            {"order_id": "DUP-1", "customer_id": "C1", "order_date": "2026-12-05", "province_id": "HCM", "status": "delivered", "order_net_amount": Decimal("500.00"), "is_deleted": False, "change_seq": 1, "source_updated_at": "2026-12-05T01:00:00Z"},
+            {"order_id": "DUP-1", "customer_id": "C1", "order_date": "2026-12-05", "province_id": "HCM", "status": "delivered", "order_net_amount": Decimal("500.00"), "is_deleted": False, "change_seq": 2, "source_updated_at": "2026-12-05T01:05:00Z"},
+        ],
+    )
+    bq.add_table(
+        f"{project}.m_soak_raw.commerce_payment_events",
+        [
+            bigquery.SchemaField("payment_id", "STRING"),
+            bigquery.SchemaField("order_id", "STRING"),
+            bigquery.SchemaField("payment_date", "DATE"),
+            bigquery.SchemaField("amount", "NUMERIC"),
+            bigquery.SchemaField("status", "STRING"),
+            bigquery.SchemaField("method", "STRING"),
+            bigquery.SchemaField("is_deleted", "BOOL"),
+            bigquery.SchemaField("change_seq", "INT64"),
+        ],
+        [{"payment_id": "P-1", "order_id": "DUP-1", "payment_date": "2026-12-05", "amount": Decimal("500.00"), "status": "success", "method": "card", "is_deleted": False, "change_seq": 3}],
+    )
+    bq.add_table(
+        f"{project}.m_soak_raw.weather_landing",
+        [
+            bigquery.SchemaField("province_id", "STRING"),
+            bigquery.SchemaField("observation_date", "DATE"),
+            bigquery.SchemaField("business_date", "DATE"),
+            bigquery.SchemaField("precipitation_mm", "FLOAT64"),
+            bigquery.SchemaField("temp_max_c", "FLOAT64"),
+            bigquery.SchemaField("source", "STRING"),
+            bigquery.SchemaField("model", "STRING"),
+            bigquery.SchemaField("request_id", "STRING"),
+            bigquery.SchemaField("source_sha256", "STRING"),
+            bigquery.SchemaField("manifest_uri", "STRING"),
+            bigquery.SchemaField("manifest_generation", "INT64"),
+            bigquery.SchemaField("landed_at", "TIMESTAMP"),
+        ],
+        [{"province_id": "HCM", "observation_date": "2026-12-05", "business_date": "2026-12-05", "precipitation_mm": 2.0, "temp_max_c": 30.0, "source": "open_meteo_era5", "model": "era5", "request_id": "req-1", "source_sha256": "a" * 64, "manifest_uri": "gs://demo-project-dataforge-m5-m5token1/bronze/weather/x.parquet", "manifest_generation": 1, "landed_at": "2026-12-05T02:00:00Z"}],
+    )
+    bq.add_table(f"{project}.m_soak_dq.commerce_checkpoints", [bigquery.SchemaField("committed_seq", "INT64")], [{"committed_seq": 3}])
+    bq.checkpoint = 3
+
+    boundaries = LiveSoakBoundaries(
+        project_id=project,
+        run_token=token,
+        bucket_name=f"{project}-dataforge-m5-{token}",
+        r_timestamp=retention,
+        soak_start_date="2026-12-05",
+        dbt_project_dir=tmp_path / "dbt",
+        dbt_profiles_dir=tmp_path / "profiles",
+        storage_client=storage,
+        bigquery_client=bq,
+        dbt_runner=dbt_runner,
+    )
+    spec = {
+        "run_id": "blocked-run-001",
+        "dag_run_id": "scheduled__2026-12-06T02:00:00",
+        "logical_date": "2026-12-06",
+        "business_date": "2026-12-05",
+        "dq_mode": "warn",
+        "dry_run": False,
+        "head_sha": "a" * 40,
+        "image_digest": "sha256:" + "b" * 64,
+        "run_envelope": {
+            "dry_run": False,
+            "dq_mode": "warn",
+            "head_sha": "a" * 40,
+            "image_digest": "sha256:" + "b" * 64,
+        },
+    }
+    upstreams = [
+        {"stage": "commerce_incremental_extract_bronze", "rows_extracted": 2, "expected_controls": {"commerce_orders": 2, "weather_rows": 1}},
+        {"stage": "weather_cloud_run", "weather_rows": 1, "expected_controls": {"weather_rows": 1}},
+    ]
+
+    built = boundaries.run_dbt_soak_candidate(spec, upstreams)
+    assert built["cand_mart_table"].endswith(".cand_mart_soak_commerce_weather_daily")
+    assert built["cand_slo_table"].endswith(".cand_mart_ops_slo_daily")
+    gated = boundaries.evaluate_dq_gates(spec, built)
+    assert gated["publication_blocked"] is True
+
+    with pytest.raises(live_module.SoakBoundaryError, match="WAP publication aborted"):
+        boundaries.publish_wap(spec, gated)
+
+    boundaries.persist_run_metadata({**spec, "upstream_status": "FAILED", "upstream_error": "blocked by SAFETY_DUPLICATE_PK"}, None)
+
+    assert not any(tbl in {consumer_cw, consumer_slo} for _, tbl in bq.write_log), bq.write_log
+    assert bq.rows[consumer_cw] == v1_cw_rows
+    assert bq.rows[consumer_slo] == v1_slo_rows
+    assert bq.pointer == prior_pointer
+
+
+def test_p2_22_passing_gates_publish_consumer_marts_atomically_once(tmp_path: Path) -> None:
+    """When gates pass, dbt build and write_run_metadata never touch mart_*; wap_publish atomically promotes each mart_* exactly once."""
+    project = "demo-project"
+    token = "m5token1"
+    retention = "2027-01-01T00:00:00Z"
+    storage = _FakeStorageClient()
+    bq = _BigQueryFake(project)
+    dbt_runner = _FakeDbtRunner(bq, project)
+
+    bq.add_table(
+        f"{project}.m_soak_raw.commerce_orders",
+        [
+            bigquery.SchemaField("order_id", "STRING"),
+            bigquery.SchemaField("customer_id", "STRING"),
+            bigquery.SchemaField("order_date", "DATE"),
+            bigquery.SchemaField("province_id", "STRING"),
+            bigquery.SchemaField("status", "STRING"),
+            bigquery.SchemaField("order_net_amount", "NUMERIC"),
+            bigquery.SchemaField("is_deleted", "BOOL"),
+            bigquery.SchemaField("change_seq", "INT64"),
+            bigquery.SchemaField("source_updated_at", "TIMESTAMP"),
+        ],
+        [{"order_id": "OK-1", "customer_id": "C1", "order_date": "2026-12-05", "province_id": "HCM", "status": "delivered", "order_net_amount": Decimal("250.00"), "is_deleted": False, "change_seq": 1, "source_updated_at": "2026-12-05T01:00:00Z"}],
+    )
+    bq.add_table(
+        f"{project}.m_soak_raw.commerce_payment_events",
+        [
+            bigquery.SchemaField("payment_id", "STRING"),
+            bigquery.SchemaField("order_id", "STRING"),
+            bigquery.SchemaField("payment_date", "DATE"),
+            bigquery.SchemaField("amount", "NUMERIC"),
+            bigquery.SchemaField("status", "STRING"),
+            bigquery.SchemaField("method", "STRING"),
+            bigquery.SchemaField("is_deleted", "BOOL"),
+            bigquery.SchemaField("change_seq", "INT64"),
+        ],
+        [{"payment_id": "P-1", "order_id": "OK-1", "payment_date": "2026-12-05", "amount": Decimal("250.00"), "status": "success", "method": "card", "is_deleted": False, "change_seq": 2}],
+    )
+    bq.add_table(
+        f"{project}.m_soak_raw.weather_landing",
+        [
+            bigquery.SchemaField("province_id", "STRING"),
+            bigquery.SchemaField("observation_date", "DATE"),
+            bigquery.SchemaField("business_date", "DATE"),
+            bigquery.SchemaField("precipitation_mm", "FLOAT64"),
+            bigquery.SchemaField("temp_max_c", "FLOAT64"),
+            bigquery.SchemaField("source", "STRING"),
+            bigquery.SchemaField("model", "STRING"),
+            bigquery.SchemaField("request_id", "STRING"),
+            bigquery.SchemaField("source_sha256", "STRING"),
+            bigquery.SchemaField("manifest_uri", "STRING"),
+            bigquery.SchemaField("manifest_generation", "INT64"),
+            bigquery.SchemaField("landed_at", "TIMESTAMP"),
+        ],
+        [{"province_id": "HCM", "observation_date": "2026-12-05", "business_date": "2026-12-05", "precipitation_mm": 1.5, "temp_max_c": 29.0, "source": "open_meteo_era5", "model": "era5", "request_id": "req-1", "source_sha256": "a" * 64, "manifest_uri": "gs://demo-project-dataforge-m5-m5token1/bronze/weather/x.parquet", "manifest_generation": 1, "landed_at": "2026-12-05T02:00:00Z"}],
+    )
+    bq.add_table(f"{project}.m_soak_dq.commerce_checkpoints", [bigquery.SchemaField("committed_seq", "INT64")], [{"committed_seq": 2}])
+    bq.checkpoint = 2
+
+    boundaries = LiveSoakBoundaries(
+        project_id=project,
+        run_token=token,
+        bucket_name=f"{project}-dataforge-m5-{token}",
+        r_timestamp=retention,
+        soak_start_date="2026-12-05",
+        dbt_project_dir=tmp_path / "dbt",
+        dbt_profiles_dir=tmp_path / "profiles",
+        storage_client=storage,
+        bigquery_client=bq,
+        dbt_runner=dbt_runner,
+    )
+    spec = {
+        "run_id": "passing-run-001",
+        "dag_run_id": "scheduled__2026-12-06T02:00:00",
+        "logical_date": "2026-12-06",
+        "business_date": "2026-12-05",
+        "dq_mode": "warn",
+        "dry_run": False,
+        "head_sha": "a" * 40,
+        "image_digest": "sha256:" + "b" * 64,
+        "run_envelope": {
+            "dry_run": False,
+            "dq_mode": "warn",
+            "head_sha": "a" * 40,
+            "image_digest": "sha256:" + "b" * 64,
+        },
+    }
+    upstreams = [
+        {"stage": "commerce_incremental_extract_bronze", "rows_extracted": 1, "expected_controls": {"commerce_orders": 1, "weather_rows": 1}},
+        {"stage": "weather_cloud_run", "weather_rows": 1, "expected_controls": {"weather_rows": 1}},
+    ]
+    consumer_cw = f"{project}.m_soak_marts.mart_soak_commerce_weather_daily"
+    consumer_slo = f"{project}.m_soak_marts.mart_ops_slo_daily"
+
+    built = boundaries.run_dbt_soak_candidate(spec, upstreams)
+    gated = boundaries.evaluate_dq_gates(spec, built)
+    assert gated["publication_blocked"] is False
+    assert not any(tbl in {consumer_cw, consumer_slo} for _, tbl in bq.write_log)
+
+    pre_pub_len = len(bq.write_log)
+    published = boundaries.publish_wap(spec, gated)
+    pub_writes = bq.write_log[pre_pub_len:]
+    assert pub_writes.count((f"copy:{bigquery.WriteDisposition.WRITE_TRUNCATE}", consumer_cw)) == 1
+    assert pub_writes.count((f"copy:{bigquery.WriteDisposition.WRITE_TRUNCATE}", consumer_slo)) == 1
+    assert published["wap_action"] == "PUBLISHED"
+    assert bq.rows[consumer_cw] == bq.rows[built["candidate_table"]]
+    assert bq.pointer and bq.pointer["candidate_table"] == built["candidate_table"]
+
+    post_pub_len = len(bq.write_log)
+    boundaries.persist_run_metadata(spec, published)
+    assert not any(tbl in {consumer_cw, consumer_slo} for _, tbl in bq.write_log[post_pub_len:])

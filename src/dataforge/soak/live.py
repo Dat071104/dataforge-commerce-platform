@@ -634,6 +634,41 @@ class LiveSoakBoundaries:
             bigquery.SchemaField("estimated_cost_usd", "FLOAT64", mode="REQUIRED"),
         ]
 
+    def _copy_table_safe(
+        self,
+        source_table_id: str,
+        target_table_id: str,
+        *,
+        write_disposition: Any,
+    ) -> str:
+        from google.cloud import bigquery
+
+        validate_soak_table_id(source_table_id, project_id=self.project_id)
+        validate_soak_table_id(target_table_id, project_id=self.project_id)
+        copy_cfg = bigquery.CopyJobConfig(write_disposition=write_disposition)
+        copy_job = self._bq().copy_table(
+            source_table_id,
+            target_table_id,
+            job_config=copy_cfg,
+            location=self.region,
+        )
+        copy_job.result(timeout=QUERY_TIMEOUT_SECONDS)
+        if getattr(copy_job, "errors", None):
+            raise SoakBoundaryError(
+                f"BigQuery copy job failed {source_table_id} -> {target_table_id}: {copy_job.errors}"
+            )
+        target = self._bq().get_table(target_table_id)
+        update_fields: list[str] = []
+        if target.expires != self.r_expiration:
+            target.expires = self.r_expiration
+            update_fields.append("expires")
+        if dict(getattr(target, "labels", None) or {}) != _G7_LABELS:
+            target.labels = dict(_G7_LABELS)
+            update_fields.append("labels")
+        if update_fields:
+            self._bq().update_table(target, update_fields)
+        return str(getattr(copy_job, "job_id", "") or "")
+
     def _materialize_wap_candidate(
         self, source_table_id: str, content_hash: str
     ) -> tuple[str, str, int, int, str]:
@@ -658,17 +693,19 @@ class LiveSoakBoundaries:
             existing = self._bq().get_table(candidate_id)
             if int(getattr(existing, "num_rows", 0) or 0) <= 0:
                 self._set_r_expiration(candidate_id)
-                copy_cfg = bigquery.CopyJobConfig(write_disposition=bigquery.WriteDisposition.WRITE_EMPTY)
-                copy_job = self._bq().copy_table(source_table_id, candidate_id, job_config=copy_cfg)
-                copy_job.result(timeout=QUERY_TIMEOUT_SECONDS)
-                copy_job_id = str(getattr(copy_job, "job_id", "") or "")
+                copy_job_id = self._copy_table_safe(
+                    source_table_id,
+                    candidate_id,
+                    write_disposition=bigquery.WriteDisposition.WRITE_EMPTY,
+                )
             else:
                 copy_job_id = ""
         else:
-            copy_cfg = bigquery.CopyJobConfig(write_disposition=bigquery.WriteDisposition.WRITE_EMPTY)
-            copy_job = self._bq().copy_table(source_table_id, candidate_id, job_config=copy_cfg)
-            copy_job.result(timeout=QUERY_TIMEOUT_SECONDS)
-            copy_job_id = str(getattr(copy_job, "job_id", "") or "")
+            copy_job_id = self._copy_table_safe(
+                source_table_id,
+                candidate_id,
+                write_disposition=bigquery.WriteDisposition.WRITE_EMPTY,
+            )
 
         self._set_r_expiration(candidate_id)
         actual_hash, billed_bytes, slot_ms, hash_job_id = self._query_content_hash(candidate_id)
@@ -692,7 +729,7 @@ class LiveSoakBoundaries:
             create_disposition=bigquery.CreateDisposition.CREATE_NEVER,
             write_disposition=write_disposition,
         )
-        job = self._bq().load_table_from_json(rows, table_id, job_config=cfg)
+        job = self._bq().load_table_from_json(rows, table_id, job_config=cfg, location=self.region)
         job.result(timeout=QUERY_TIMEOUT_SECONDS)
         if getattr(job, "errors", None):
             raise SoakBoundaryError(f"BigQuery load job failed on {table_id}: {job.errors}")
@@ -1557,10 +1594,13 @@ class LiveSoakBoundaries:
                 billed_bytes += int(ar.get("bytes_billed", 0) or 0)
                 slot_ms += int(ar.get("slot_ms", 0) or 0)
 
-        mart_table = f"{self.project_id}.m_soak_marts.mart_soak_commerce_weather_daily"
-        content_hash, hash_billed, hash_slots, hash_job_id = self._query_content_hash(mart_table)
+        cand_mart_table = f"{self.project_id}.m_soak_marts.cand_mart_soak_commerce_weather_daily"
+        consumer_mart_table = f"{self.project_id}.m_soak_marts.mart_soak_commerce_weather_daily"
+        cand_slo_table = f"{self.project_id}.m_soak_marts.cand_mart_ops_slo_daily"
+        consumer_slo_table = f"{self.project_id}.m_soak_marts.mart_ops_slo_daily"
+        content_hash, hash_billed, hash_slots, hash_job_id = self._query_content_hash(cand_mart_table)
         candidate_table, copy_job_id, candidate_hash_billed, candidate_hash_slots, candidate_hash_job_id = (
-            self._materialize_wap_candidate(mart_table, content_hash)
+            self._materialize_wap_candidate(cand_mart_table, content_hash)
         )
         job_ids.extend(job_id for job_id in (hash_job_id, copy_job_id, candidate_hash_job_id) if job_id)
         billed_bytes += hash_billed + candidate_hash_billed
@@ -1580,7 +1620,10 @@ class LiveSoakBoundaries:
             "slot_ms": slot_ms,
             "estimated_cost_usd": estimated_cost_usd,
             "content_hash": content_hash,
-            "mart_table": mart_table,
+            "cand_mart_table": cand_mart_table,
+            "cand_slo_table": cand_slo_table,
+            "mart_table": consumer_mart_table,
+            "slo_mart_table": consumer_slo_table,
             "candidate_table": candidate_table,
         }
 
@@ -1818,11 +1861,15 @@ class LiveSoakBoundaries:
             "slot_ms": total_slots,
             "estimated_cost_usd": round((total_billed / (1024**4)) * 6.25, 6),
             "content_hash": dbt_build.get("content_hash"),
+            "cand_mart_table": dbt_build.get("cand_mart_table"),
+            "cand_slo_table": dbt_build.get("cand_slo_table"),
             "mart_table": dbt_build.get("mart_table"),
+            "slo_mart_table": dbt_build.get("slo_mart_table"),
             "candidate_table": candidate_table,
         }
 
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]:
+        from google.api_core.exceptions import NotFound
         from google.cloud import bigquery
 
         pointer_table = f"{self.project_id}.m_soak_marts.wap_publication_pointer"
@@ -1863,9 +1910,22 @@ class LiveSoakBoundaries:
 
         content_hash = str(gate_result.get("content_hash") or "")
         candidate_table = str(gate_result.get("candidate_table") or "")
+        consumer_mart_table = str(
+            gate_result.get("mart_table")
+            or f"{self.project_id}.m_soak_marts.mart_soak_commerce_weather_daily"
+        )
+        cand_slo_table = str(
+            gate_result.get("cand_slo_table")
+            or f"{self.project_id}.m_soak_marts.cand_mart_ops_slo_daily"
+        )
+        consumer_slo_table = str(
+            gate_result.get("slo_mart_table")
+            or f"{self.project_id}.m_soak_marts.mart_ops_slo_daily"
+        )
         if not re.fullmatch(r"[0-9a-f]{64}", content_hash):
             raise SoakBoundaryError("WAP requires the validated mart content hash")
-        validate_soak_table_id(candidate_table, project_id=self.project_id)
+        for table_id in (candidate_table, consumer_mart_table, cand_slo_table, consumer_slo_table):
+            validate_soak_table_id(table_id, project_id=self.project_id)
         next_version = f"v{content_hash[:24]}"
         updated_cp, action = apply_wap_publication_or_noop(
             existing_checkpoint=existing_cp,
@@ -1881,6 +1941,27 @@ class LiveSoakBoundaries:
         published_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         published_candidate = candidate_table
         if action == "PUBLISHED":
+            mart_promote_jid = self._copy_table_safe(
+                candidate_table,
+                consumer_mart_table,
+                write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+            )
+            if mart_promote_jid:
+                job_ids.append(mart_promote_jid)
+            try:
+                self._bq().get_table(cand_slo_table)
+            except NotFound:
+                slo_candidate_present = False
+            else:
+                slo_candidate_present = True
+            if slo_candidate_present:
+                slo_promote_jid = self._copy_table_safe(
+                    cand_slo_table,
+                    consumer_slo_table,
+                    write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+                )
+                if slo_promote_jid:
+                    job_ids.append(slo_promote_jid)
             stage_ptr = f"{self.project_id}.m_soak_marts._ptr_stage_{uuid4().hex[:12]}"
             self._ensure_table(
                 stage_ptr, pointer_schema, expiration=self.r_expiration
