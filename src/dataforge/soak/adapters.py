@@ -20,6 +20,7 @@ from dataforge.soak.platform import (
     SOAK_TIMEZONE,
     compute_slo_deadline,
     derive_run_id,
+    normalize_enum_text,
     resolve_domain_stage_tasks,
     validate_soak_dataset,
 )
@@ -789,7 +790,7 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
     conf = getattr(dag_run, "conf", None)
     conf_map = conf if isinstance(conf, dict) else {}
     dag_run_id = str(getattr(dag_run, "run_id", None) or "unknown_dag_run")
-    run_type = str(getattr(dag_run, "run_type", "scheduled") or "scheduled").lower()
+    run_type = normalize_enum_text(getattr(dag_run, "run_type", None), default="scheduled")
     is_recovery = bool(conf_map.get("is_recovery", params.get("is_recovery", False)))
     raw_recovery_biz = conf_map.get("recovery_business_date", params.get("recovery_business_date"))
     raw_logical = ctx.get("logical_date") or getattr(dag_run, "logical_date", None)
@@ -909,7 +910,7 @@ def derive_upstream_terminal_outcome(
     verdicts: dict[str, str] = {}
 
     for task_id in sorted(task_ids):
-        state = str(states.get(task_id) or "").lower()
+        state = normalize_enum_text(states.get(task_id))
         # A successful rerun supersedes an old callback event from a cleared attempt.
         if state == "success":
             continue
@@ -950,7 +951,7 @@ def derive_upstream_terminal_outcome(
         verdicts["UPSTREAM_STATE_READ"] = "FAILED"
         exc_notes.append(f"UPSTREAM_STATE_READ:{state_error}")
 
-    dag_state = str(getattr(dag_run, "state", "") or "").lower()
+    dag_state = normalize_enum_text(getattr(dag_run, "state", None))
     if timeout_tasks or dag_state in {"timeout", "timed_out"}:
         summary = ", ".join(timeout_tasks or ["dag_run"])
         detail = f" ({', '.join(exc_notes)})" if exc_notes else ""
