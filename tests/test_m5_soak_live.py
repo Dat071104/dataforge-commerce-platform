@@ -951,7 +951,7 @@ def test_deadline_alert_runtime_guard_and_selftest_only_disable(
         importlib.import_module("dags.dataforge_daily_platform")
 
     # Runtime deploy artifacts must never set DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE;
-    # only build_images.sh run_build_self_test sets it for airflow-init.
+    # only build_images.sh run_build_self_test sets it on the selftest dags-test service.
     deploy_dir = Path(__file__).resolve().parents[1] / "deploy" / "airflow_vm" / "m5_soak"
     for runtime_file in (
         "compose.soak.yaml",
