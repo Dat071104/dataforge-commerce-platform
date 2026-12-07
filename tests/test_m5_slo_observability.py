@@ -83,7 +83,7 @@ def test_b_r5_dbt_soak_routing_and_mart_ops_slo_daily_sql() -> None:
     assert outputs["soak_offline"]["dataset"] == "m_soak"
 
     model_sql = (DBT_ROOT / "models" / "soak" / "mart_ops_slo_daily.sql").read_text(encoding="utf-8")
-    assert "alias='cand_mart_ops_slo_daily'" in model_sql
+    assert "alias=" not in model_sql
     assert "GENERATE_DATE_ARRAY" in model_sql
     assert "INTERVAL 13 DAY" in model_sql
     assert "BAD_LATE_RECOVERY" in model_sql
