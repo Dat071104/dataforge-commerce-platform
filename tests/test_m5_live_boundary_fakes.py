@@ -970,8 +970,8 @@ def test_p2_22_blocked_gates_preserve_consumer_marts_byte_identically(tmp_path: 
     assert {"soak_date": "2026-12-06", "scheduled_run_status": "FAILED"} in bq.rows[consumer_slo]
 
 
-def test_p2_22_passing_gates_publish_consumer_mart(tmp_path: Path) -> None:
-    """When gates pass, dbt build and write_run_metadata never touch mart_soak_commerce_weather_daily; wap_publish promotes it once."""
+def test_p2_22_passing_gates_publish_consumer_mart_convergently(tmp_path: Path) -> None:
+    """When gates pass, publish_wap loads _ptr_stage before WRITE_TRUNCATE copy then MERGE pointer, converging on retry."""
     project = "demo-project"
     token = "m5token1"
     retention = "2027-01-01T00:00:00Z"
@@ -1072,11 +1072,26 @@ def test_p2_22_passing_gates_publish_consumer_mart(tmp_path: Path) -> None:
     pre_pub_len = len(bq.write_log)
     published = boundaries.publish_wap(spec, gated)
     pub_writes = bq.write_log[pre_pub_len:]
+    stage_idx = next(idx for idx, (op, tbl) in enumerate(pub_writes) if "._ptr_stage_" in tbl and op.startswith("load:"))
+    copy_idx = pub_writes.index((f"copy:{bigquery.WriteDisposition.WRITE_TRUNCATE}", consumer_cw))
+    merge_idx = pub_writes.index(("tx_merge:pointer", f"{project}.m_soak_marts.wap_publication_pointer"))
+    assert stage_idx < copy_idx < merge_idx, pub_writes
     assert pub_writes.count((f"copy:{bigquery.WriteDisposition.WRITE_TRUNCATE}", consumer_cw)) == 1
     assert not any(tbl == consumer_slo for _, tbl in pub_writes)
     assert published["wap_action"] == "PUBLISHED"
     assert bq.rows[consumer_cw] == bq.rows[built["candidate_table"]]
     assert bq.pointer and bq.pointer["candidate_table"] == built["candidate_table"]
+
+    # Stale pointer hash after copy converges on retry (WRITE_TRUNCATE re-copy + pointer MERGE);
+    # repeating with matching hash is an idempotent NO_OP with zero copies.
+    bq.pointer["content_hash"] = "0" * 64
+    retry_pub = boundaries.publish_wap(spec, gated)
+    assert retry_pub["wap_action"] == "PUBLISHED"
+    assert bq.pointer["content_hash"] == built["content_hash"]
+    noop_start = len(bq.write_log)
+    noop_pub = boundaries.publish_wap(spec, gated)
+    assert noop_pub["wap_action"] == "NO_OP"
+    assert bq.write_log[noop_start:] == []
 
     post_pub_len = len(bq.write_log)
     boundaries.persist_run_metadata(spec, published)
