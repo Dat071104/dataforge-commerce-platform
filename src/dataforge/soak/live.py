@@ -662,8 +662,10 @@ class LiveSoakBoundaries:
         if target.expires != self.r_expiration:
             target.expires = self.r_expiration
             update_fields.append("expires")
-        if dict(getattr(target, "labels", None) or {}) != _G7_LABELS:
-            target.labels = dict(_G7_LABELS)
+        existing_labels = dict(getattr(target, "labels", None) or {})
+        merged_labels = {**existing_labels, **_G7_LABELS}
+        if existing_labels != merged_labels:
+            target.labels = merged_labels
             update_fields.append("labels")
         if update_fields:
             self._bq().update_table(target, update_fields)
