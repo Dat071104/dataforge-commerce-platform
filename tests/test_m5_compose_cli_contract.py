@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -207,6 +208,74 @@ def test_m5_compose_argvs_match_pinned_2_40_3_allowlist(
     assert seen_subcommands == {"up", "run", "exec", "down", "ps", "logs"}
 
 
+class _ComposeYamlLoader(yaml.SafeLoader):
+    """YAML loader treating Compose `!override` tags as standard mappings."""
+
+
+_ComposeYamlLoader.add_constructor(
+    "!override",
+    lambda loader, node: loader.construct_mapping(node),
+)
+
+
+def _selftest_service_from_bootstrap() -> str:
+    """Derive the service name running `airflow dags test` directly from bootstrap_soak."""
+    cmd = bootstrap_soak._build_dry_run_dag_test_command("2026-12-05T02:00:00+00:00")
+    subcommand, _sub_flags, remainder = _parse_compose_argv(
+        ["docker", "compose", *cmd],
+        _load_flag_allowlist(),
+    )
+    assert subcommand == "run"
+    assert remainder and not remainder[0].startswith("-")
+    return remainder[0]
+
+
+def _generate_selftest_override_from_build_script(output_path: Path) -> Path:
+    """Execute the exact compose.selftest.override.yaml generator block from build_images.sh."""
+    build_text = BUILD_SCRIPT_PATH.read_text(encoding="utf-8")
+    match = re.search(
+        r'python3 - "\$override_file" <<\'PY\'\r?\n(.*?)\r?\nPY',
+        build_text,
+        flags=re.S,
+    )
+    assert match is not None, "Selftest override generator block missing from build_images.sh"
+    subprocess.run(
+        [sys.executable, "-c", match.group(1), str(output_path)],
+        check=True,
+    )
+    return output_path
+
+
+def test_selftest_override_sets_deadline_flag_only_on_dags_test_service_yaml(
+    tmp_path: Path,
+) -> None:
+    """Pure-YAML check: base runtime sets no selftest flag; override targets only dags-test service."""
+    target_service = _selftest_service_from_bootstrap()
+    base_doc = yaml.safe_load(COMPOSE_SOAK_PATH.read_text(encoding="utf-8"))
+    assert "version" not in base_doc
+    for svc, cfg in base_doc["services"].items():
+        env = cfg.get("environment") or {}
+        assert "DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE" not in env, f"base service {svc} leaked selftest flag"
+
+    override_path = _generate_selftest_override_from_build_script(
+        tmp_path / "compose.selftest.override.yaml"
+    )
+    override_doc = yaml.load(override_path.read_text(encoding="utf-8"), Loader=_ComposeYamlLoader)
+    override_services = override_doc["services"]
+    assert target_service in override_services
+    assert (
+        override_services[target_service]["environment"]["DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE"]
+        == "1"
+    )
+    for svc, cfg in override_services.items():
+        if svc == target_service:
+            continue
+        env = cfg.get("environment") or {}
+        assert "DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE" not in env, (
+            f"non-target selftest override service {svc} unexpectedly sets selftest flag"
+        )
+
+
 def _resolve_compose_cli_or_fail_or_skip() -> list[str]:
     docker_bin = shutil.which("docker")
     if docker_bin:
@@ -296,19 +365,11 @@ def test_compose_cli_dry_run_and_help_validate_m5_argvs(
         elif subcmd == "exec":
             assert res.returncode == 0 or 'service "postgres" is not running' in combined
 
-    # Validate the real compose.soak.yaml + selftest logging override parses cleanly.
-    override_path = tmp_path / "compose.selftest.override.yaml"
-    override_lines = ["services:"]
-    for svc in (
-        "postgres",
-        "airflow-init",
-        "airflow-api-server",
-        "airflow-scheduler",
-        "airflow-dag-processor",
-        "airflow-triggerer",
-    ):
-        override_lines.extend([f"  {svc}:", "    logging: !override", "      driver: json-file"])
-    override_path.write_text("\n".join(override_lines) + "\n", encoding="utf-8")
+    # Validate the real compose.soak.yaml + selftest override via docker compose config.
+    target_service = _selftest_service_from_bootstrap()
+    override_path = _generate_selftest_override_from_build_script(
+        tmp_path / "compose.selftest.override.yaml"
+    )
     cfg_env = {
         **os.environ,
         "AIRFLOW_IMAGE": "us-central1-docker.pkg.dev/example-project/dataforge-m5-m5token1/airflow@sha256:" + "a" * 64,
@@ -318,6 +379,27 @@ def test_compose_cli_dry_run_and_help_validate_m5_argvs(
         "DATAFORGE_PG_DATA_DIR": "/tmp/pg",
         "DATAFORGE_AIRFLOW_LOGS_DIR": "/tmp/logs",
     }
+    cfg_runtime = subprocess.run(
+        [
+            *compose_cmd,
+            "-f",
+            str(COMPOSE_SOAK_PATH),
+            "--project-directory",
+            str(COMPOSE_SOAK_PATH.parent),
+            "config",
+        ],
+        check=False,
+        env=cfg_env,
+        capture_output=True,
+        text=True,
+    )
+    assert cfg_runtime.returncode == 0, f"runtime compose config failed: {cfg_runtime.stdout}\n{cfg_runtime.stderr}"
+    runtime_merged = yaml.safe_load(cfg_runtime.stdout)
+    for svc_name, svc_cfg in runtime_merged["services"].items():
+        assert "DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE" not in (svc_cfg.get("environment") or {}), (
+            f"runtime service {svc_name} unexpectedly leaked selftest flag"
+        )
+
     cfg = subprocess.run(
         [
             *compose_cmd,
@@ -328,7 +410,6 @@ def test_compose_cli_dry_run_and_help_validate_m5_argvs(
             "--project-directory",
             str(COMPOSE_SOAK_PATH.parent),
             "config",
-            "--quiet",
         ],
         check=False,
         env=cfg_env,
@@ -336,3 +417,15 @@ def test_compose_cli_dry_run_and_help_validate_m5_argvs(
         text=True,
     )
     assert cfg.returncode == 0, f"compose config failed: {cfg.stdout}\n{cfg.stderr}"
+    merged = yaml.safe_load(cfg.stdout)
+    assert (
+        merged["services"][target_service]["environment"]["DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE"]
+        == "1"
+    )
+    for svc_name, svc_cfg in merged["services"].items():
+        if svc_name == target_service:
+            continue
+        svc_env = svc_cfg.get("environment") or {}
+        assert "DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE" not in svc_env, (
+            f"selftest config leaked deadline flag onto non-target service {svc_name}"
+        )

@@ -186,6 +186,31 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
     emit_soak_structured_log(payload, logger=_LOGGER, dry_run=is_dry_run)
 
 
+def _resolve_dag_deadline_alert() -> Any:
+    """Return the 10:00 ICT DeadlineAlert unless Airflow 3.4.0 selftest `dags test` disables it.
+
+    In Apache Airflow 3.4.0, `DAG.test()` leaves `scheduler_dag.deadline` as raw dicts
+    instead of UUID strings while `DagRun.update_state()` queries `DeadlineAlertModel.get_by_id`
+    with `deadline_alert.id = %(id_1)s::UUID`, causing `psycopg2.ProgrammingError` (upstream
+    report not verified). Runtime scheduled/triggered runs load UUID-backed DAGs from
+    `SerializedDagModel`, so non-selftest execution must always register the DeadlineAlert.
+    """
+    disable_flag = os.environ.get("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", "").strip()
+    execution_mode = os.environ.get("DATAFORGE_SOAK_EXECUTION_MODE", "").strip()
+    if disable_flag == "1":
+        if execution_mode:
+            raise ValueError(
+                "DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE=1 is forbidden when "
+                f"DATAFORGE_SOAK_EXECUTION_MODE={execution_mode!r}"
+            )
+        return None
+    return DeadlineAlert(
+        reference=DeadlineReference.DAGRUN_LOGICAL_DATE,
+        interval=SLO_DEADLINE_INTERVAL,
+        callback=SyncCallback(local_soak_deadline_log),
+    )
+
+
 @dag(
     dag_id=DAG_ID,
     description="M5 daily soak orchestrator skeleton across commerce and weather domains.",
@@ -195,11 +220,7 @@ def local_soak_deadline_log(**kwargs: Any) -> None:
     max_active_runs=1,
     max_active_tasks=2,
     dagrun_timeout=timedelta(hours=2),
-    deadline=DeadlineAlert(
-        reference=DeadlineReference.DAGRUN_LOGICAL_DATE,
-        interval=SLO_DEADLINE_INTERVAL,
-        callback=SyncCallback(local_soak_deadline_log),
-    ),
+    deadline=_resolve_dag_deadline_alert(),
     is_paused_upon_creation=True,
     params={
         "dq_mode": Param("warn", type="string", enum=["warn", "block"]),
