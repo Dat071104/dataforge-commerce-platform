@@ -6,9 +6,11 @@ import json
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import sqlglot
@@ -681,9 +683,15 @@ def test_f4_f5_f9_shared_edge_case_slo_parity_and_14_row_unit_test_expectations(
     for i, (exp, sql_r) in enumerate(zip(expect_rows, sql_unit_rows)):
         assert bool(sql_r["is_good_slo_day"]) is exp["is_good_slo_day"], f"SQL row {i}"
         assert sql_r["scheduled_day_status"] == exp["scheduled_day_status"], f"SQL row {i}"
+        assert sql_r["shadow_dq_verdict"] == exp["shadow_dq_verdict"], f"SQL row {i}"
+        assert sql_r["late_recovery_count"] == exp["late_recovery_count"], f"SQL row {i}"
+        assert sql_r["drill_runs_count"] == exp["drill_runs_count"], f"SQL row {i}"
         assert sql_r["cumulative_bad_days"] == exp["cumulative_bad_days"], f"SQL row {i}"
         assert py_unit.days[i].is_good_slo_day is exp["is_good_slo_day"], f"Py row {i}"
         assert py_unit.days[i].scheduled_day_status == exp["scheduled_day_status"], f"Py row {i}"
+        assert py_unit.days[i].shadow_dq_verdict == exp["shadow_dq_verdict"], f"Py row {i}"
+        assert py_unit.days[i].late_recovery_count == exp["late_recovery_count"], f"Py row {i}"
+        assert py_unit.days[i].drill_runs_count == exp["drill_runs_count"], f"Py row {i}"
     assert [r["cumulative_bad_days"] for r in expect_rows] == list(range(14))
     assert expect_rows[0]["scheduled_day_status"] == "GOOD"
     assert expect_rows[1]["scheduled_day_status"] == "BAD_LATE_RECOVERY"
@@ -814,3 +822,58 @@ def test_n3_n4_primary_ordering_and_strict_bool_parity() -> None:
     ).days[0]
     assert none_late.scheduled_day_status == "GOOD"
     assert none_late.late_recovery_count == 0
+
+
+def _find_unit_test_row_key_mismatches(doc: Mapping[str, Any], source_label: str) -> list[str]:
+    """Return key-set mismatch descriptions for dict-format given/expect row lists."""
+    errors: list[str] = []
+    for ut in doc.get("unit_tests") or []:
+        test_name = ut.get("name", "<unnamed>")
+        row_sets: list[tuple[str, Any]] = [
+            (f"given[{g.get('input')}]", g.get("rows"))
+            for g in ut.get("given", [])
+            if g.get("format", "dict") == "dict"
+        ]
+        exp = ut.get("expect", {})
+        if exp.get("format", "dict") == "dict":
+            row_sets.append(("expect", exp.get("rows")))
+        for section, rows in row_sets:
+            if not isinstance(rows, list) or not rows:
+                continue
+            expected_keys = set(rows[0].keys())
+            for idx, row in enumerate(rows[1:], start=1):
+                row_keys = set(row.keys())
+                if row_keys != expected_keys:
+                    errors.append(
+                        f"{source_label} :: {test_name} {section} row {idx} key mismatch: "
+                        f"missing={sorted(expected_keys - row_keys)}, "
+                        f"extra={sorted(row_keys - expected_keys)}"
+                    )
+    return errors
+
+
+def test_all_dbt_unit_tests_have_consistent_row_key_sets() -> None:
+    """Every dict-format given/expect row set across dbt unit-test YAMLs must share one key set."""
+    unit_test_files: list[Path] = []
+    mismatches: list[str] = []
+    for yml_path in sorted((DBT_ROOT / "models").rglob("*.yml")):
+        doc = yaml.safe_load(yml_path.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or not doc.get("unit_tests"):
+            continue
+        unit_test_files.append(yml_path)
+        mismatches.extend(
+            _find_unit_test_row_key_mismatches(doc, str(yml_path.relative_to(ROOT)))
+        )
+    assert mismatches == [], "\n".join(mismatches)
+    assert (DBT_ROOT / "models" / "soak" / "_m5_soak_unit_tests.yml") in unit_test_files
+    # Negative control: catches mismatched expect row keys that break BigQuery UNION ALL.
+    bad_doc = {
+        "unit_tests": [
+            {
+                "name": "bad_expect",
+                "given": [{"input": "ref('x')", "rows": [{"a": 1}, {"a": 2}]}],
+                "expect": {"rows": [{"c": 1, "d": 2}, {"c": 3}]},
+            }
+        ]
+    }
+    assert len(_find_unit_test_row_key_mismatches(bad_doc, "synthetic.yml")) == 1

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import sys
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -630,6 +631,13 @@ def test_d1_soak_structured_logging_matches_all_monitoring_filters(
     ).read_text(encoding="utf-8")
     assert 'logName="projects/${var.project_id}/logs/dataforge-m5-${var.run_token}"' in mon_tf
     assert 'AND jsonPayload.phase="m5"' in mon_tf
+    assert mon_tf.count("enabled      = var.enable_alert_policies") == 3
+    threshold_filters = re.findall(r'condition_threshold\s*\{.*?\bfilter\s*=\s*([^\n]+)', mon_tf, re.S)
+    assert len(threshold_filters) == 3
+    assert all('AND resource.type=\\"global\\"' in f for f in threshold_filters)
+    promql_queries = re.findall(r'condition_prometheus_query_language\s*\{.*?\bquery\s*=\s*([^\n]+)', mon_tf, re.S)
+    assert len(promql_queries) == 1
+    assert '{monitored_resource=\\"global\\"}' in promql_queries[0]
 
     # Exercise live emission path in unit test using mock CloudLoggingEventSink HTTP client.
     captured = _install_airflow_sdk_stub(monkeypatch)
