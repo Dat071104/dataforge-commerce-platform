@@ -211,6 +211,7 @@ class _BigQueryFake:
         if "SELECT run_id" in sql and "wap_publication_pointer" in sql:
             return self._job([dict(self.pointer)] if self.pointer else [])
         if "BEGIN TRANSACTION" in sql and "wap_publication_pointer" in sql:
+            self.write_log.append(("tx_merge:pointer", f"{self.project_id}.m_soak_marts.wap_publication_pointer"))
             self.pointer = dict(self.rows[refs[-1]][0])
             return self._job([])
         if "MERGE" in sql:
@@ -398,18 +399,41 @@ class _FakeDbtRunner:
             ]
             self.bq.add_table(relation, schema, list(grouped.values()))
             self.bq.write_log.append(("dbt_build", relation))
-            slo_cand_relation = f"{self.project_id}.m_soak_marts.cand_mart_ops_slo_daily"
-            self.bq.add_table(slo_cand_relation, [bigquery.SchemaField("soak_date", "DATE")], [{"soak_date": "2026-12-05"}])
-            self.bq.write_log.append(("dbt_build", slo_cand_relation))
+            slo_relation = f"{self.project_id}.m_soak_marts.mart_ops_slo_daily"
+            slo_rows = [
+                {
+                    "soak_date": str(row.get("logical_date")),
+                    "scheduled_run_status": str(row.get("status")),
+                }
+                for row in self.bq.metadata_rows.values()
+            ] or [{"soak_date": "2026-12-05", "scheduled_run_status": "MISSING"}]
+            self.bq.add_table(
+                slo_relation,
+                [bigquery.SchemaField("soak_date", "DATE"), bigquery.SchemaField("scheduled_run_status", "STRING")],
+                slo_rows,
+            )
+            self.bq.write_log.append(("dbt_build", slo_relation))
             run_results = {
                 "results": [
                     {"relation_name": f"`{self.project_id}`.`m_soak_marts`.`cand_mart_soak_commerce_weather_daily`", "adapter_response": {"job_id": "fake-dbt-build-job", "bytes_billed": 64, "slot_ms": 4}},
-                    {"relation_name": f"`{self.project_id}`.`m_soak_marts`.`cand_mart_ops_slo_daily`", "adapter_response": {"job_id": "fake-dbt-build-slo-job", "bytes_billed": 8, "slot_ms": 1}},
+                    {"relation_name": f"`{self.project_id}`.`m_soak_marts`.`mart_ops_slo_daily`", "adapter_response": {"job_id": "fake-dbt-build-slo-job", "bytes_billed": 8, "slot_ms": 1}},
                 ]
             }
         else:
-            relation = f"{self.project_id}.m_soak_marts.cand_mart_ops_slo_daily"
-            self.bq.add_table(relation, [bigquery.SchemaField("soak_date", "DATE")], [{"soak_date": "2026-12-05"}])
+            assert "--select" in cmd and cmd[cmd.index("--select") + 1] == "mart_ops_slo_daily"
+            relation = f"{self.project_id}.m_soak_marts.mart_ops_slo_daily"
+            slo_rows = [
+                {
+                    "soak_date": str(row.get("logical_date")),
+                    "scheduled_run_status": str(row.get("status")),
+                }
+                for row in self.bq.metadata_rows.values()
+            ] or [{"soak_date": "2026-12-05", "scheduled_run_status": "MISSING"}]
+            self.bq.add_table(
+                relation,
+                [bigquery.SchemaField("soak_date", "DATE"), bigquery.SchemaField("scheduled_run_status", "STRING")],
+                slo_rows,
+            )
             self.bq.write_log.append(("dbt_run", relation))
             run_results = {"results": [{"relation_name": relation, "adapter_response": {"job_id": "fake-dbt-slo-job", "bytes_billed": 8, "slot_ms": 1}}]}
         return 0, "fake dbt success", "", run_results
@@ -548,15 +572,11 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     weather = tasks["weather_cloud_run"].fn(spec)
     built = tasks["dbt_candidate_build"].fn(spec, [extracted, weather])
     consumer_cw = f"{project}.m_soak_marts.mart_soak_commerce_weather_daily"
-    consumer_slo = f"{project}.m_soak_marts.mart_ops_slo_daily"
     assert consumer_cw not in bq.tables
-    assert consumer_slo not in bq.tables
     gated = tasks["dq_gates_shadow"].fn(built)
     assert consumer_cw not in bq.tables
-    assert consumer_slo not in bq.tables
     published = tasks["wap_publish"].fn(gated)
     assert consumer_cw in bq.tables
-    assert consumer_slo in bq.tables
     metadata = tasks["write_run_metadata"].fn(spec, published)
     notified = tasks["notify_soak_status"].fn(metadata)
 
@@ -932,23 +952,26 @@ def test_p2_22_blocked_gates_preserve_consumer_marts_byte_identically(tmp_path: 
 
     built = boundaries.run_dbt_soak_candidate(spec, upstreams)
     assert built["cand_mart_table"].endswith(".cand_mart_soak_commerce_weather_daily")
-    assert built["cand_slo_table"].endswith(".cand_mart_ops_slo_daily")
+    assert "cand_slo_table" not in built
     gated = boundaries.evaluate_dq_gates(spec, built)
     assert gated["publication_blocked"] is True
 
     with pytest.raises(live_module.SoakBoundaryError, match="WAP publication aborted"):
         boundaries.publish_wap(spec, gated)
 
-    boundaries.persist_run_metadata({**spec, "upstream_status": "FAILED", "upstream_error": "blocked by SAFETY_DUPLICATE_PK"}, None)
-
-    assert not any(tbl in {consumer_cw, consumer_slo} for _, tbl in bq.write_log), bq.write_log
+    assert not any(tbl == consumer_cw for _, tbl in bq.write_log), bq.write_log
     assert bq.rows[consumer_cw] == v1_cw_rows
-    assert bq.rows[consumer_slo] == v1_slo_rows
     assert bq.pointer == prior_pointer
 
+    # Post-metadata updates official mart_ops_slo_daily with the FAILED day while consumer_cw stays untouched.
+    boundaries.persist_run_metadata({**spec, "upstream_status": "FAILED", "upstream_error": "blocked by SAFETY_DUPLICATE_PK"}, None)
+    assert not any(tbl == consumer_cw for _, tbl in bq.write_log), bq.write_log
+    assert bq.rows[consumer_cw] == v1_cw_rows
+    assert {"soak_date": "2026-12-06", "scheduled_run_status": "FAILED"} in bq.rows[consumer_slo]
 
-def test_p2_22_passing_gates_publish_consumer_marts_atomically_once(tmp_path: Path) -> None:
-    """When gates pass, dbt build and write_run_metadata never touch mart_*; wap_publish atomically promotes each mart_* exactly once."""
+
+def test_p2_22_passing_gates_publish_consumer_mart(tmp_path: Path) -> None:
+    """When gates pass, dbt build and write_run_metadata never touch mart_soak_commerce_weather_daily; wap_publish promotes it once."""
     project = "demo-project"
     token = "m5token1"
     retention = "2027-01-01T00:00:00Z"
@@ -1044,20 +1067,80 @@ def test_p2_22_passing_gates_publish_consumer_marts_atomically_once(tmp_path: Pa
     built = boundaries.run_dbt_soak_candidate(spec, upstreams)
     gated = boundaries.evaluate_dq_gates(spec, built)
     assert gated["publication_blocked"] is False
-    assert not any(tbl in {consumer_cw, consumer_slo} for _, tbl in bq.write_log)
+    assert not any(tbl == consumer_cw for _, tbl in bq.write_log)
 
     pre_pub_len = len(bq.write_log)
     published = boundaries.publish_wap(spec, gated)
     pub_writes = bq.write_log[pre_pub_len:]
     assert pub_writes.count((f"copy:{bigquery.WriteDisposition.WRITE_TRUNCATE}", consumer_cw)) == 1
-    assert pub_writes.count((f"copy:{bigquery.WriteDisposition.WRITE_TRUNCATE}", consumer_slo)) == 1
+    assert not any(tbl == consumer_slo for _, tbl in pub_writes)
     assert published["wap_action"] == "PUBLISHED"
     assert bq.rows[consumer_cw] == bq.rows[built["candidate_table"]]
     assert bq.pointer and bq.pointer["candidate_table"] == built["candidate_table"]
 
     post_pub_len = len(bq.write_log)
     boundaries.persist_run_metadata(spec, published)
-    assert not any(tbl in {consumer_cw, consumer_slo} for _, tbl in bq.write_log[post_pub_len:])
+    assert not any(tbl == consumer_cw for _, tbl in bq.write_log[post_pub_len:])
+    assert any(tbl == consumer_slo for _, tbl in bq.write_log[post_pub_len:])
+
+
+def test_p1_r_failed_or_blocked_run_updates_slo_mart_and_publish_wap_never_writes_it(
+    tmp_path: Path,
+) -> None:
+    """publish_wap never writes mart_ops_slo_daily; post-metadata dbt run updates mart_ops_slo_daily for FAILED/blocked runs."""
+    project = "demo-project"
+    bq = _BigQueryFake(project)
+    dbt_runner = _FakeDbtRunner(bq, project)
+    boundaries = LiveSoakBoundaries(
+        project_id=project,
+        run_token="m5token1",
+        bucket_name=f"{project}-dataforge-m5-m5token1",
+        r_timestamp="2027-01-01T00:00:00Z",
+        soak_start_date="2026-12-05",
+        dbt_project_dir=tmp_path / "dbt",
+        dbt_profiles_dir=tmp_path / "profiles",
+        storage_client=_FakeStorageClient(),
+        bigquery_client=bq,
+        dbt_runner=dbt_runner,
+    )
+    cand_id = f"{project}.m_soak_marts.candidate_{'b' * 24}"
+    bq.add_table(cand_id, [bigquery.SchemaField("order_date", "DATE")], [{"order_date": "2026-12-05"}])
+    consumer_slo = f"{project}.m_soak_marts.mart_ops_slo_daily"
+
+    pre_pub = len(bq.write_log)
+    boundaries.publish_wap(
+        {"run_id": "r-pass", "business_date": "2026-12-05"},
+        {
+            "content_hash": "b" * 64,
+            "candidate_table": cand_id,
+            "publication_blocked": False,
+        },
+    )
+    assert not any(tbl == consumer_slo for _, tbl in bq.write_log[pre_pub:])
+
+    # Blocked/failed run calls persist_run_metadata -> merges FAILED row -> invokes dbt run --select mart_ops_slo_daily.
+    boundaries.persist_run_metadata(
+        {
+            "run_id": "r-fail-d1",
+            "dag_run_id": "scheduled__2026-12-06T02:00:00",
+            "logical_date": "2026-12-06",
+            "business_date": "2026-12-05",
+            "dry_run": False,
+            "upstream_status": "FAILED",
+            "upstream_error": "DQ gate blocked",
+            "run_envelope": {
+                "dry_run": False,
+                "head_sha": "a" * 40,
+                "image_digest": "sha256:" + "b" * 64,
+            },
+        },
+        None,
+    )
+    assert len(dbt_runner.commands) == 1
+    cmd = dbt_runner.commands[0]
+    assert cmd[1] == "run" and cmd[cmd.index("--select") + 1] == "mart_ops_slo_daily"
+    assert bq.metadata_rows[("r-fail-d1", 1)]["status"] == "FAILED"
+    assert {"soak_date": "2026-12-06", "scheduled_run_status": "FAILED"} in bq.rows[consumer_slo]
 
 
 def test_copy_table_safe_preserves_existing_ttl_label() -> None:

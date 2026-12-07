@@ -1598,8 +1598,6 @@ class LiveSoakBoundaries:
 
         cand_mart_table = f"{self.project_id}.m_soak_marts.cand_mart_soak_commerce_weather_daily"
         consumer_mart_table = f"{self.project_id}.m_soak_marts.mart_soak_commerce_weather_daily"
-        cand_slo_table = f"{self.project_id}.m_soak_marts.cand_mart_ops_slo_daily"
-        consumer_slo_table = f"{self.project_id}.m_soak_marts.mart_ops_slo_daily"
         content_hash, hash_billed, hash_slots, hash_job_id = self._query_content_hash(cand_mart_table)
         candidate_table, copy_job_id, candidate_hash_billed, candidate_hash_slots, candidate_hash_job_id = (
             self._materialize_wap_candidate(cand_mart_table, content_hash)
@@ -1623,9 +1621,7 @@ class LiveSoakBoundaries:
             "estimated_cost_usd": estimated_cost_usd,
             "content_hash": content_hash,
             "cand_mart_table": cand_mart_table,
-            "cand_slo_table": cand_slo_table,
             "mart_table": consumer_mart_table,
-            "slo_mart_table": consumer_slo_table,
             "candidate_table": candidate_table,
         }
 
@@ -1864,14 +1860,11 @@ class LiveSoakBoundaries:
             "estimated_cost_usd": round((total_billed / (1024**4)) * 6.25, 6),
             "content_hash": dbt_build.get("content_hash"),
             "cand_mart_table": dbt_build.get("cand_mart_table"),
-            "cand_slo_table": dbt_build.get("cand_slo_table"),
             "mart_table": dbt_build.get("mart_table"),
-            "slo_mart_table": dbt_build.get("slo_mart_table"),
             "candidate_table": candidate_table,
         }
 
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]:
-        from google.api_core.exceptions import NotFound
         from google.cloud import bigquery
 
         pointer_table = f"{self.project_id}.m_soak_marts.wap_publication_pointer"
@@ -1916,17 +1909,9 @@ class LiveSoakBoundaries:
             gate_result.get("mart_table")
             or f"{self.project_id}.m_soak_marts.mart_soak_commerce_weather_daily"
         )
-        cand_slo_table = str(
-            gate_result.get("cand_slo_table")
-            or f"{self.project_id}.m_soak_marts.cand_mart_ops_slo_daily"
-        )
-        consumer_slo_table = str(
-            gate_result.get("slo_mart_table")
-            or f"{self.project_id}.m_soak_marts.mart_ops_slo_daily"
-        )
         if not re.fullmatch(r"[0-9a-f]{64}", content_hash):
             raise SoakBoundaryError("WAP requires the validated mart content hash")
-        for table_id in (candidate_table, consumer_mart_table, cand_slo_table, consumer_slo_table):
+        for table_id in (candidate_table, consumer_mart_table):
             validate_soak_table_id(table_id, project_id=self.project_id)
         next_version = f"v{content_hash[:24]}"
         updated_cp, action = apply_wap_publication_or_noop(
@@ -1950,20 +1935,6 @@ class LiveSoakBoundaries:
             )
             if mart_promote_jid:
                 job_ids.append(mart_promote_jid)
-            try:
-                self._bq().get_table(cand_slo_table)
-            except NotFound:
-                slo_candidate_present = False
-            else:
-                slo_candidate_present = True
-            if slo_candidate_present:
-                slo_promote_jid = self._copy_table_safe(
-                    cand_slo_table,
-                    consumer_slo_table,
-                    write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
-                )
-                if slo_promote_jid:
-                    job_ids.append(slo_promote_jid)
             stage_ptr = f"{self.project_id}.m_soak_marts._ptr_stage_{uuid4().hex[:12]}"
             self._ensure_table(
                 stage_ptr, pointer_schema, expiration=self.r_expiration
