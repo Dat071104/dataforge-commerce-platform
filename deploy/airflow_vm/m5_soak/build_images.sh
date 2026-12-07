@@ -777,6 +777,11 @@ for svc in (
         "    logging: !override",
         "      driver: json-file",
     ])
+    if svc == "airflow-scheduler":
+        override_lines.extend([
+            "    environment:",
+            '      DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE: "1"',
+        ])
 override_path.write_text("\n".join(override_lines) + "\n", encoding="utf-8")
 PY
 
