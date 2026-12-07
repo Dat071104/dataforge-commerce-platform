@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
+from enum import Enum
 from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -21,6 +22,8 @@ from cloud.jobs.m5_weather.weather_job import (
 )
 from dataforge.soak.adapters import (
     SoakBoundaryError,
+    build_fallback_run_spec,
+    derive_upstream_terminal_outcome,
     emit_soak_structured_log,
     require_authorized_live_boundaries,
 )
@@ -1058,3 +1061,207 @@ def test_dry_run_dag_full_task_chain_offline_without_live_boundaries(
     assert metadata["dry_run"] is True
     assert notified["status"] == "DRY_RUN_SKELETON"
     assert notified["cloud_writes"] == 0
+
+
+class _StandaloneSdkDagRunType(str, Enum):
+    """Exact replica of Airflow 3.4.0 SDK DagRunType(str, Enum) with no __str__ override."""
+
+    SCHEDULED = "scheduled"
+    MANUAL = "manual"
+
+
+class _StandaloneSdkDagRunState(str, Enum):
+    """Exact replica of Airflow 3.4.0 SDK DagRunState(str, Enum) with no __str__ override."""
+
+    RUNNING = "running"
+    SUCCESS = "success"
+    FAILED = "failed"
+    TIMED_OUT = "timed_out"
+
+
+class _StandaloneSdkTaskState(str, Enum):
+    """Replica of TaskInstanceState(str, Enum) with no __str__ override."""
+
+    SUCCESS = "success"
+    FAILED = "failed"
+    UPSTREAM_FAILED = "upstream_failed"
+
+
+def _exercise_sdk_enum_contracts(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    manual_enum: Any,
+    scheduled_enum: Any,
+    dag_timed_out_state: Any,
+    dag_failed_state: Any,
+    ti_success_state: Any,
+    ti_failed_state: Any,
+) -> None:
+    # Sanity proof: on Python 3.11 without a custom __str__, str(Enum) yields 'ClassName.MEMBER'.
+    assert "MANUAL" in str(manual_enum) and str(manual_enum) != "manual"
+
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
+    monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", "demo-project")
+    monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", "m5token1")
+    monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
+    monkeypatch.setenv("DATAFORGE_SOAK_R_TIMESTAMP", "2026-12-27T00:00:00Z")
+    monkeypatch.setenv("DATAFORGE_WEATHER_CLOUD_ENABLED", "false")
+    monkeypatch.delenv("DATAFORGE_SOAK_E_TIMESTAMP", raising=False)
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> "_FixedDatetime":
+            base = cls(2026, 12, 7, 10, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+            return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
+
+    monkeypatch.setattr(dag_mod, "datetime", _FixedDatetime)
+    monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
+
+    # 1. Manual smoke DagRunType -> allow_weather_cloud_smoke matches + weather gate permits manual override.
+    manual_ctx = {
+        "dag_run": SimpleNamespace(
+            run_id="manual_smoke_live_enum",
+            run_type=manual_enum,
+            conf={
+                "dry_run": False,
+                "dq_mode": "warn",
+                "allow_off_slo_diagnostic": True,
+                "allow_weather_cloud_smoke": True,
+            },
+        ),
+        "logical_date": None,
+        "params": {"dry_run": False, "dq_mode": "warn"},
+    }
+    monkeypatch.setattr(dag_mod, "get_current_context", lambda: manual_ctx)
+    manual_spec = captured["tasks"]["resolve_soak_run"].fn()
+    assert manual_spec["run_type"] == "manual"
+    assert manual_spec["allow_weather_cloud_smoke"] is True
+    assert manual_spec["run_classification"] == "OFF_SLO_DIAGNOSTIC"
+
+    # Also verify LiveSoakBoundaries.invoke_weather_cloud_run accepts normalized enum run_type
+    # (fails only later if no real storage/HTTP is wired, NOT at the weather-cloud gate).
+    live_bounds = LiveSoakBoundaries(
+        project_id="demo-project",
+        run_token="m5token1",
+        r_timestamp="2026-12-27T00:00:00Z",
+    )
+    with pytest.raises(Exception) as gate_exc:
+        live_bounds.invoke_weather_cloud_run({**manual_spec, "run_type": manual_enum})
+    assert "disabled by the VM weather-cloud gate" not in str(gate_exc.value)
+
+    # 2. Scheduled DagRunType at 09:00 ICT -> classified SCHEDULED + slo_qualifying=True.
+    sched_logical = datetime(2026, 12, 7, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+    sched_ctx = {
+        "dag_run": SimpleNamespace(
+            run_id="scheduled__2026-12-07T02:00:00",
+            run_type=scheduled_enum,
+            conf={"dry_run": False, "dq_mode": "warn"},
+        ),
+        "logical_date": sched_logical,
+        "params": {"dry_run": False, "dq_mode": "warn"},
+    }
+    monkeypatch.setattr(dag_mod, "get_current_context", lambda: sched_ctx)
+    sched_spec = captured["tasks"]["resolve_soak_run"].fn()
+    assert sched_spec["run_type"] == "scheduled"
+    assert sched_spec["run_classification"] == "SCHEDULED"
+    assert sched_spec["slo_qualifying"] is True
+    assert sched_spec["is_late_recovery"] is False
+
+    # 3. Manual recovery with recovery_business_date -> accepted (not rejected on enum run_type).
+    rec_ctx = {
+        "dag_run": SimpleNamespace(
+            run_id="manual_recovery_2026-12-05",
+            run_type=manual_enum,
+            conf={
+                "dry_run": False,
+                "is_recovery": True,
+                "recovery_business_date": "2026-12-05",
+                "dq_mode": "warn",
+            },
+        ),
+        "logical_date": sched_logical,
+        "params": {"dry_run": False, "dq_mode": "warn"},
+    }
+    monkeypatch.setattr(dag_mod, "get_current_context", lambda: rec_ctx)
+    rec_spec = captured["tasks"]["resolve_soak_run"].fn()
+    assert rec_spec["run_type"] == "manual"
+    assert rec_spec["business_date"] == "2026-12-05"
+    assert rec_spec["run_classification"] == "RECOVERY"
+    assert rec_spec["is_late_recovery"] is True
+
+    # 4. build_fallback_run_spec handles enum DagRunType.SCHEDULED cleanly.
+    fallback = build_fallback_run_spec(sched_ctx)
+    assert fallback["run_classification"] == "SCHEDULED"
+    assert fallback["slo_deadline_ict"] == "2026-12-07T10:00:00+07:00"
+
+    # 5. derive_upstream_terminal_outcome handles enum DagRunState & TaskInstanceState.
+    xcom_pulls: list[str] = []
+
+    def _xcom_pull(**kw: Any) -> None:
+        xcom_pulls.append(str(kw.get("task_ids")))
+        return None
+
+    ti_timeout = SimpleNamespace(
+        dag_id="dataforge_daily_platform",
+        get_task_states=lambda **_kw: {"r1": {"resolve_soak_run": ti_success_state}},
+        xcom_pull=_xcom_pull,
+    )
+    timeout_status, _, _ = derive_upstream_terminal_outcome(
+        {
+            "run_id": "r1",
+            "dag_run": SimpleNamespace(dag_id="dataforge_daily_platform", run_id="r1", state=dag_timed_out_state),
+            "task_instance": ti_timeout,
+        }
+    )
+    assert timeout_status == "TIMEOUT"
+    assert "resolve_soak_run" not in xcom_pulls
+
+    ti_failed = SimpleNamespace(
+        dag_id="dataforge_daily_platform",
+        get_task_states=lambda **_kw: {"r2": {"wap_publish": ti_failed_state}},
+        xcom_pull=lambda **_kw: None,
+    )
+    fail_status, _, verdicts = derive_upstream_terminal_outcome(
+        {
+            "run_id": "r2",
+            "dag_run": SimpleNamespace(dag_id="dataforge_daily_platform", run_id="r2", state=dag_failed_state),
+            "task_instance": ti_failed,
+        }
+    )
+    assert fail_status == "FAILED"
+    assert verdicts == {"wap_publish": "FAILED"}
+
+
+def test_sdk_str_enum_run_type_and_state_normalization_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Local (str, Enum) stand-in with no __str__ must normalize cleanly across DAG & adapters."""
+    _exercise_sdk_enum_contracts(
+        monkeypatch,
+        manual_enum=_StandaloneSdkDagRunType.MANUAL,
+        scheduled_enum=_StandaloneSdkDagRunType.SCHEDULED,
+        dag_timed_out_state=_StandaloneSdkDagRunState.TIMED_OUT,
+        dag_failed_state=_StandaloneSdkDagRunState.FAILED,
+        ti_success_state=_StandaloneSdkTaskState.SUCCESS,
+        ti_failed_state=_StandaloneSdkTaskState.FAILED,
+    )
+
+
+def test_real_airflow_sdk_dag_run_type_and_state_enums_if_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run the same enum normalization checks using real Airflow 3.4.0 Task SDK enums when installed."""
+    pytest.importorskip("airflow.sdk")
+    generated = pytest.importorskip("airflow.sdk.api.datamodels._generated")
+    _exercise_sdk_enum_contracts(
+        monkeypatch,
+        manual_enum=generated.DagRunType.MANUAL,
+        scheduled_enum=generated.DagRunType.SCHEDULED,
+        dag_timed_out_state="timed_out",
+        dag_failed_state=generated.DagRunState.FAILED,
+        ti_success_state=generated.TaskInstanceState.SUCCESS,
+        ti_failed_state=generated.TaskInstanceState.FAILED,
+    )

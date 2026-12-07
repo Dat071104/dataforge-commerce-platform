@@ -127,6 +127,18 @@ def is_canonical_logical_date(logical_date: datetime | None) -> bool:
     )
 
 
+def normalize_enum_text(raw: Any, default: str = "") -> str:
+    """Return lowercase trimmed `.value` for `(str, Enum)` SDK values, or normalized default."""
+    fallback = str(default or "").strip().lower()
+    if raw is None:
+        return fallback
+    extracted = getattr(raw, "value", raw)
+    if extracted is None:
+        return fallback
+    cleaned = str(extracted).strip().lower()
+    return cleaned or fallback
+
+
 def parse_validated_recovery_business_date(
     raw_value: Any,
     *,
@@ -139,7 +151,7 @@ def parse_validated_recovery_business_date(
     """Validate optional manual recovery_business_date inside [T0-1, E-1) and strictly in the past."""
     if raw_value is None:
         return None
-    normalized_type = run_type.strip().lower() or "manual"
+    normalized_type = normalize_enum_text(run_type, default="manual")
     if normalized_type != "manual":
         raise ValueError("recovery_business_date applies only to manual DagRuns")
     if not is_recovery:
@@ -185,7 +197,7 @@ def classify_soak_run(
     published_at: datetime | None = None,
 ) -> RunClockDecision:
     """Enforce canonical 09:00 ICT logical_date for SLO runs; reject or quarantine off-SLO manual runs."""
-    normalized_type = run_type.strip().lower() or "manual"
+    normalized_type = normalize_enum_text(run_type, default="manual")
     canonical = is_canonical_logical_date(logical_date)
     if recovery_business_date is not None:
         if normalized_type != "manual" or not is_recovery:
