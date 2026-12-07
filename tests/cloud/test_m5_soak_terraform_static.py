@@ -871,7 +871,20 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             {
                 "address": "google_monitoring_alert_policy.deadman[0]",
                 "type": "google_monitoring_alert_policy",
-                    "change": {"actions": ["create"], "after": {"enabled": False, "notification_channels": ["projects/example/notificationChannels/123"]}},
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "enabled": False,
+                        "notification_channels": ["projects/example/notificationChannels/123"],
+                        "conditions": [
+                            {
+                                "condition_prometheus_query_language": [
+                                    {"query": 'absent_over_time(logging_googleapis_com:user_m5_m5token1_heartbeat{monitored_resource="global"}[4h])'}
+                                ]
+                            }
+                        ],
+                    },
+                },
             },
             {
                 "address": 'google_logging_metric.soak["dq_failure"]',
@@ -891,7 +904,20 @@ def test_r1_r2_r3_plan_safety_rejects_placeholder_digests_and_data_disk_or_datas
             {
                 "address": "google_monitoring_alert_policy.dq_p1[0]",
                 "type": "google_monitoring_alert_policy",
-                    "change": {"actions": ["create"], "after": {"enabled": False, "notification_channels": ["projects/example/notificationChannels/123"]}},
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "enabled": False,
+                        "notification_channels": ["projects/example/notificationChannels/123"],
+                        "conditions": [
+                            {
+                                "condition_threshold": [
+                                    {"filter": 'metric.type="logging.googleapis.com/user/m5_m5token1_dq_failure" AND resource.type="global" AND metric.label.severity="P1"'}
+                                ]
+                            }
+                        ],
+                    },
+                },
             },
         ]
     }

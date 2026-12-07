@@ -79,7 +79,7 @@ resource "google_monitoring_alert_policy" "dq_p1" {
     display_name = "M5 P1 DQ failure"
 
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["dq_failure"].name}\" AND metric.label.severity=\"P1\" AND metric.label.event_type=\"DQ_GATE_FAILED\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["dq_failure"].name}\" AND resource.type=\"global\" AND metric.label.severity=\"P1\" AND metric.label.event_type=\"DQ_GATE_FAILED\""
       comparison      = "COMPARISON_GT"
       threshold_value = 0
       duration        = "0s"
@@ -100,7 +100,7 @@ resource "google_monitoring_alert_policy" "dq_p1" {
     display_name = "M5 10:00 ICT SLO deadline missed (SOAK_DEADLINE_MISSED)"
 
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["dq_failure"].name}\" AND metric.label.event_type=\"SOAK_DEADLINE_MISSED\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["dq_failure"].name}\" AND resource.type=\"global\" AND metric.label.event_type=\"SOAK_DEADLINE_MISSED\""
       comparison      = "COMPARISON_GT"
       threshold_value = 0
       duration        = "0s"
@@ -149,7 +149,7 @@ resource "google_monitoring_alert_policy" "deadman" {
     display_name = "Missing M5 soak heartbeat during 10:05-10:59 ICT window inside [T0, E)"
 
     condition_prometheus_query_language {
-      query                     = "absent_over_time(logging_googleapis_com:user_${google_logging_metric.soak["heartbeat"].name}[4h]) and on() (hour(vector(time())) == 3 and minute(vector(time())) >= 5 and vector(time()) >= ${local.t0_epoch_seconds} and vector(time()) < ${local.e_epoch_seconds})"
+      query                     = "absent_over_time(logging_googleapis_com:user_${google_logging_metric.soak["heartbeat"].name}{monitored_resource=\"global\"}[4h]) and on() (hour(vector(time())) == 3 and minute(vector(time())) >= 5 and vector(time()) >= ${local.t0_epoch_seconds} and vector(time()) < ${local.e_epoch_seconds})"
       duration                  = "300s"
       evaluation_interval       = "60s"
       disable_metric_validation = true
@@ -185,7 +185,7 @@ resource "google_monitoring_alert_policy" "cost_warning" {
     display_name = "M5 soak cost warning emitted"
 
     condition_threshold {
-      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["cost"].name}\""
+      filter          = "metric.type=\"logging.googleapis.com/user/${google_logging_metric.soak["cost"].name}\" AND resource.type=\"global\""
       comparison      = "COMPARISON_GT"
       threshold_value = 0
       duration        = "0s"

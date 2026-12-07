@@ -159,7 +159,19 @@ def _valid_c2_plan() -> dict[str, Any]:
                 "google_monitoring_alert_policy.deadman[0]",
                 "google_monitoring_alert_policy",
                 ["create"],
-                {"enabled": False, "notification_channels": [ALLOWED_CHANNEL]},
+                {
+                    "enabled": False,
+                    "notification_channels": [ALLOWED_CHANNEL],
+                    "conditions": [
+                        {
+                            "condition_prometheus_query_language": [
+                                {
+                                    "query": 'absent_over_time(logging_googleapis_com:user_m5_m5token1_heartbeat{monitored_resource="global"}[4h])',
+                                }
+                            ]
+                        }
+                    ],
+                },
             ),
             _change(
                 'google_logging_metric.soak["cost"]',
@@ -202,6 +214,49 @@ def _valid_c2_plan() -> dict[str, Any]:
                 "google_compute_instance_iam_member",
                 ["no-op"],
                 {"role": schedule_role, "member": "serviceAccount:compute-agent-test"},
+            ),
+            _change(
+                "google_monitoring_alert_policy.dq_p1[0]",
+                "google_monitoring_alert_policy",
+                ["create"],
+                {
+                    "enabled": False,
+                    "notification_channels": [ALLOWED_CHANNEL],
+                    "conditions": [
+                        {
+                            "condition_threshold": [
+                                {
+                                    "filter": 'metric.type="logging.googleapis.com/user/m5_m5token1_dq_failure" AND resource.type="global" AND metric.label.severity="P1"',
+                                }
+                            ]
+                        },
+                        {
+                            "condition_threshold": [
+                                {
+                                    "filter": 'metric.type="logging.googleapis.com/user/m5_m5token1_dq_failure" AND resource.type="global" AND metric.label.event_type="SOAK_DEADLINE_MISSED"',
+                                }
+                            ]
+                        },
+                    ],
+                },
+            ),
+            _change(
+                "google_monitoring_alert_policy.cost_warning[0]",
+                "google_monitoring_alert_policy",
+                ["create"],
+                {
+                    "enabled": False,
+                    "notification_channels": [ALLOWED_CHANNEL],
+                    "conditions": [
+                        {
+                            "condition_threshold": [
+                                {
+                                    "filter": 'metric.type="logging.googleapis.com/user/m5_m5token1_cost" AND resource.type="global"',
+                                }
+                            ]
+                        }
+                    ],
+                },
             ),
         ]
     }
@@ -502,6 +557,31 @@ def test_stage_c2_rejects_stage_b_ttl_label_updates() -> None:
         ("heartbeat metric filter", _mutate_resource('google_logging_metric.soak["heartbeat"]', ("filter",), 'logName="projects/demo-project/logs/foreign"')),
         ("DQ metric filter", _mutate_resource('google_logging_metric.soak["dq_failure"]', ("filter",), 'logName="projects/demo-project/logs/foreign"')),
         ("custom role id", _mutate_resource("google_project_iam_custom_role.weather_job_runner[0]", ("role_id",), "m5WeatherRunother")),
+        ("alert empty conditions", _mutate_resource("google_monitoring_alert_policy.cost_warning[0]", ("conditions",), [])),
+        (
+            "dq_p1 missing global resource type",
+            _mutate_resource(
+                "google_monitoring_alert_policy.dq_p1[0]",
+                ("conditions", 1, "condition_threshold", 0, "filter"),
+                'metric.type="logging.googleapis.com/user/m5_m5token1_dq_failure" AND metric.label.event_type="SOAK_DEADLINE_MISSED"',
+            ),
+        ),
+        (
+            "cost_warning wrong resource type",
+            _mutate_resource(
+                "google_monitoring_alert_policy.cost_warning[0]",
+                ("conditions", 0, "condition_threshold", 0, "filter"),
+                'metric.type="logging.googleapis.com/user/m5_m5token1_cost" AND resource.type="gce_instance"',
+            ),
+        ),
+        (
+            "deadman missing monitored_resource",
+            _mutate_resource(
+                "google_monitoring_alert_policy.deadman[0]",
+                ("conditions", 0, "condition_prometheus_query_language", 0, "query"),
+                "absent_over_time(logging_googleapis_com:user_m5_m5token1_heartbeat[4h])",
+            ),
+        ),
     ],
 )
 def test_c2_checker_rejects_runtime_contract_mutations(
@@ -650,8 +730,9 @@ def _stage_d_refreeze_plan() -> dict[str, Any]:
             item["change"]["before"] = before_job
         elif address.startswith("google_monitoring_alert_policy."):
             item["change"]["actions"] = ["update"]
-            item["change"]["before"] = {"enabled": False, "notification_channels": [ALLOWED_CHANNEL], "user_labels": _labels(old_ttl)}
-            item["change"]["after"] = {"enabled": True, "notification_channels": [ALLOWED_CHANNEL], "user_labels": _labels(new_ttl)}
+            existing_conditions = deepcopy(item["change"]["after"]["conditions"])
+            item["change"]["before"] = {"enabled": False, "notification_channels": [ALLOWED_CHANNEL], "conditions": existing_conditions, "user_labels": _labels(old_ttl)}
+            item["change"]["after"] = {"enabled": True, "notification_channels": [ALLOWED_CHANNEL], "conditions": existing_conditions, "user_labels": _labels(new_ttl)}
         elif address.startswith("google_logging_metric.soak["):
             item["change"]["actions"] = ["no-op"]
         elif address == "google_project_iam_custom_role.weather_job_runner[0]":
