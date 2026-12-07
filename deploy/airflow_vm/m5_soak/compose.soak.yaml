@@ -1,5 +1,3 @@
-version: "3.9"
-
 x-airflow-common: &airflow-common
   image: ${AIRFLOW_IMAGE:-dataforge-m5-runtime:unset}
   user: "50000:0"

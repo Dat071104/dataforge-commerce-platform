@@ -296,7 +296,11 @@ def test_compose_cli_dry_run_and_help_validate_m5_argvs(
         elif subcmd == "exec":
             assert res.returncode == 0 or 'service "postgres" is not running' in combined
 
-    # Validate the real compose.soak.yaml + selftest logging override parses cleanly.
+    # Validate the real compose.soak.yaml + selftest override parses cleanly and isolates the deadline opt-out.
+    compose_raw = yaml.safe_load(COMPOSE_SOAK_PATH.read_text(encoding="utf-8"))
+    assert "version" not in compose_raw
+    assert "DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE" not in COMPOSE_SOAK_PATH.read_text(encoding="utf-8")
+
     override_path = tmp_path / "compose.selftest.override.yaml"
     override_lines = ["services:"]
     for svc in (
@@ -308,6 +312,11 @@ def test_compose_cli_dry_run_and_help_validate_m5_argvs(
         "airflow-triggerer",
     ):
         override_lines.extend([f"  {svc}:", "    logging: !override", "      driver: json-file"])
+        if svc == "airflow-init":
+            override_lines.extend([
+                "    environment:",
+                '      DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE: "1"',
+            ])
     override_path.write_text("\n".join(override_lines) + "\n", encoding="utf-8")
     cfg_env = {
         **os.environ,
@@ -318,13 +327,11 @@ def test_compose_cli_dry_run_and_help_validate_m5_argvs(
         "DATAFORGE_PG_DATA_DIR": "/tmp/pg",
         "DATAFORGE_AIRFLOW_LOGS_DIR": "/tmp/logs",
     }
-    cfg = subprocess.run(
+    cfg_runtime = subprocess.run(
         [
             *compose_cmd,
             "-f",
             str(COMPOSE_SOAK_PATH),
-            "-f",
-            str(override_path),
             "--project-directory",
             str(COMPOSE_SOAK_PATH.parent),
             "config",
@@ -335,4 +342,27 @@ def test_compose_cli_dry_run_and_help_validate_m5_argvs(
         capture_output=True,
         text=True,
     )
+    assert cfg_runtime.returncode == 0, f"runtime compose config failed: {cfg_runtime.stdout}\n{cfg_runtime.stderr}"
+
+    cfg = subprocess.run(
+        [
+            *compose_cmd,
+            "-f",
+            str(COMPOSE_SOAK_PATH),
+            "-f",
+            str(override_path),
+            "--project-directory",
+            str(COMPOSE_SOAK_PATH.parent),
+            "config",
+        ],
+        check=False,
+        env=cfg_env,
+        capture_output=True,
+        text=True,
+    )
     assert cfg.returncode == 0, f"compose config failed: {cfg.stdout}\n{cfg.stderr}"
+    merged = yaml.safe_load(cfg.stdout)
+    assert merged["services"]["airflow-init"]["environment"]["DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE"] == "1"
+    for runtime_svc in ("postgres", "airflow-api-server", "airflow-scheduler", "airflow-dag-processor", "airflow-triggerer"):
+        svc_env = merged["services"][runtime_svc].get("environment", {})
+        assert "DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE" not in svc_env
