@@ -192,7 +192,7 @@ def _resolve_dag_deadline_alert() -> Any:
     In Apache Airflow 3.4.0, `DAG.test()` leaves `scheduler_dag.deadline` as raw dicts
     instead of UUID strings while `DagRun.update_state()` queries `DeadlineAlertModel.get_by_id`
     with `deadline_alert.id = %(id_1)s::UUID`, causing `psycopg2.ProgrammingError` (upstream
-    issue #73428). Runtime scheduled/triggered runs load UUID-backed DAGs from
+    report not verified). Runtime scheduled/triggered runs load UUID-backed DAGs from
     `SerializedDagModel`, so non-selftest execution must always register the DeadlineAlert.
     """
     disable_flag = os.environ.get("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", "").strip()

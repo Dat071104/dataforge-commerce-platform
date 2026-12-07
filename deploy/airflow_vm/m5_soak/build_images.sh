@@ -777,7 +777,7 @@ for svc in (
         "    logging: !override",
         "      driver: json-file",
     ])
-    if svc == "airflow-init":
+    if svc == "airflow-scheduler":
         override_lines.extend([
             "    environment:",
             '      DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE: "1"',
