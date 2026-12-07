@@ -1058,3 +1058,38 @@ def test_p2_22_passing_gates_publish_consumer_marts_atomically_once(tmp_path: Pa
     post_pub_len = len(bq.write_log)
     boundaries.persist_run_metadata(spec, published)
     assert not any(tbl in {consumer_cw, consumer_slo} for _, tbl in bq.write_log[post_pub_len:])
+
+
+def test_copy_table_safe_preserves_existing_ttl_label() -> None:
+    """_copy_table_safe merges M5 labels instead of dropping an existing ttl label."""
+    project = "demo-project"
+    retention = "2027-01-01T00:00:00Z"
+    bq = _BigQueryFake(project)
+    source_id = f"{project}.m_soak_marts.candidate_{'a' * 24}"
+    target_id = f"{project}.m_soak_marts.mart_soak_commerce_weather_daily"
+    schema = [bigquery.SchemaField("order_date", "DATE")]
+    bq.add_table(source_id, schema, [{"order_date": "2026-12-05"}])
+    target_tbl = bq.add_table(target_id, schema, [{"order_date": "2026-12-04"}])
+    target_tbl.labels = {"ttl": "2027-01-01", "managed_by": "terraform"}
+
+    boundaries = LiveSoakBoundaries(
+        project_id=project,
+        run_token="m5token1",
+        bucket_name=f"{project}-dataforge-m5-m5token1",
+        r_timestamp=retention,
+        storage_client=_FakeStorageClient(),
+        bigquery_client=bq,
+    )
+    boundaries._copy_table_safe(
+        source_id,
+        target_id,
+        write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+    )
+    assert bq.tables[target_id].labels == {
+        "ttl": "2027-01-01",
+        "managed_by": "terraform",
+        "team": "dataforge",
+        "project": "dataforge",
+        "phase": "m5",
+        "purpose": "soak",
+    }
