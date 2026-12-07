@@ -859,6 +859,44 @@ def _check_plan_contract(
                 errors.append("c2/d requires --notification-channel to validate alert routing")
             elif channels != [notification_channel]:
                 errors.append(f"notification channel is not allowlisted for {address}")
+            conditions = after.get("conditions")
+            if not isinstance(conditions, list) or not conditions:
+                errors.append(f"{address} requires non-empty alert conditions with global resource filters")
+            else:
+                for cond_idx, condition in enumerate(conditions):
+                    if not isinstance(condition, dict):
+                        errors.append(f"{address} conditions[{cond_idx}] must be a mapping")
+                        continue
+                    checked_subcondition = False
+                    for block_key in ("condition_threshold", "condition_absent"):
+                        subblocks = condition.get(block_key)
+                        if isinstance(subblocks, list) and subblocks:
+                            for sub_idx, subblock in enumerate(subblocks):
+                                checked_subcondition = True
+                                filt = subblock.get("filter") if isinstance(subblock, dict) else None
+                                if not isinstance(filt, str) or not re.search(
+                                    r'\bresource\.type\s*=\s*"global"', filt
+                                ):
+                                    errors.append(
+                                        f"{address} conditions[{cond_idx}].{block_key}[{sub_idx}] "
+                                        'must restrict resource.type="global" in filter'
+                                    )
+                    prom_blocks = condition.get("condition_prometheus_query_language")
+                    if isinstance(prom_blocks, list) and prom_blocks:
+                        for sub_idx, prom in enumerate(prom_blocks):
+                            checked_subcondition = True
+                            query = prom.get("query") if isinstance(prom, dict) else None
+                            if not isinstance(query, str) or not re.search(
+                                r'\{[^}]*\bmonitored_resource\s*=\s*"global"[^}]*\}', query
+                            ):
+                                errors.append(
+                                    f"{address} conditions[{cond_idx}].condition_prometheus_query_language[{sub_idx}] "
+                                    'must select monitored_resource="global" in PromQL query'
+                                )
+                    if not checked_subcondition:
+                        errors.append(
+                            f"{address} conditions[{cond_idx}] must define a threshold, absent, or PromQL condition"
+                        )
             vm_metadata = (after_by_address.get(vm_addr) or {}).get("metadata") or {}
             r_timestamp = vm_metadata.get("soak-r-timestamp")
             if _aware_r_timestamp(r_timestamp) and "user_labels" in after:
