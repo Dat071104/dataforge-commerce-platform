@@ -6,7 +6,7 @@ import importlib
 import json
 import os
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -908,3 +908,153 @@ def test_recovery_business_date_rejects_bad_future_and_out_of_window_inputs(
 
     with pytest.raises(ValueError, match=error_pattern):
         captured["tasks"]["resolve_soak_run"].fn()
+
+
+def test_deadline_alert_runtime_guard_and_selftest_only_disable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Runtime always keeps DeadlineAlert; only empty-mode selftest env can disable it."""
+    from pathlib import Path
+
+    monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
+
+    # Default runtime & authorized_vm runtime always register the 60m DeadlineAlert.
+    for exec_mode, disable_val in (("", ""), ("", "0"), ("authorized_vm", "")):
+        monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", exec_mode)
+        if disable_val:
+            monkeypatch.setenv("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", disable_val)
+        else:
+            monkeypatch.delenv("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", raising=False)
+        captured = _install_airflow_sdk_stub(monkeypatch)
+        sys.modules.pop("dags.dataforge_daily_platform", None)
+        importlib.import_module("dags.dataforge_daily_platform")
+        deadline_cfg = captured["dag_kwargs"]["deadline"]
+        assert deadline_cfg[0] == "DeadlineAlert"
+        assert deadline_cfg[1]["reference"] == "DAGRUN_LOGICAL_DATE"
+        assert deadline_cfg[1]["interval"] == timedelta(minutes=60)
+        assert deadline_cfg[1]["callback"][0] == "SyncCallback"
+
+    # Selftest-only opt-out disables DeadlineAlert when execution mode is empty.
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "")
+    monkeypatch.setenv("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", "1")
+    captured_selftest = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    importlib.import_module("dags.dataforge_daily_platform")
+    assert captured_selftest["dag_kwargs"]["deadline"] is None
+
+    # Contradictory authorized_vm + selftest disable fails closed.
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
+    monkeypatch.setenv("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", "1")
+    _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    with pytest.raises(ValueError, match="forbidden"):
+        importlib.import_module("dags.dataforge_daily_platform")
+
+    # Runtime deploy artifacts must never set DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE;
+    # only build_images.sh run_build_self_test sets it for airflow-init.
+    deploy_dir = Path(__file__).resolve().parents[1] / "deploy" / "airflow_vm" / "m5_soak"
+    for runtime_file in (
+        "compose.soak.yaml",
+        "bootstrap_soak.py",
+        "startup_soak.sh",
+        "dataforge-airflow-soak.service",
+    ):
+        text = (deploy_dir / runtime_file).read_text(encoding="utf-8")
+        assert "DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE" not in text
+
+    build_text = (deploy_dir / "build_images.sh").read_text(encoding="utf-8")
+    assert 'DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE: "1"' in build_text
+
+
+def test_airflow_sdk_deadline_serialization_regression_if_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When Airflow SDK is installed, verify serializer produces dicts unless selftest disables it."""
+    pytest.importorskip("airflow.sdk")
+    serialized_objects = pytest.importorskip("airflow.serialization.serialized_objects")
+
+    monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
+    monkeypatch.delenv("DATAFORGE_SOAK_EXECUTION_MODE", raising=False)
+    monkeypatch.delenv("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", raising=False)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    dag_obj = dag_mod.dataforge_daily_platform()
+    sched_dag = serialized_objects.DagSerialization.deserialize_dag(
+        serialized_objects.DagSerialization.serialize_dag(dag_obj)
+    )
+    assert sched_dag.deadline and isinstance(sched_dag.deadline[0], dict)
+
+    monkeypatch.setenv("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", "1")
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod_selftest = importlib.import_module("dags.dataforge_daily_platform")
+    selftest_dag = dag_mod_selftest.dataforge_daily_platform()
+    sched_selftest = serialized_objects.DagSerialization.deserialize_dag(
+        serialized_objects.DagSerialization.serialize_dag(selftest_dag)
+    )
+    assert not sched_selftest.deadline
+
+
+def test_dry_run_dag_full_task_chain_offline_without_live_boundaries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Execute every DAG task callable end-to-end in dry_run mode with live boundaries blocked."""
+    monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
+    monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "")
+    monkeypatch.setenv("DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE", "1")
+    captured = _install_airflow_sdk_stub(monkeypatch)
+    sys.modules.pop("dags.dataforge_daily_platform", None)
+    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+
+    def _forbid_live() -> Any:
+        raise AssertionError("dry_run DAG execution must never call require_authorized_live_boundaries")
+
+    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", _forbid_live)
+
+    logical_utc = datetime(2026, 12, 5, 2, 0, tzinfo=timezone.utc)
+    run_id = "manual__2026-12-05T02:00:00+00:00"
+    upstream_ids = [
+        "resolve_soak_run",
+        "commerce_generator_daily",
+        "commerce_pg16_load",
+        "commerce_incremental_extract_bronze",
+        "weather_cloud_run",
+        "dbt_candidate_build",
+        "dq_gates_shadow",
+        "wap_publish",
+    ]
+    fake_ti = SimpleNamespace(
+        dag_id=dag_mod.DAG_ID,
+        try_number=1,
+        get_task_states=lambda **_kw: {run_id: {tid: "success" for tid in upstream_ids}},
+        xcom_pull=lambda **_kw: None,
+    )
+    fake_context = {
+        "dag_run": SimpleNamespace(
+            dag_id=dag_mod.DAG_ID,
+            run_id=run_id,
+            run_type="manual",
+            conf={"dry_run": True, "dq_mode": "warn"},
+            state="running",
+        ),
+        "task_instance": fake_ti,
+        "logical_date": logical_utc,
+        "params": {"dry_run": True, "dq_mode": "warn"},
+        "run_id": run_id,
+    }
+    monkeypatch.setattr(dag_mod, "get_current_context", lambda: fake_context)
+
+    spec = captured["tasks"]["resolve_soak_run"].fn()
+    c1 = captured["tasks"]["commerce_generator_daily"].fn(spec)
+    c2 = captured["tasks"]["commerce_pg16_load"].fn(c1)
+    c3 = captured["tasks"]["commerce_incremental_extract_bronze"].fn(c2)
+    w1 = captured["tasks"]["weather_cloud_run"].fn(spec)
+    built = captured["tasks"]["dbt_candidate_build"].fn(spec, [c3, w1])
+    gated = captured["tasks"]["dq_gates_shadow"].fn(built)
+    published = captured["tasks"]["wap_publish"].fn(gated)
+    metadata = captured["tasks"]["write_run_metadata"].fn(spec, published)
+    notified = captured["tasks"]["notify_soak_status"].fn(metadata)
+
+    assert metadata["status"] == "DRY_RUN_SKELETON"
+    assert metadata["dry_run"] is True
+    assert notified["status"] == "DRY_RUN_SKELETON"
+    assert notified["cloud_writes"] == 0
