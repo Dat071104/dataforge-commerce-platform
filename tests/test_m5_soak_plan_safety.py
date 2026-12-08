@@ -1034,3 +1034,78 @@ def test_c2r_checker_rejects_unsafe_rebuild_mutations(
     plan = _valid_c2r_plan()
     mutate(plan)
     assert check_plan_safety(plan, stage="c2r", notification_channel=ALLOWED_CHANNEL, ref="HEAD"), mutation
+
+
+def _c2_weather_job_update_plan(
+    *,
+    token_overrides: dict[str, Any] | None = None,
+    after_unknown: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    plan = _valid_c2_plan()
+    job_item = next(item for item in plan["resource_changes"] if item["address"] == "google_cloud_run_v2_job.weather[0]")
+    before_state = deepcopy(job_item["change"]["after"])
+    before_state["run_execution_token"] = ""
+    before_state["start_execution_token"] = ""
+    after_state = deepcopy(before_state)
+    if token_overrides:
+        after_state.update(token_overrides)
+    change: dict[str, Any] = {
+        "actions": ["update"],
+        "before": before_state,
+        "after": after_state,
+    }
+    if after_unknown is not None:
+        change["after_unknown"] = after_unknown
+    job_item["change"] = change
+    return plan
+
+
+def test_c2_checker_accepts_empty_cloud_run_execution_tokens_on_update() -> None:
+    plan = _c2_weather_job_update_plan()
+    errors = check_plan_safety(
+        plan,
+        stage="c2",
+        airflow_digest=AIRFLOW_IMAGE,
+        weather_digest=WEATHER_IMAGE,
+        notification_channel=ALLOWED_CHANNEL,
+        compute_service_agent_member="serviceAccount:compute-agent-test",
+        head_sha="a" * 40,
+        ref="HEAD",
+    )
+    assert errors == []
+
+
+@pytest.mark.parametrize("token_key", ["run_execution_token", "start_execution_token"])
+@pytest.mark.parametrize("bad_value", ["start-now", " ", "\t"])
+def test_c2_checker_rejects_nonempty_or_whitespace_cloud_run_execution_tokens(
+    token_key: str,
+    bad_value: str,
+) -> None:
+    plan = _c2_weather_job_update_plan(token_overrides={token_key: bad_value})
+    errors = check_plan_safety(
+        plan,
+        stage="c2",
+        airflow_digest=AIRFLOW_IMAGE,
+        weather_digest=WEATHER_IMAGE,
+        notification_channel=ALLOWED_CHANNEL,
+        compute_service_agent_member="serviceAccount:compute-agent-test",
+        head_sha="a" * 40,
+        ref="HEAD",
+    )
+    assert any(f"must not set {token_key}" in error for error in errors), errors
+
+
+@pytest.mark.parametrize("token_key", ["run_execution_token", "start_execution_token"])
+def test_c2_checker_rejects_after_unknown_cloud_run_execution_token(token_key: str) -> None:
+    plan = _c2_weather_job_update_plan(after_unknown={token_key: True})
+    errors = check_plan_safety(
+        plan,
+        stage="c2",
+        airflow_digest=AIRFLOW_IMAGE,
+        weather_digest=WEATHER_IMAGE,
+        notification_channel=ALLOWED_CHANNEL,
+        compute_service_agent_member="serviceAccount:compute-agent-test",
+        head_sha="a" * 40,
+        ref="HEAD",
+    )
+    assert any(f"must not set {token_key}" in error for error in errors), errors
