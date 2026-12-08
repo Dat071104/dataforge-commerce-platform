@@ -13,7 +13,7 @@ from labs.spark_depth.eventlog_metrics import (
     read_event_log_files,
     summarize_timings,
 )
-from labs.spark_depth.experiments import verify_m2_manifest
+from labs.spark_depth.experiments import _flush_listener_bus, verify_m2_manifest
 from labs.spark_depth.skew import (
     build_zipf_cdf,
     map_unit_interval_to_key,
@@ -59,11 +59,22 @@ def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path
         {
             "Event": "SparkListenerJobStart",
             "Job ID": 7,
-            "Stage Infos": [{"Stage ID": 10}, {"Stage ID": 11}],
+            "Stage Infos": [
+                {"Stage ID": 10, "Stage Attempt ID": 0, "Stage Name": "join shuffle", "Number of Tasks": 1},
+                {"Stage ID": 11, "Stage Attempt ID": 0, "Stage Name": "final aggregate", "Number of Tasks": 1},
+            ],
             "Properties": {
                 "spark.jobGroup.id": gid,
                 "spark.sql.execution.id": "42",
             },
+        },
+        {
+            "Event": "SparkListenerStageSubmitted",
+            "Stage Info": {"Stage ID": 10, "Stage Attempt ID": 0, "Stage Name": "join shuffle", "Number of Tasks": 1},
+        },
+        {
+            "Event": "SparkListenerStageSubmitted",
+            "Stage Info": {"Stage ID": 11, "Stage Attempt ID": 0, "Stage Name": "final aggregate", "Number of Tasks": 1},
         },
         {
             "Event": "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionStart",
@@ -79,7 +90,8 @@ def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path
             "Event": "SparkListenerTaskEnd",
             "Stage ID": 10,
             "Task End Reason": {"Reason": "Success"},
-            "Task Info": {"Duration": 100},
+            "Stage Attempt ID": 0,
+            "Task Info": {"Duration": 100, "Index": 0, "Task ID": 100},
             "Task Metrics": {
                 "Executor Run Time": 90,
                 "Executor CPU Time": 80_000,
@@ -96,7 +108,8 @@ def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path
             "Event": "SparkListenerTaskEnd",
             "Stage ID": 11,
             "Task End Reason": {"Reason": "Success"},
-            "Task Info": {"Duration": 500},
+            "Stage Attempt ID": 0,
+            "Task Info": {"Duration": 500, "Index": 0, "Task ID": 101},
             "Task Metrics": {
                 "Executor Run Time": 480,
                 "Executor CPU Time": 400_000,
@@ -108,6 +121,19 @@ def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path
                 "Shuffle Write Metrics": {"Shuffle Bytes Written": 0, "Shuffle Records Written": 0},
                 "Output Metrics": {"Bytes Written": 64, "Records Written": 2},
             },
+        },
+        {
+            "Event": "SparkListenerStageCompleted",
+            "Stage Info": {"Stage ID": 10, "Stage Attempt ID": 0, "Stage Name": "join shuffle", "Number of Tasks": 1},
+        },
+        {
+            "Event": "SparkListenerStageCompleted",
+            "Stage Info": {"Stage ID": 11, "Stage Attempt ID": 0, "Stage Name": "final aggregate", "Number of Tasks": 1},
+        },
+        {
+            "Event": "SparkListenerJobEnd",
+            "Job ID": 7,
+            "Job Result": {"Result": "JobSucceeded"},
         },
     ]
     log_file = tmp_path / "local-app-1"
@@ -126,6 +152,64 @@ def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path
     assert metrics["sum_task_metrics"]["jvm_gc_time_ms"] == 50
     assert metrics["task_duration_ms"]["max_to_median_ratio"] == pytest.approx(1.67)
     assert "skew=true" in metrics["event_log_final_plan"]
+    assert metrics["jobs_started"] == metrics["jobs_ended"] == 1
+    assert metrics["job_task_counts"]["7"]["parsed_successful_tasks"] == 2
+    assert metrics["job_task_counts"]["7"]["expected_successful_tasks"] == 2
+    assert metrics["job_task_counts"]["7"]["task_count_match"] is True
+    assert metrics["validation_errors"] == []
+    assert metrics["stage_metrics"]["10:0"]["task_duration_ms"]["max_to_median_ratio"] == 1.0
+
+    missing_job_end = extract_group_metrics(loaded[:-1], [gid])[gid]
+    assert missing_job_end["status"] == "INCOMPLETE"
+    assert any("job-end mismatch" in error for error in missing_job_end["validation_errors"])
+
+    mismatch_events = json.loads(json.dumps(events))
+    for event in mismatch_events:
+        if event.get("Event") == "SparkListenerStageCompleted" and event["Stage Info"]["Stage ID"] == 10:
+            event["Stage Info"]["Number of Tasks"] = 2
+    mismatch = extract_group_metrics(mismatch_events, [gid])[gid]
+    assert mismatch["status"] == "INCOMPLETE"
+    assert any("task count mismatch" in error for error in mismatch["validation_errors"])
+
+    missing_stage_task = [
+        event
+        for event in events
+        if not (
+            event.get("Event") == "SparkListenerTaskEnd"
+            and event.get("Stage ID") == 10
+        )
+    ]
+    missing = extract_group_metrics(missing_stage_task, [gid])[gid]
+    assert missing["status"] == "INCOMPLETE"
+    assert missing["job_task_counts"]["7"]["task_count_match"] is False
+    assert any("task count mismatch before JobEnd" in error for error in missing["validation_errors"])
+
+
+@pytest.mark.parametrize("result", [False, None])
+def test_flush_listener_bus_rejects_unconfirmed_drain(result: bool | None) -> None:
+    class _ListenerBus:
+        def waitUntilEmpty(self, _timeout_ms: int) -> bool | None:
+            return result
+
+    class _SparkContext:
+        _jsc = type("Jsc", (), {"sc": lambda _self: type("Sc", (), {"listenerBus": lambda _self: _ListenerBus()})()})()
+
+    spark = type("Spark", (), {"sparkContext": _SparkContext()})()
+    with pytest.raises(TimeoutError, match="did not drain"):
+        _flush_listener_bus(spark)
+
+
+def test_flush_listener_bus_propagates_listener_error() -> None:
+    class _ListenerBus:
+        def waitUntilEmpty(self, _timeout_ms: int) -> bool:
+            raise RuntimeError("fixture listener failure")
+
+    class _SparkContext:
+        _jsc = type("Jsc", (), {"sc": lambda _self: type("Sc", (), {"listenerBus": lambda _self: _ListenerBus()})()})()
+
+    spark = type("Spark", (), {"sparkContext": _SparkContext()})()
+    with pytest.raises(RuntimeError, match="fixture listener failure"):
+        _flush_listener_bus(spark)
 
 
 def test_verify_m2_manifest_validates_hashes_and_rejects_tamper(tmp_path: Path) -> None:

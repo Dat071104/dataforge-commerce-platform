@@ -17,6 +17,7 @@ SKEW_STRATEGIES: tuple[str, ...] = (
     "aqe_skew",
     "manual_salting",
     "broadcast",
+    "broadcast_no_aqe",
 )
 
 
@@ -197,32 +198,20 @@ def configure_strategy_session(
     """Apply runtime Spark SQL join/AQE parameters for one strategy."""
     if strategy not in SKEW_STRATEGIES:
         raise ValueError(f"unsupported skew strategy {strategy!r}")
+    aqe_enabled = strategy in {"aqe_skew", "broadcast"}
+    skew_join_enabled = strategy in {"aqe_skew", "broadcast"}
     spark.conf.set("spark.sql.shuffle.partitions", str(shuffle_partitions))
-    if strategy == "default_no_aqe":
-        spark.conf.set("spark.sql.adaptive.enabled", "false")
-        spark.conf.set("spark.sql.adaptive.skewJoin.enabled", "false")
-        spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
-        spark.conf.set("spark.sql.adaptive.autoBroadcastJoinThreshold", "-1")
-    elif strategy == "aqe_skew":
-        spark.conf.set("spark.sql.adaptive.enabled", "true")
-        spark.conf.set("spark.sql.adaptive.coalescePartitions.enabled", "true")
-        spark.conf.set("spark.sql.adaptive.skewJoin.enabled", "true")
-        spark.conf.set("spark.sql.adaptive.skewJoin.skewedPartitionFactor", str(skew_factor))
-        spark.conf.set("spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes", skew_threshold)
-        spark.conf.set("spark.sql.adaptive.advisoryPartitionSizeInBytes", advisory_size)
-        spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
-        spark.conf.set("spark.sql.adaptive.autoBroadcastJoinThreshold", "-1")
-    elif strategy == "manual_salting":
-        spark.conf.set("spark.sql.adaptive.enabled", "false")
-        spark.conf.set("spark.sql.adaptive.skewJoin.enabled", "false")
-        spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
-        spark.conf.set("spark.sql.adaptive.autoBroadcastJoinThreshold", "-1")
-    elif strategy == "broadcast":
-        spark.conf.set("spark.sql.adaptive.enabled", "true")
-        spark.conf.set("spark.sql.adaptive.coalescePartitions.enabled", "true")
-        spark.conf.set("spark.sql.adaptive.skewJoin.enabled", "true")
-        spark.conf.set("spark.sql.autoBroadcastJoinThreshold", str(64 * 1024 * 1024))
-        spark.conf.set("spark.sql.adaptive.autoBroadcastJoinThreshold", str(64 * 1024 * 1024))
+    spark.conf.set("spark.sql.adaptive.enabled", str(aqe_enabled).lower())
+    spark.conf.set("spark.sql.adaptive.coalescePartitions.enabled", str(aqe_enabled).lower())
+    spark.conf.set("spark.sql.adaptive.skewJoin.enabled", str(skew_join_enabled).lower())
+    spark.conf.set("spark.sql.adaptive.skewJoin.skewedPartitionFactor", str(skew_factor))
+    spark.conf.set("spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes", skew_threshold)
+    spark.conf.set("spark.sql.adaptive.advisoryPartitionSizeInBytes", advisory_size)
+    spark.conf.set("spark.sql.adaptive.localShuffleReader.enabled", "true")
+    # Broadcast is explicit in join_and_aggregate, so the optimizer threshold stays
+    # disabled for every cell and cannot create a second, hidden join strategy.
+    spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
+    spark.conf.set("spark.sql.adaptive.autoBroadcastJoinThreshold", "-1")
 
 
 def join_and_aggregate(
@@ -261,7 +250,7 @@ def join_and_aggregate(
             & (F.col("li._salt") == F.col("p._salt")),
             "inner",
         )
-    elif strategy == "broadcast":
+    elif strategy in {"broadcast", "broadcast_no_aqe"}:
         joined = items.join(F.broadcast(prod.alias("p")), "product_id", "inner")
     else:
         joined = items.join(prod.hint("MERGE").alias("p"), "product_id", "inner")

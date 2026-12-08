@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,7 @@ from .experiments import (
     run_shuffle_partition_sweep,
     run_skew_study,
     run_w6_broadcast_puzzle,
+    run_w6_puzzle_heap_probe,
     run_w6_puzzle_probe,
     stage_parquet_inputs,
     verify_m2_manifest,
@@ -38,15 +41,34 @@ def build_parser() -> argparse.ArgumentParser:
         default=["skew", "w6_puzzle", "cache", "shuffle_sweep", "file_sizing", "delta_zorder"],
         choices=["skew", "w6_puzzle", "cache", "shuffle_sweep", "file_sizing", "delta_zorder"],
     )
-    parser.add_argument("--w6-cell", action="store_true", help="Run a single W6 puzzle cell")
+    parser.add_argument("--w6-cell", action="store_true", help="Run one AQE-on W6 puzzle cell")
+    parser.add_argument(
+        "--w6-heap-matrix",
+        action="store_true",
+        help="Run shuffle and broadcast cells with the same AQE settings for one driver heap",
+    )
     parser.add_argument("--items-parquet", type=Path)
     parser.add_argument("--products-parquet", type=Path)
-    parser.add_argument("--strategy", default="default_no_aqe")
+    parser.add_argument("--strategy", default="shuffle_aqe")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.w6_heap_matrix:
+        if not args.items_parquet or not args.products_parquet:
+            raise SystemExit("--items-parquet and --products-parquet are required with --w6-heap-matrix")
+        run_w6_puzzle_heap_probe(
+            items_parquet=args.items_parquet,
+            products_parquet=args.products_parquet,
+            output_dir=args.output_dir,
+            driver_memory=args.driver_memory,
+            master=args.master,
+            warmups=args.warmups,
+            repetitions=args.repetitions,
+            shuffle_partitions=args.shuffle_partitions,
+        )
+        return 0
     if args.w6_cell:
         if not args.items_parquet or not args.products_parquet:
             raise SystemExit("--items-parquet and --products-parquet are required with --w6-cell")
@@ -76,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
             "warmups": args.warmups,
             "repetitions": args.repetitions,
             "shuffle_partitions": args.shuffle_partitions,
+            "docker_cpu_limit": os.environ.get("DATAFORGE_DOCKER_CPU_LIMIT"),
+            "docker_memory_limit": os.environ.get("DATAFORGE_DOCKER_MEMORY_LIMIT"),
+            "machine_type": os.environ.get("DATAFORGE_MACHINE_TYPE"),
+            "delta_spark_version": importlib.metadata.version("delta-spark"),
         },
         "experiments": {},
     }
@@ -94,6 +120,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         receipt["runtime"]["spark_version"] = spark.version
+        receipt["runtime"]["java_version"] = spark._jvm.java.lang.System.getProperty(
+            "java.version"
+        )
         receipt["runtime"]["application_id"] = spark.sparkContext.applicationId
         items_pq, prods_pq = stage_parquet_inputs(spark, args.data_dir, stage_dir)
         order_items = spark.read.parquet(str(items_pq))
