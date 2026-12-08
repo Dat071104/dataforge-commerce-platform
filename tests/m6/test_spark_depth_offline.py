@@ -1,0 +1,160 @@
+"""Offline unit tests for M6.1 spark_depth pure-Python helpers and event-log parser."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from labs.spark_depth.eventlog_metrics import (
+    extract_group_metrics,
+    read_event_log_files,
+    summarize_timings,
+)
+from labs.spark_depth.experiments import verify_m2_manifest
+from labs.spark_depth.skew import (
+    build_zipf_cdf,
+    map_unit_interval_to_key,
+    summarize_key_counts,
+)
+
+
+def test_summarize_key_counts_computes_shares_and_skew_ratio() -> None:
+    counts = [("P1", 500), ("P2", 200), ("P3", 100), ("P4", 100), ("P5", 100)]
+    summary = summarize_key_counts(counts)
+    assert summary["total_rows"] == 1000
+    assert summary["distinct_products"] == 5
+    assert summary["top1_product_id"] == "P1"
+    assert summary["top1_share"] == pytest.approx(0.5)
+    assert summary["top10_share"] == pytest.approx(1.0)
+    assert summary["median_count"] == pytest.approx(100.0)
+    assert summary["max_to_median_ratio"] == pytest.approx(5.0)
+
+
+def test_zipf_cdf_and_mapping_are_monotonic_and_deterministic() -> None:
+    cdf = build_zipf_cdf(5, s=1.1)
+    assert len(cdf) == 5
+    assert cdf == sorted(cdf)
+    assert cdf[-1] == pytest.approx(1.0)
+    keys = [f"P{i}" for i in range(5)]
+    assert map_unit_interval_to_key(0.0, keys, cdf) == "P0"
+    assert map_unit_interval_to_key(0.999999, keys, cdf) == "P4"
+
+
+def test_summarize_timings_reports_median_p95_and_spread() -> None:
+    stats = summarize_timings([12.0, 10.0, 11.0, 14.0, 20.0])
+    assert stats["n"] == 5
+    assert stats["median_seconds"] == pytest.approx(12.0)
+    assert stats["p95_seconds"] == pytest.approx(20.0)
+    assert stats["min_seconds"] == pytest.approx(10.0)
+    assert stats["max_seconds"] == pytest.approx(20.0)
+    assert stats["range_seconds"] == pytest.approx(10.0)
+
+
+def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path) -> None:
+    gid = "m6-skew-aqe_skew-timed-0-deadbeef"
+    events = [
+        {
+            "Event": "SparkListenerJobStart",
+            "Job ID": 7,
+            "Stage Infos": [{"Stage ID": 10}, {"Stage ID": 11}],
+            "Properties": {
+                "spark.jobGroup.id": gid,
+                "spark.sql.execution.id": "42",
+            },
+        },
+        {
+            "Event": "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionStart",
+            "executionId": 42,
+            "physicalPlanDescription": "Initial SortMergeJoin",
+        },
+        {
+            "Event": "org.apache.spark.sql.execution.ui.SparkListenerSQLAdaptiveExecutionUpdate",
+            "executionId": 42,
+            "physicalPlanDescription": "AQEShuffleRead skew=true SortMergeJoin",
+        },
+        {
+            "Event": "SparkListenerTaskEnd",
+            "Stage ID": 10,
+            "Task End Reason": {"Reason": "Success"},
+            "Task Info": {"Duration": 100},
+            "Task Metrics": {
+                "Executor Run Time": 90,
+                "Executor CPU Time": 80_000,
+                "JVM GC Time": 12,
+                "Memory Bytes Spilled": 1024,
+                "Disk Bytes Spilled": 256,
+                "Input Metrics": {"Bytes Read": 500, "Records Read": 10},
+                "Shuffle Read Metrics": {"Remote Bytes Read": 40, "Local Bytes Read": 60, "Total Records Read": 5},
+                "Shuffle Write Metrics": {"Shuffle Bytes Written": 120, "Shuffle Records Written": 6},
+                "Output Metrics": {"Bytes Written": 0, "Records Written": 0},
+            },
+        },
+        {
+            "Event": "SparkListenerTaskEnd",
+            "Stage ID": 11,
+            "Task End Reason": {"Reason": "Success"},
+            "Task Info": {"Duration": 500},
+            "Task Metrics": {
+                "Executor Run Time": 480,
+                "Executor CPU Time": 400_000,
+                "JVM GC Time": 38,
+                "Memory Bytes Spilled": 0,
+                "Disk Bytes Spilled": 0,
+                "Input Metrics": {"Bytes Read": 0, "Records Read": 0},
+                "Shuffle Read Metrics": {"Remote Bytes Read": 100, "Local Bytes Read": 20, "Total Records Read": 6},
+                "Shuffle Write Metrics": {"Shuffle Bytes Written": 0, "Shuffle Records Written": 0},
+                "Output Metrics": {"Bytes Written": 64, "Records Written": 2},
+            },
+        },
+    ]
+    log_file = tmp_path / "local-app-1"
+    log_file.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+
+    loaded, opened, err = read_event_log_files(tmp_path)
+    assert err is None
+    assert len(opened) == 1
+    metrics = extract_group_metrics(loaded, [gid])[gid]
+    assert metrics["status"] == "CAPTURED"
+    assert metrics["successful_tasks"] == 2
+    assert metrics["sum_task_metrics"]["shuffle_read_bytes"] == 220
+    assert metrics["sum_task_metrics"]["shuffle_write_bytes"] == 120
+    assert metrics["sum_task_metrics"]["memory_bytes_spilled"] == 1024
+    assert metrics["sum_task_metrics"]["disk_bytes_spilled"] == 256
+    assert metrics["sum_task_metrics"]["jvm_gc_time_ms"] == 50
+    assert metrics["task_duration_ms"]["max_to_median_ratio"] == pytest.approx(1.67)
+    assert "skew=true" in metrics["event_log_final_plan"]
+
+
+def test_verify_m2_manifest_validates_hashes_and_rejects_tamper(tmp_path: Path) -> None:
+    (tmp_path / "order_items").mkdir()
+    (tmp_path / "products").mkdir()
+    oi = tmp_path / "order_items" / "part-0.csv"
+    pr = tmp_path / "products" / "products.csv"
+    oi.write_text("a,b\n1,2\n", encoding="utf-8")
+    pr.write_text("p,c\nP1,F\n", encoding="utf-8")
+    manifest = {
+        "manifest_sha256": "abc123",
+        "files": [
+            {
+                "path": "order_items/part-0.csv",
+                "bytes": oi.stat().st_size,
+                "sha256": hashlib.sha256(oi.read_bytes()).hexdigest(),
+            },
+            {
+                "path": "products/products.csv",
+                "bytes": pr.stat().st_size,
+                "sha256": hashlib.sha256(pr.read_bytes()).hexdigest(),
+            },
+        ],
+    }
+    (tmp_path / "_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+    res = verify_m2_manifest(tmp_path)
+    assert res["verified_files_count"] == 2
+    assert res["manifest_sha256"] == "abc123"
+
+    oi.write_text("tampered\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        verify_m2_manifest(tmp_path)

@@ -4,12 +4,16 @@ on:
   push:
     paths:
       - 'labs/spark_nyc_taxi/**'
+      - 'labs/spark_depth/**'
       - 'docs/cloud/week6/**'
+      - 'docs/perf/**'
       - '.github/workflows/week6-spark.yml'
   pull_request:
     paths:
       - 'labs/spark_nyc_taxi/**'
+      - 'labs/spark_depth/**'
       - 'docs/cloud/week6/**'
+      - 'docs/perf/**'
       - '.github/workflows/week6-spark.yml'
 
 permissions:
@@ -26,4 +30,7 @@ jobs:
         run: docker compose --file labs/spark_nyc_taxi/compose.yaml build
 
       - name: Run network-free fixtures only
-        run: docker compose --file labs/spark_nyc_taxi/compose.yaml run --rm spark -m pytest -q labs/spark_nyc_taxi/tests labs/spark_nyc_taxi/managed/tests
+        run: >-
+          docker compose --file labs/spark_nyc_taxi/compose.yaml run --rm spark
+          -m pytest -q labs/spark_nyc_taxi/tests
+          labs/spark_nyc_taxi/managed/tests labs/spark_depth/tests
