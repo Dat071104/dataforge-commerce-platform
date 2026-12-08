@@ -246,10 +246,10 @@ def join_and_aggregate(
     prod = products.select("product_id", "category", "subcategory", "unit_cogs")
 
     if strategy == "manual_salting":
-        salted_items = items.withColumn(
+        salted_items = order_items.withColumn(
             "_salt",
-            F.pmod(F.xxhash64(F.col("li.order_item_id")), F.lit(salt_factor)).cast("int"),
-        )
+            F.pmod(F.xxhash64(F.col("order_item_id")), F.lit(salt_factor)).cast("int"),
+        ).alias("li")
         salted_prod = (
             prod.withColumn("_salt", F.explode(F.sequence(F.lit(0), F.lit(salt_factor - 1))))
             .hint("MERGE")
@@ -258,7 +258,7 @@ def join_and_aggregate(
         joined = salted_items.join(
             salted_prod,
             (F.col("li.product_id") == F.col("p.product_id"))
-            & (F.col("_salt") == F.col("p._salt")),
+            & (F.col("li._salt") == F.col("p._salt")),
             "inner",
         )
     elif strategy == "broadcast":
