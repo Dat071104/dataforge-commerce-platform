@@ -45,6 +45,11 @@ to the separately authorized server check.
   - Consumer publication SLO deadline: `10:00:00 ICT` (`03:00:00 UTC`)
   - Drain / VM stop: `11:00` / `11:15 ICT`
 
+### Mid-soak reading and heartbeat rule
+
+- **Mid-soak evaluation (`D < D14`):** `m_soak_marts.mart_ops_slo_daily` materializes all 14 future spine dates from `soak_t0_date` on day 1, so unelapsed future days carry `scheduled_day_status = 'MISSING_METADATA'` by design. Before D14 close, evaluate SLO attainment and error-budget consumption **only over elapsed days** (`WHERE slo_deadline_utc <= CURRENT_TIMESTAMP()`); future days must never count toward or trigger the 2-bad-days freeze rule below.
+- **Heartbeat deduplication:** Both `LiveSoakBoundaries.notify_status` (`src/dataforge/soak/live.py`) and the DAG task `notify_soak_status` emit `SOAK_HEARTBEAT` for each live run, so monitoring/dashboard consumers must count distinct `jsonPayload.run_id`.
+
 ## 3. Error Budget Policy
 
 - **Total Error Budget:** **1 bad scheduled day** across the 14-day soak.
