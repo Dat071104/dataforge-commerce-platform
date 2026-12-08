@@ -367,16 +367,23 @@ def _canonical_whitespace(value: str) -> str:
     return re.sub(r"\s+", " ", value.strip())
 
 
-def _aware_r_timestamp(value: Any) -> bool:
-    if not isinstance(value, str) or not value.strip():
-        return False
-    try:
-        from datetime import datetime
+def _parse_utc_timestamp(value: Any) -> Any:
+    """Parse an aware ISO-8601 timestamp normalized to UTC, or return None."""
+    from datetime import datetime, timezone
 
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
         parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError:
-        return False
-    return parsed.tzinfo is not None and parsed.utcoffset() is not None
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def _aware_r_timestamp(value: Any) -> bool:
+    return _parse_utc_timestamp(value) is not None
 
 
 def _expected_action(address: str, stage: str) -> set[tuple[str, ...]] | None:
@@ -830,7 +837,7 @@ def _check_plan_contract(
             if not _aware_r_timestamp(job_env.get("DATAFORGE_SOAK_R_TIMESTAMP")):
                 errors.append(f"{address} requires the absolute configured R timestamp")
             for token_key in ("run_execution_token", "start_execution_token"):
-                # Terraform state populates unset Cloud Run v2 token attributes as "" on in-place updates;
+                # Terraform state populates unset Cloud Run v2 token attributes as "" on in-place c2/d updates;
                 # treat only None or "" (with known value) as unset so whitespace or non-empty tokens still fail.
                 if after.get(token_key) not in (None, "") or (change.get("after_unknown") or {}).get(token_key):
                     errors.append(f"{address} must not set {token_key}")
@@ -990,6 +997,320 @@ def _check_plan_contract(
     if expected_metrics - present_metrics:
         errors.append(f"c2/d requires all three M5 logging metrics: missing {sorted(expected_metrics - present_metrics)}")
 
+    if stage == "d":
+        errors.extend(
+            _validate_stage_d_activation(
+                plan_doc=plan_doc,
+                changes=changes,
+                after_by_address=after_by_address,
+                notification_channel=notification_channel,
+            )
+        )
+
+    return errors
+
+
+def _target_project_info(plan_doc: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Return (project_id, number) from data.google_project.target in planned_values or prior_state."""
+    for root in (
+        (plan_doc.get("planned_values") or {}).get("root_module"),
+        ((plan_doc.get("prior_state") or {}).get("values") or {}).get("root_module"),
+    ):
+        if not isinstance(root, dict):
+            continue
+        for res in root.get("resources") or ():
+            if isinstance(res, dict) and res.get("address") == "data.google_project.target":
+                vals = res.get("values") or {}
+                if isinstance(vals, dict):
+                    pid = vals.get("project_id")
+                    num = vals.get("number")
+                    return (
+                        str(pid) if isinstance(pid, str) and pid else None,
+                        str(num) if isinstance(num, (str, int)) and str(num) else None,
+                    )
+    return None, None
+
+
+def _validate_stage_d_schedule_and_vm(
+    *,
+    plan_doc: dict[str, Any],
+    changes: list[dict[str, Any]],
+    after_by_address: dict[str, dict[str, Any]],
+    token: str,
+    t0_dt: Any,
+    expected_e_dt: Any,
+    expected_r_dt: Any,
+    expected_start_date: Any,
+) -> list[str]:
+    """Validate stage d schedule policy window, crons, VM attachment, and future start date."""
+    from datetime import date, timedelta, timezone
+
+    errors: list[str] = []
+    vm_addr = "google_compute_instance.soak_airflow[0]"
+    vm = after_by_address.get(vm_addr) or {}
+    vm_metadata = vm.get("metadata") or {}
+
+    plan_ts = _parse_utc_timestamp(plan_doc.get("timestamp"))
+    if plan_ts is None:
+        errors.append("stage d requires an aware plan timestamp to validate future start date")
+    else:
+        plan_ict_date = plan_ts.astimezone(timezone(timedelta(hours=7))).date()
+        if expected_start_date <= plan_ict_date:
+            errors.append(
+                f"{vm_addr} stage d start date {expected_start_date.isoformat()} must be strictly after plan ICT date {plan_ict_date.isoformat()}"
+            )
+
+    raw_start_date = vm_metadata.get("dataforge-soak-start-date")
+    if raw_start_date != expected_start_date.isoformat():
+        errors.append(
+            f"{vm_addr} stage d metadata['dataforge-soak-start-date'] must equal {expected_start_date.isoformat()} (ICT date of T0+7h), got {raw_start_date!r}"
+        )
+    else:
+        try:
+            start_date_obj = date.fromisoformat(str(raw_start_date))
+        except ValueError:
+            errors.append(f"{vm_addr} invalid dataforge-soak-start-date: {raw_start_date!r}")
+        else:
+            if plan_ts is not None:
+                plan_ict_date = plan_ts.astimezone(timezone(timedelta(hours=7))).date()
+                if start_date_obj <= plan_ict_date:
+                    errors.append(
+                        f"{vm_addr} stage d dataforge-soak-start-date {start_date_obj.isoformat()} must be strictly after plan ICT date {plan_ict_date.isoformat()}"
+                    )
+
+    if _parse_utc_timestamp(vm_metadata.get("soak-e-timestamp")) != expected_e_dt:
+        errors.append(
+            f"{vm_addr} stage d metadata['soak-e-timestamp'] must equal T0+336h ({expected_e_dt.isoformat().replace('+00:00', 'Z')})"
+        )
+    if _parse_utc_timestamp(vm_metadata.get("soak-r-timestamp")) != expected_r_dt:
+        errors.append(
+            f"{vm_addr} stage d metadata['soak-r-timestamp'] must equal T0+504h ({expected_r_dt.isoformat().replace('+00:00', 'Z')})"
+        )
+
+    sched_addr = "google_compute_resource_policy.soak_window[0]"
+    sched = after_by_address.get(sched_addr)
+    if sched is None:
+        return [*errors, f"stage d requires {sched_addr}"]
+    if token and sched.get("name") != f"m5-{token}-window":
+        errors.append(f"{sched_addr} name must equal m5-{token}-window")
+    policy_list = sched.get("instance_schedule_policy") or []
+    policy = policy_list[0] if isinstance(policy_list, list) and len(policy_list) == 1 and isinstance(policy_list[0], dict) else {}
+    if _nested_list([policy], "vm_start_schedule", "schedule") != "15 8 * * *":
+        errors.append(f"{sched_addr} vm_start_schedule must equal '15 8 * * *' (O3 08:15 ICT)")
+    if _nested_list([policy], "vm_stop_schedule", "schedule") != "15 11 * * *":
+        errors.append(f"{sched_addr} vm_stop_schedule must equal '15 11 * * *' (O3 11:15 ICT)")
+    if policy.get("time_zone") != "Asia/Ho_Chi_Minh":
+        errors.append(f"{sched_addr} time_zone must equal 'Asia/Ho_Chi_Minh'")
+    if _parse_utc_timestamp(policy.get("start_time")) != t0_dt:
+        errors.append(f"{sched_addr} start_time must equal T0 ({t0_dt.isoformat().replace('+00:00', 'Z')})")
+    if _parse_utc_timestamp(policy.get("expiration_time")) != expected_e_dt:
+        errors.append(f"{sched_addr} expiration_time must equal T0+336h ({expected_e_dt.isoformat().replace('+00:00', 'Z')})")
+
+    vm_change = next((i.get("change") or {} for i in changes if str(i.get("address", "")) == vm_addr), {})
+    vm_after_unknown = vm_change.get("after_unknown") or {}
+    sched_self_link = sched.get("self_link")
+    vm_policies = vm.get("resource_policies")
+    if isinstance(sched_self_link, str) and sched_self_link:
+        if vm_policies != [sched_self_link]:
+            errors.append(f"{vm_addr} stage d must attach only {sched_addr}")
+    else:
+        vm_cfg = _configuration_resource(plan_doc, vm_addr) or {}
+        refs = (((vm_cfg.get("expressions") or {}).get("resource_policies") or {}).get("references")) or []
+        same_plan_attach = (
+            vm_after_unknown.get("resource_policies") is True
+            and "google_compute_resource_policy.soak_window[0].self_link" in refs
+        )
+        if not same_plan_attach:
+            errors.append(f"{vm_addr} stage d must attach {sched_addr}")
+
+    for item in changes:
+        addr = str(item.get("address", ""))
+        if addr != vm_addr and str(item.get("type", "")) == "google_compute_instance":
+            other_after = (item.get("change") or {}).get("after") or {}
+            if isinstance(other_after, dict) and (other_after.get("resource_policies") or []):
+                errors.append(f"{addr} must not attach {sched_addr}; only {vm_addr} may attach it")
+
+    return errors
+
+
+def _validate_stage_d_alerts(
+    *,
+    after_by_address: dict[str, dict[str, Any]],
+    token: str,
+    notification_channel: str | None,
+    t0_epoch: int,
+    e_epoch: int,
+) -> list[str]:
+    """Validate all three M5 alert policies are enabled with global filters, channel, and deadman epochs."""
+    errors: list[str] = []
+    expected_alerts = (
+        "google_monitoring_alert_policy.dq_p1[0]",
+        "google_monitoring_alert_policy.deadman[0]",
+        "google_monitoring_alert_policy.cost_warning[0]",
+    )
+    for alert_addr in expected_alerts:
+        alert = after_by_address.get(alert_addr)
+        if alert is None:
+            errors.append(f"stage d requires {alert_addr}")
+            continue
+        if alert.get("enabled") is not True:
+            errors.append(f"stage d requires {alert_addr} enabled=true")
+        if notification_channel and (alert.get("notification_channels") or []) != [notification_channel]:
+            errors.append(f"{alert_addr} notification_channels must equal allowlisted channel")
+        conditions = alert.get("conditions") or []
+        if alert_addr.endswith(".dq_p1[0]"):
+            filters = [
+                str(_nested_list([c], "condition_threshold", "filter") or "")
+                for c in conditions
+                if isinstance(c, dict)
+            ]
+            has_p1 = any(
+                f"logging.googleapis.com/user/m5_{token}_dq_failure" in f
+                and 'resource.type="global"' in f
+                and 'metric.label.severity="P1"' in f
+                and 'metric.label.event_type="DQ_GATE_FAILED"' in f
+                for f in filters
+            )
+            has_deadline = any(
+                f"logging.googleapis.com/user/m5_{token}_dq_failure" in f
+                and 'resource.type="global"' in f
+                and 'metric.label.event_type="SOAK_DEADLINE_MISSED"' in f
+                for f in filters
+            )
+            if len(filters) != 2 or not (has_p1 and has_deadline):
+                errors.append(f"{alert_addr} must carry both global-filtered P1 and SOAK_DEADLINE_MISSED conditions")
+        elif alert_addr.endswith(".cost_warning[0]"):
+            filt = str(_nested_list(conditions, "condition_threshold", "filter") or "")
+            if f"logging.googleapis.com/user/m5_{token}_cost" not in filt or 'resource.type="global"' not in filt:
+                errors.append(f"{alert_addr} must filter global metric m5_{token}_cost")
+        elif alert_addr.endswith(".deadman[0]"):
+            query = str(_nested_list(conditions, "condition_prometheus_query_language", "query") or "")
+            if (
+                f"logging_googleapis_com:user_m5_{token}_heartbeat" not in query
+                or 'monitored_resource="global"' not in query
+                or f"vector(time()) >= {t0_epoch}" not in query
+                or f"vector(time()) < {e_epoch}" not in query
+            ):
+                errors.append(
+                    f"{alert_addr} PromQL query must target global m5_{token}_heartbeat with [T0, E) epochs [{t0_epoch}, {e_epoch})"
+                )
+    return errors
+
+
+def _validate_stage_d_budget(
+    *,
+    plan_doc: dict[str, Any],
+    after_by_address: dict[str, dict[str, Any]],
+    token: str,
+    notification_channel: str | None,
+    t0_dt: Any,
+    expected_r_dt: Any,
+) -> list[str]:
+    """Validate google_billing_budget.soak_forecast[0] when present in stage d."""
+    budget = after_by_address.get("google_billing_budget.soak_forecast[0]")
+    if budget is None:
+        return []
+    addr = "google_billing_budget.soak_forecast[0]"
+    errors: list[str] = []
+    if token and budget.get("display_name") != f"m5-{token}-forecast":
+        errors.append(f"{addr} display_name must equal m5-{token}-forecast")
+
+    amount_list = budget.get("amount") or []
+    specified = _nested_list(amount_list, "specified_amount")
+    spec = specified[0] if isinstance(specified, list) and specified and isinstance(specified[0], dict) else {}
+    if _nested_list(amount_list, "last_period_amount") is not None or spec.get("currency_code") != "USD" or spec.get("units") != "25" or spec.get("nanos") not in (None, 0):
+        errors.append(f"{addr} amount must equal exact 25 USD (per budget.tf:33-36 and variables.tf:448,454)")
+
+    rules = budget.get("threshold_rules") or []
+    try:
+        percents = sorted(float(r.get("threshold_percent")) for r in rules if isinstance(r, dict))
+    except (TypeError, ValueError):
+        percents = []
+    if percents != [0.5, 0.9, 1.0]:
+        errors.append(f"{addr} threshold_rules must equal [0.5, 0.9, 1.0] (per budget.tf:39-47)")
+
+    upd = budget.get("all_updates_rule") or []
+    upd0 = upd[0] if isinstance(upd, list) and upd and isinstance(upd[0], dict) else {}
+    if upd0.get("disable_default_iam_recipients") is not True or (notification_channel and upd0.get("monitoring_notification_channels") != [notification_channel]):
+        errors.append(f"{addr} all_updates_rule must route solely to the allowlisted C9 channel with default recipients disabled")
+
+    flt = budget.get("budget_filter") or []
+    flt0 = flt[0] if isinstance(flt, list) and flt and isinstance(flt[0], dict) else {}
+    if flt0.get("credit_types_treatment") != "EXCLUDE_ALL_CREDITS":
+        errors.append(f"{addr} budget_filter.credit_types_treatment must equal EXCLUDE_ALL_CREDITS")
+    if flt0.get("labels") != {"phase": "m5"}:
+        errors.append(f"{addr} budget_filter.labels must equal {{'phase': 'm5'}}")
+    cp = flt0.get("custom_period") or []
+    cp0 = cp[0] if isinstance(cp, list) and cp and isinstance(cp[0], dict) else {}
+    expected_start = [{"year": t0_dt.year, "month": t0_dt.month, "day": t0_dt.day}]
+    expected_end = [{"year": expected_r_dt.year, "month": expected_r_dt.month, "day": expected_r_dt.day}]
+    if cp0.get("start_date") != expected_start or cp0.get("end_date") != expected_end:
+        errors.append(f"{addr} budget_filter.custom_period must span [T0 date, R date]")
+
+    _, target_proj_num = _target_project_info(plan_doc)
+    if not target_proj_num or flt0.get("projects") != [f"projects/{target_proj_num}"]:
+        errors.append(f"{addr} budget_filter.projects must match data.google_project.target project number (per budget.tf:12)")
+    return errors
+
+
+def _validate_stage_d_activation(
+    *,
+    plan_doc: dict[str, Any],
+    changes: list[dict[str, Any]],
+    after_by_address: dict[str, dict[str, Any]],
+    notification_channel: str | None,
+) -> list[str]:
+    """Enforce stage d activation content invariants (O3 schedule, future T0=00:00Z, alerts, optional budget)."""
+    from datetime import timedelta
+
+    errors: list[str] = []
+    vm_metadata = (after_by_address.get("google_compute_instance.soak_airflow[0]") or {}).get("metadata") or {}
+    token = str(vm_metadata.get("dataforge-soak-token") or "")
+    variables = plan_doc.get("variables") or {}
+    t0_raw = (variables.get("t0_timestamp") or {}).get("value") if isinstance(variables, dict) else None
+    if not isinstance(t0_raw, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}T00:00:00Z", t0_raw) is None:
+        return [f"stage d requires variables.t0_timestamp at 00:00:00Z (O3 D0 midnight UTC), got {t0_raw!r}"]
+    t0_dt = _parse_utc_timestamp(t0_raw)
+    if t0_dt is None:
+        return [f"stage d variables.t0_timestamp is invalid: {t0_raw!r}"]
+
+    expected_e_dt = t0_dt + timedelta(hours=336)
+    expected_r_dt = t0_dt + timedelta(hours=504)
+    expected_start_date = (t0_dt + timedelta(hours=7)).date()
+    t0_epoch = int(t0_dt.timestamp())
+    e_epoch = int(expected_e_dt.timestamp())
+
+    errors.extend(
+        _validate_stage_d_schedule_and_vm(
+            plan_doc=plan_doc,
+            changes=changes,
+            after_by_address=after_by_address,
+            token=token,
+            t0_dt=t0_dt,
+            expected_e_dt=expected_e_dt,
+            expected_r_dt=expected_r_dt,
+            expected_start_date=expected_start_date,
+        )
+    )
+    errors.extend(
+        _validate_stage_d_alerts(
+            after_by_address=after_by_address,
+            token=token,
+            notification_channel=notification_channel,
+            t0_epoch=t0_epoch,
+            e_epoch=e_epoch,
+        )
+    )
+    errors.extend(
+        _validate_stage_d_budget(
+            plan_doc=plan_doc,
+            after_by_address=after_by_address,
+            token=token,
+            notification_channel=notification_channel,
+            t0_dt=t0_dt,
+            expected_r_dt=expected_r_dt,
+        )
+    )
     return errors
 
 
