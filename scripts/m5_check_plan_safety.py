@@ -830,7 +830,9 @@ def _check_plan_contract(
             if not _aware_r_timestamp(job_env.get("DATAFORGE_SOAK_R_TIMESTAMP")):
                 errors.append(f"{address} requires the absolute configured R timestamp")
             for token_key in ("run_execution_token", "start_execution_token"):
-                if after.get(token_key) is not None or (change.get("after_unknown") or {}).get(token_key):
+                # Terraform state populates unset Cloud Run v2 token attributes as "" on in-place updates;
+                # treat only None or "" (with known value) as unset so whitespace or non-empty tokens still fail.
+                if after.get(token_key) not in (None, "") or (change.get("after_unknown") or {}).get(token_key):
                     errors.append(f"{address} must not set {token_key}")
 
         if address.startswith('google_logging_metric.soak['):
