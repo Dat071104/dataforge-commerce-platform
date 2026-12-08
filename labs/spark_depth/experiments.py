@@ -98,10 +98,9 @@ def _job_group(spark: SparkSession, group_id: str, description: str) -> Iterator
 
 
 def _flush_listener_bus(spark: SparkSession) -> None:
-    try:
-        spark.sparkContext._jsc.sc().listenerBus().waitUntilEmpty(30_000)
-    except Exception:
-        pass
+    flushed = spark.sparkContext._jsc.sc().listenerBus().waitUntilEmpty(30_000)
+    if flushed is not True:
+        raise TimeoutError("Spark listener bus did not drain within 30 seconds")
 
 
 def _collect_agg_parity_key(frame: DataFrame) -> list[dict[str, Any]]:
@@ -128,6 +127,14 @@ def _aggregate_event_metrics(
     durations = [r["elapsed_seconds"] for r in timed]
     timing = summarize_timings(durations)
 
+    incomplete = [
+        r["group_id"]
+        for r in timed
+        if group_metrics.get(r["group_id"], {}).get("status") != "CAPTURED"
+    ]
+    if incomplete:
+        details = {gid: group_metrics.get(gid, {}).get("validation_errors", []) for gid in incomplete}
+        raise RuntimeError(f"event-log metrics incomplete for timed runs: {details}")
     captured = [
         group_metrics.get(r["group_id"], {})
         for r in timed
@@ -172,7 +179,7 @@ def _aggregate_event_metrics(
         "median_input_records": int(med_metric("input_records")),
         "median_task_duration_ms": round(statistics.median(task_meds), 2) if task_meds else None,
         "median_task_max_ms": round(statistics.median(task_maxs), 2) if task_maxs else None,
-        "median_max_to_median_task_ratio": (
+        "median_whole_job_max_to_median_task_ratio": (
             round(statistics.median(task_ratios), 2) if task_ratios else None
         ),
         "runs": run_records,
@@ -186,8 +193,69 @@ def _collect_metrics_map(
 ) -> dict[str, dict[str, Any]]:
     _flush_listener_bus(spark)
     resolved_dir = event_log_dir_from_spark(spark, event_log_dir)
-    events, _, _ = read_event_log_files(resolved_dir, app_id=spark.sparkContext.applicationId)
-    return extract_group_metrics(events, group_ids)
+    events, opened, error = read_event_log_files(
+        resolved_dir, app_id=spark.sparkContext.applicationId
+    )
+    if error:
+        raise RuntimeError(f"could not parse Spark event logs: {error}")
+    metrics = extract_group_metrics(events, group_ids)
+    incomplete = {
+        group_id: metrics.get(group_id, {}).get("validation_errors", [])
+        for group_id in group_ids
+        if metrics.get(group_id, {}).get("status") != "CAPTURED"
+    }
+    if incomplete:
+        raise RuntimeError(
+            f"event-log group/task counts did not reconcile for {len(incomplete)} groups "
+            f"in {len(opened)} event log file(s): {incomplete}"
+        )
+    return metrics
+
+
+def _select_join_stage_metrics(
+    strategy: str,
+    group_metrics: dict[str, Any],
+) -> dict[str, Any]:
+    """Select and summarize the stage that executes the join for this strategy."""
+    plan = str(group_metrics.get("event_log_final_plan") or "").lower()
+    if "broadcasthashjoin" in plan:
+        selection_metric = "input_records"
+        selection_method = "largest input-record stage containing the broadcast join"
+    elif "sortmergejoin" in plan:
+        selection_metric = "shuffle_read_bytes"
+        selection_method = "largest shuffle-read stage for the sort-merge join"
+    else:
+        raise RuntimeError(f"cannot identify join operator in executed plan for {strategy}")
+
+    candidates = [
+        stage
+        for stage in group_metrics.get("stage_metrics", {}).values()
+        if stage.get("stage_completed")
+        and not stage.get("stage_failed")
+        and stage.get("task_duration_ms", {}).get("median") is not None
+    ]
+    if not candidates:
+        raise RuntimeError(f"no completed join-stage task metrics captured for {strategy}")
+    join_stage = max(
+        candidates,
+        key=lambda stage: (
+            int(stage.get(selection_metric, 0)),
+            int(stage.get("parsed_successful_tasks", 0)),
+        ),
+    )
+    duration = join_stage["task_duration_ms"]
+    return {
+        "stage_id": join_stage["stage_id"],
+        "stage_attempt_id": join_stage["stage_attempt_id"],
+        "stage_name": join_stage.get("stage_name"),
+        "selection_metric": selection_metric,
+        "selection_metric_value": int(join_stage.get(selection_metric, 0)),
+        "selection_method": selection_method,
+        "task_count": int(join_stage["parsed_successful_tasks"]),
+        "task_duration_median_ms": duration["median"],
+        "task_duration_max_ms": duration["max"],
+        "max_to_median_ratio": duration["max_to_median_ratio"],
+    }
 
 
 def run_skew_study(
@@ -266,7 +334,39 @@ def run_skew_study(
     plan_dir.mkdir(parents=True, exist_ok=True)
     results = {}
     for strategy in strategies:
+        for run in records[strategy]:
+            if run["kind"] == "timed":
+                metrics[run["group_id"]]["join_stage"] = _select_join_stage_metrics(
+                    strategy, metrics[run["group_id"]]
+                )
         summary = _aggregate_event_metrics(records[strategy], metrics)
+        join_stage_runs = [
+            metrics[run["group_id"]]["join_stage"]
+            for run in records[strategy]
+            if run["kind"] == "timed"
+        ]
+        summary["aqe_settings"] = {
+            "enabled": strategy in {"aqe_skew", "broadcast"},
+            "skew_join_enabled": strategy in {"aqe_skew", "broadcast"},
+            "coalesce_partitions_enabled": strategy in {"aqe_skew", "broadcast"},
+        }
+        summary["join_method"] = (
+            "broadcast_hash_join"
+            if strategy in {"broadcast", "broadcast_no_aqe"}
+            else "sort_merge_join"
+        )
+        summary["median_join_stage_task_count"] = int(
+            statistics.median(int(run["task_count"]) for run in join_stage_runs)
+        )
+        summary["median_join_stage_task_median_ms"] = round(
+            statistics.median(float(run["task_duration_median_ms"]) for run in join_stage_runs), 2
+        )
+        summary["median_join_stage_task_max_ms"] = round(
+            statistics.median(float(run["task_duration_max_ms"]) for run in join_stage_runs), 2
+        )
+        summary["median_join_stage_max_to_median_ratio"] = round(
+            statistics.median(float(run["max_to_median_ratio"]) for run in join_stage_runs), 2
+        )
         results[strategy] = summary
         timed_gids = [r["group_id"] for r in records[strategy] if r["kind"] == "timed"]
         final_plan = (
@@ -297,6 +397,216 @@ def run_skew_study(
     }
 
 
+W6_PUZZLE_STRATEGIES: tuple[str, ...] = ("shuffle_aqe", "broadcast")
+W6_AQE_SETTINGS: dict[str, Any] = {
+    "enabled": True,
+    "coalesce_partitions_enabled": True,
+    "skew_join_enabled": True,
+    "auto_broadcast_join_threshold_bytes": -1,
+    "adaptive_auto_broadcast_join_threshold_bytes": -1,
+    "local_shuffle_reader_enabled": True,
+}
+
+
+def _configure_w6_puzzle_session(spark: SparkSession, shuffle_partitions: int) -> None:
+    """Apply identical AQE settings to the W6 shuffle and broadcast cells."""
+    spark.conf.set("spark.sql.shuffle.partitions", str(shuffle_partitions))
+    spark.conf.set("spark.sql.adaptive.enabled", "true")
+    spark.conf.set("spark.sql.adaptive.coalescePartitions.enabled", "true")
+    spark.conf.set("spark.sql.adaptive.skewJoin.enabled", "true")
+    spark.conf.set("spark.sql.adaptive.localShuffleReader.enabled", "true")
+    # The merge hint selects the shuffle cell; the broadcast hint selects its
+    # counterpart. Keep both automatic thresholds identical and disabled.
+    spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
+    spark.conf.set("spark.sql.adaptive.autoBroadcastJoinThreshold", "-1")
+
+
+def _build_w6_like_frame(items: DataFrame, products: DataFrame, strategy: str) -> DataFrame:
+    """Build the high-cardinality aggregate exercised by the W6 hypothesis test."""
+    from pyspark.sql import functions as F
+
+    prod = products.select("product_id", "category", "subcategory", "unit_cogs")
+    if strategy == "broadcast":
+        joined = items.alias("li").join(F.broadcast(prod.alias("p")), "product_id", "inner")
+    elif strategy == "shuffle_aqe":
+        joined = items.alias("li").join(prod.hint("MERGE").alias("p"), "product_id", "inner")
+    else:
+        raise ValueError(f"unsupported W6 puzzle strategy {strategy!r}")
+
+    line_val = (F.col("li.quantity") * F.col("li.unit_price")).cast("double")
+    percentiles = F.percentile_approx(line_val, [0.50, 0.95], 10_000)
+    return joined.groupBy(
+        F.substring(F.col("li.order_id"), 1, 7).alias("order_bucket"),
+        F.col("li.product_id"),
+        F.col("p.category"),
+    ).agg(
+        F.count(F.lit(1)).cast("long").alias("line_count"),
+        F.sum("li.quantity").cast("long").alias("total_qty"),
+        F.sum(F.col("li.quantity") * F.col("p.unit_cogs")).alias("cogs_sum"),
+        percentiles.getItem(0).alias("p50_val"),
+        percentiles.getItem(1).alias("p95_val"),
+    )
+
+
+def _verify_w6_executed_plan(strategy: str, plan: str) -> dict[str, Any]:
+    """Require the timed event-log plan to prove the percentile aggregate executed."""
+    lowered = plan.lower()
+    has_object_hash_aggregate = "objecthashaggregate" in lowered
+    has_percentile_approx = "percentile_approx" in lowered
+    join_operator = "broadcasthashjoin" if strategy == "broadcast" else "sortmergejoin"
+    has_join_operator = join_operator in lowered
+    if not has_object_hash_aggregate or not has_percentile_approx or not has_join_operator:
+        raise AssertionError(
+            f"W6 executed plan did not prove {strategy}: "
+            f"ObjectHashAggregate={has_object_hash_aggregate}, "
+            f"percentile_approx={has_percentile_approx}, {join_operator}={has_join_operator}"
+        )
+    return {
+        "source": "SparkListener event-log final SQL plan after timed action",
+        "contains_object_hash_aggregate": has_object_hash_aggregate,
+        "contains_percentile_approx": has_percentile_approx,
+        "join_operator": "BroadcastHashJoin" if strategy == "broadcast" else "SortMergeJoin",
+    }
+
+
+def _w6_timed_summary(frame: DataFrame) -> DataFrame:
+    """Consume every W6 aggregate, including both percentile values, in the timed action."""
+    from pyspark.sql import functions as F
+
+    return frame.agg(
+        F.count(F.lit(1)).alias("groups"),
+        F.sum("line_count").alias("lines"),
+        F.sum("total_qty").alias("qty"),
+        F.sum("cogs_sum").alias("cogs_checksum"),
+        F.sum("p50_val").alias("p50_checksum"),
+        F.sum("p95_val").alias("p95_checksum"),
+    )
+
+
+def run_w6_puzzle_heap_probe(
+    *,
+    items_parquet: Path,
+    products_parquet: Path,
+    output_dir: Path,
+    driver_memory: str,
+    master: str = "local[4]",
+    warmups: int = 1,
+    repetitions: int = 5,
+    shuffle_partitions: int = 96,
+    strategies: tuple[str, ...] = W6_PUZZLE_STRATEGIES,
+) -> dict[str, Any]:
+    """Run the W6 join cells in one fresh JVM for a fixed driver heap."""
+    if not strategies or any(strategy not in W6_PUZZLE_STRATEGIES for strategy in strategies):
+        raise ValueError(f"unsupported W6 puzzle strategies: {strategies!r}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    event_dir = output_dir / f"eventlogs_w6_{driver_memory}_matrix"
+    plan_dir = output_dir / "plans"
+    plan_dir.mkdir(parents=True, exist_ok=True)
+    spark = create_depth_spark(
+        app_name=f"m6-w6-puzzle-{driver_memory}-aqe-on-matrix",
+        master=master,
+        driver_memory=driver_memory,
+        shuffle_partitions=shuffle_partitions,
+        event_log_dir=event_dir,
+        ui_port=0,
+    )
+    try:
+        items = spark.read.parquet(str(items_parquet))
+        products = spark.read.parquet(str(products_parquet))
+        records: dict[str, list[dict[str, Any]]] = {strategy: [] for strategy in strategies}
+        plans: dict[str, str] = {}
+        group_ids: list[str] = []
+        cell_order: list[dict[str, Any]] = []
+
+        def exec_once(strategy: str, *, kind: str, index: int) -> None:
+            _configure_w6_puzzle_session(spark, shuffle_partitions)
+            frame = _build_w6_like_frame(items, products, strategy)
+            if strategy not in plans:
+                plans[strategy] = capture_formatted_plan(frame)
+            group_id = f"m6-w6-{driver_memory}-{strategy}-{kind}-{index}-{uuid.uuid4().hex[:8]}"
+            group_ids.append(group_id)
+            summary_frame = _w6_timed_summary(frame)
+            start = time.perf_counter()
+            with _job_group(
+                spark,
+                group_id,
+                f"W6 puzzle {driver_memory} {strategy} {kind}-{index}",
+            ):
+                summary_row = summary_frame.first()
+            elapsed = time.perf_counter() - start
+            records[strategy].append(
+                {
+                    "group_id": group_id,
+                    "kind": kind,
+                    "index": index,
+                    "elapsed_seconds": round(elapsed, 6),
+                    "group_rows": int(summary_row["groups"]),
+                    "line_rows": int(summary_row["lines"]),
+                    "quantity_sum": int(summary_row["qty"]),
+                    "cogs_checksum": str(summary_row["cogs_checksum"]),
+                    "p50_checksum": float(summary_row["p50_checksum"]),
+                    "p95_checksum": float(summary_row["p95_checksum"]),
+                }
+            )
+            cell_order.append({"kind": kind, "index": index, "strategy": strategy})
+
+        for warmup_index in range(warmups):
+            for strategy in strategies:
+                exec_once(strategy, kind="warmup", index=warmup_index)
+        for repetition in range(repetitions):
+            shift = repetition % len(strategies)
+            rotated = strategies[shift:] + strategies[:shift]
+            for strategy in rotated:
+                exec_once(strategy, kind="timed", index=repetition)
+
+        metrics = _collect_metrics_map(spark, group_ids, event_dir)
+        cells: dict[str, dict[str, Any]] = {}
+        for strategy in strategies:
+            timed_runs = [run for run in records[strategy] if run["kind"] == "timed"]
+            for run in timed_runs:
+                event_metrics = metrics[run["group_id"]]
+                plan = str(event_metrics.get("event_log_final_plan") or "")
+                run["executed_plan_verification"] = _verify_w6_executed_plan(strategy, plan)
+                run["executed_plan_excerpt"] = plan[:4000]
+            summary = _aggregate_event_metrics(records[strategy], metrics)
+            final_plan = str(metrics[timed_runs[-1]["group_id"]].get("event_log_final_plan") or "")
+            plan_path = plan_dir / f"w6_puzzle_{driver_memory}_{strategy}.txt"
+            plan_path.write_text(
+                plans[strategy]
+                + "\n\n--- Executed plan from Spark event log after timed action ---\n"
+                + final_plan,
+                encoding="utf-8",
+            )
+            payload = {
+                "driver_memory": driver_memory,
+                "strategy": strategy,
+                "master": master,
+                "shuffle_partitions": shuffle_partitions,
+                "aqe_settings": W6_AQE_SETTINGS,
+                **summary,
+            }
+            (output_dir / f"w6_puzzle_{driver_memory}_{strategy}.json").write_text(
+                json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+            )
+            cells[strategy] = payload
+        matrix = {
+            "driver_memory": driver_memory,
+            "master": master,
+            "shuffle_partitions": shuffle_partitions,
+            "aqe_settings": W6_AQE_SETTINGS,
+            "warmups": warmups,
+            "repetitions": repetitions,
+            "cell_order": cell_order,
+            "cells": cells,
+        }
+        (output_dir / f"w6_puzzle_{driver_memory}_matrix.json").write_text(
+            json.dumps(matrix, indent=2) + "\n", encoding="utf-8"
+        )
+        return matrix
+    finally:
+        spark.stop()
+
+
 def run_w6_puzzle_probe(
     *,
     items_parquet: Path,
@@ -309,98 +619,19 @@ def run_w6_puzzle_probe(
     repetitions: int = 5,
     shuffle_partitions: int = 96,
 ) -> dict[str, Any]:
-    """Run one cell of the W6 broadcast-vs-shuffle driver-memory experiment in a fresh JVM."""
-    from pyspark.sql import functions as F
-
-    out_file = output_dir / f"w6_puzzle_{driver_memory}_{strategy}.json"
-    ev_dir = output_dir / f"eventlogs_w6_{driver_memory}_{strategy}"
-    plan_dir = output_dir / "plans"
-    plan_dir.mkdir(parents=True, exist_ok=True)
-    spark = create_depth_spark(
-        app_name=f"m6-w6-puzzle-{driver_memory}-{strategy}",
-        master=master,
+    """Run one AQE-on W6 cell and verify its executed plan from the event log."""
+    matrix = run_w6_puzzle_heap_probe(
+        items_parquet=items_parquet,
+        products_parquet=products_parquet,
+        output_dir=output_dir,
         driver_memory=driver_memory,
+        master=master,
+        warmups=warmups,
+        repetitions=repetitions,
         shuffle_partitions=shuffle_partitions,
-        event_log_dir=ev_dir,
-        ui_port=0,
+        strategies=(strategy,),
     )
-    try:
-        items = spark.read.parquet(str(items_parquet))
-        products = spark.read.parquet(str(products_parquet))
-        configure_strategy_session(spark, strategy, shuffle_partitions=shuffle_partitions)
-        records: list[dict[str, Any]] = []
-        group_ids: list[str] = []
-        captured_plan: str | None = None
-
-        def build_w6_like_frame() -> DataFrame:
-            from pyspark.sql import functions as F
-
-            prod = products.select("product_id", "category", "subcategory", "unit_cogs")
-            joined = (
-                items.alias("li").join(F.broadcast(prod.alias("p")), "product_id", "inner")
-                if strategy == "broadcast"
-                else items.alias("li").join(prod.hint("MERGE").alias("p"), "product_id", "inner")
-            )
-            line_val = (F.col("li.quantity") * F.col("li.unit_price")).cast("double")
-            pcts = F.percentile_approx(line_val, [0.50, 0.95], 10_000)
-            return joined.groupBy(
-                F.substring(F.col("li.order_id"), 1, 7).alias("order_bucket"),
-                F.col("li.product_id"),
-                F.col("p.category"),
-            ).agg(
-                F.count(F.lit(1)).cast("long").alias("line_count"),
-                F.sum("li.quantity").cast("long").alias("total_qty"),
-                F.sum(F.col("li.quantity") * F.col("p.unit_cogs")).alias("cogs_sum"),
-                pcts.getItem(0).alias("p50_val"),
-                pcts.getItem(1).alias("p95_val"),
-            )
-
-        for kind, count in (("warmup", warmups), ("timed", repetitions)):
-            for idx in range(count):
-                frame = build_w6_like_frame()
-                if captured_plan is None:
-                    captured_plan = capture_formatted_plan(frame)
-                gid = f"m6-w6-{driver_memory}-{strategy}-{kind}-{idx}-{uuid.uuid4().hex[:8]}"
-                group_ids.append(gid)
-                t0 = time.perf_counter()
-                with _job_group(spark, gid, f"W6 puzzle {driver_memory} {strategy} {kind}-{idx}"):
-                    summary_row = frame.agg(
-                        F.count(F.lit(1)).alias("groups"),
-                        F.sum("line_count").alias("lines"),
-                        F.sum("total_qty").alias("qty"),
-                    ).first()
-                elapsed = time.perf_counter() - t0
-                records.append(
-                    {
-                        "group_id": gid,
-                        "kind": kind,
-                        "index": idx,
-                        "elapsed_seconds": round(elapsed, 6),
-                        "group_rows": int(summary_row["groups"]),
-                        "line_rows": int(summary_row["lines"]),
-                    }
-                )
-        metrics = _collect_metrics_map(spark, group_ids, ev_dir)
-        summary = _aggregate_event_metrics(records, metrics)
-        timed_gids = [r["group_id"] for r in records if r["kind"] == "timed"]
-        final_plan = (
-            metrics.get(timed_gids[-1], {}).get("event_log_final_plan") if timed_gids else None
-        )
-        (plan_dir / f"w6_puzzle_{driver_memory}_{strategy}.txt").write_text(
-            (captured_plan or "") + "\n\n--- Event-log Plan ---\n" + (final_plan or ""),
-            encoding="utf-8",
-        )
-        payload = {
-            "driver_memory": driver_memory,
-            "strategy": strategy,
-            "master": master,
-            "shuffle_partitions": shuffle_partitions,
-            **summary,
-        }
-        out_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        return payload
-    finally:
-        spark.stop()
+    return matrix["cells"][strategy]
 
 
 def run_w6_broadcast_puzzle(
@@ -413,48 +644,59 @@ def run_w6_broadcast_puzzle(
     repetitions: int = 5,
     shuffle_partitions: int = 96,
 ) -> dict[str, Any]:
-    """Test W6 broadcast slowdown hypothesis across constrained (1g) vs adequate (4g) heap."""
+    """Test broadcast under AQE at 1 GiB and 4 GiB driver heaps."""
     output_dir.mkdir(parents=True, exist_ok=True)
+    heap_order = ("4g", "1g")
     cells: dict[str, dict[str, Any]] = {}
-    for mem in ("1g", "4g"):
-        for strategy in ("default_no_aqe", "broadcast"):
-            cmd = [
-                sys.executable,
-                "-m",
-                "labs.spark_depth.run_all",
-                "--w6-cell",
-                "--items-parquet",
-                str(items_parquet),
-                "--products-parquet",
-                str(products_parquet),
-                "--output-dir",
-                str(output_dir),
-                "--driver-memory",
-                mem,
-                "--strategy",
-                strategy,
-                "--master",
-                master,
-                "--warmups",
-                str(warmups),
-                "--repetitions",
-                str(repetitions),
-                "--shuffle-partitions",
-                str(shuffle_partitions),
-            ]
-            subprocess.run(cmd, check=True)
-            cell_file = output_dir / f"w6_puzzle_{mem}_{strategy}.json"
-            cells[f"{mem}_{strategy}"] = json.loads(cell_file.read_text(encoding="utf-8"))
+    cell_order_by_heap: dict[str, list[dict[str, Any]]] = {}
+    for memory in heap_order:
+        command = [
+            sys.executable,
+            "-m",
+            "labs.spark_depth.run_all",
+            "--w6-heap-matrix",
+            "--items-parquet",
+            str(items_parquet),
+            "--products-parquet",
+            str(products_parquet),
+            "--output-dir",
+            str(output_dir),
+            "--driver-memory",
+            memory,
+            "--master",
+            master,
+            "--warmups",
+            str(warmups),
+            "--repetitions",
+            str(repetitions),
+            "--shuffle-partitions",
+            str(shuffle_partitions),
+        ]
+        subprocess.run(command, check=True, timeout=2 * 60 * 60)
+        matrix = json.loads(
+            (output_dir / f"w6_puzzle_{memory}_matrix.json").read_text(encoding="utf-8")
+        )
+        cell_order_by_heap[memory] = matrix["cell_order"]
+        for strategy, cell in matrix["cells"].items():
+            cells[f"{memory}_{strategy}"] = cell
 
     return {
         "experiment": "w6_broadcast_puzzle",
         "hypothesis": (
-            "In W6, labs/spark_nyc_taxi/spark_session.py omitted spark.driver.memory so local[4] "
-            "defaulted to a 1g JVM heap. Under 1g heap with concurrent ObjectHashAggregate "
-            "(percentile_approx), BroadcastHashJoin increases JVM GC and heap contention by "
-            "holding the broadcast HashedRelation alongside aggregate hash maps, whereas 4g heap "
-            "alleviates GC contention and allows BroadcastHashJoin to beat SortMergeJoin."
+            "Test whether the default 1 GiB driver heap contributed to the earlier Week 6 "
+            "broadcast slowdown during a high-cardinality percentile_approx aggregate. "
+            "Shuffle and broadcast use the same AQE-on configuration; the explicit join "
+            "strategy is the only per-cell change."
         ),
+        "protocol": {
+            "warmups": warmups,
+            "repetitions": repetitions,
+            "shuffle_partitions": shuffle_partitions,
+            "aqe_settings": W6_AQE_SETTINGS,
+            "heap_order": list(heap_order),
+            "cell_order_by_heap": cell_order_by_heap,
+            "join_cell_order": "alternates shuffle_aqe and broadcast on each timed repetition within each heap",
+        },
         "cells": cells,
     }
 
@@ -543,6 +785,87 @@ def run_cache_experiment(
 
     metrics = _collect_metrics_map(spark, group_ids, event_log_dir)
     timed_storage = [s for s in storage_samples if s["kind"] == "timed"]
+
+    narrow_records: dict[str, list[dict[str, Any]]] = {"no_cache": [], "cached": []}
+    narrow_storage_samples: list[dict[str, Any]] = []
+    narrow_group_ids: list[str] = []
+
+    def build_narrow_base() -> DataFrame:
+        return (
+            order_items.join(
+                F.broadcast(products.select("product_id", "category")),
+                "product_id",
+                "inner",
+            )
+            .select("category", "quantity")
+        )
+
+    def exec_narrow(mode: str, kind: str, idx: int) -> None:
+        gid = f"m6-cache-narrow-{mode}-{kind}-{idx}-{uuid.uuid4().hex[:8]}"
+        narrow_group_ids.append(gid)
+        base = build_narrow_base()
+        if mode == "cached":
+            base = base.cache()
+        t0 = time.perf_counter()
+        results: list[list[tuple[str, int]]] = []
+        try:
+            with _job_group(spark, gid, f"M6 narrow cache {mode} {kind}-{idx}"):
+                for _ in range(10):
+                    rows = (
+                        base.groupBy("category")
+                        .agg(F.sum("quantity").alias("total_quantity"))
+                        .orderBy("category")
+                        .collect()
+                    )
+                    results.append(
+                        [(str(row["category"]), int(row["total_quantity"])) for row in rows]
+                    )
+            elapsed = time.perf_counter() - t0
+            if not results or any(result != results[0] for result in results[1:]):
+                raise AssertionError("narrow-cache repeated queries returned inconsistent results")
+            if mode == "cached":
+                rdds = spark.sparkContext._jsc.sc().getRDDStorageInfo()
+                narrow_storage_samples.append(
+                    {
+                        "kind": kind,
+                        "index": idx,
+                        "memory_bytes": sum(int(r.memSize()) for r in rdds),
+                        "disk_bytes": sum(int(r.diskSize()) for r in rdds),
+                        "cached_partitions": sum(int(r.numCachedPartitions()) for r in rdds),
+                    }
+                )
+        finally:
+            if mode == "cached":
+                base.unpersist(blocking=True)
+        narrow_records[mode].append(
+            {
+                "group_id": gid,
+                "kind": kind,
+                "index": idx,
+                "elapsed_seconds": round(elapsed, 6),
+                "reuses": 10,
+                "result_checksum": hashlib.sha256(
+                    json.dumps(results[0], separators=(",", ":")).encode("utf-8")
+                ).hexdigest(),
+            }
+        )
+
+    for w in range(warmups):
+        exec_narrow("no_cache", "warmup", w)
+        exec_narrow("cached", "warmup", w)
+    for rep in range(repetitions):
+        order = ("no_cache", "cached") if rep % 2 == 0 else ("cached", "no_cache")
+        for mode in order:
+            exec_narrow(mode, "timed", rep)
+
+    narrow_metrics = _collect_metrics_map(spark, narrow_group_ids, event_log_dir)
+    timed_narrow_storage = [s for s in narrow_storage_samples if s["kind"] == "timed"]
+    narrow_checksums = {
+        mode: [r["result_checksum"] for r in narrow_records[mode] if r["kind"] == "timed"]
+        for mode in ("no_cache", "cached")
+    }
+    if narrow_checksums["no_cache"] != narrow_checksums["cached"]:
+        raise AssertionError("narrow-cache and no-cache repeated query results do not match")
     return {
         "experiment": "cache_vs_no_cache",
         "no_cache": _aggregate_event_metrics(records["no_cache"], metrics),
@@ -559,6 +882,31 @@ def run_cache_experiment(
                 else 0
             ),
             "samples": storage_samples,
+        },
+        "narrow_column_reuse_10": {
+            "protocol": {
+                "cache_columns": ["category", "quantity"],
+                "downstream_query": "groupBy(category).sum(quantity)",
+                "reuses_per_run": 10,
+                "warmups": warmups,
+                "repetitions": repetitions,
+                "order": "rotating",
+            },
+            "no_cache": _aggregate_event_metrics(narrow_records["no_cache"], narrow_metrics),
+            "cached": _aggregate_event_metrics(narrow_records["cached"], narrow_metrics),
+            "cache_storage_cost": {
+                "median_memory_bytes": (
+                    int(statistics.median(s["memory_bytes"] for s in timed_narrow_storage))
+                    if timed_narrow_storage
+                    else 0
+                ),
+                "median_disk_bytes": (
+                    int(statistics.median(s["disk_bytes"] for s in timed_narrow_storage))
+                    if timed_narrow_storage
+                    else 0
+                ),
+                "samples": narrow_storage_samples,
+            },
         },
     }
 
@@ -596,16 +944,24 @@ def run_shuffle_partition_sweep(
             }
         )
 
-    for parts in partition_counts:
-        for w in range(warmups):
+    cell_order: list[dict[str, Any]] = []
+    for w in range(warmups):
+        shift = w % len(partition_counts)
+        for parts in partition_counts[shift:] + partition_counts[:shift]:
             exec_part(parts, "warmup", w)
-        for rep in range(repetitions):
+            cell_order.append({"kind": "warmup", "index": w, "partitions": parts})
+    for rep in range(repetitions):
+        shift = rep % len(partition_counts)
+        for parts in partition_counts[shift:] + partition_counts[:shift]:
             exec_part(parts, "timed", rep)
+            cell_order.append({"kind": "timed", "index": rep, "partitions": parts})
 
     metrics = _collect_metrics_map(spark, group_ids, event_log_dir)
     return {
         "experiment": "shuffle_partition_sweep",
         "aqe_enabled": False,
+        "order": "rotating across warm-up and timed repetitions",
+        "cell_order": cell_order,
         "partitions": {
             str(parts): _aggregate_event_metrics(records[parts], metrics)
             for parts in partition_counts
@@ -837,10 +1193,16 @@ def verify_m2_manifest(data_dir: Path) -> dict[str, Any]:
         rel = str(entry["path"])
         if rel.startswith("order_items/") or rel.startswith("products/"):
             target = data_dir / rel
-            actual = hashlib.sha256(target.read_bytes()).hexdigest()
+            file_bytes = target.read_bytes()
+            actual = hashlib.sha256(file_bytes).hexdigest()
             if actual != entry["sha256"]:
                 raise ValueError(f"hash mismatch for {rel}: {actual} != {entry['sha256']}")
-            checked[rel] = int(entry["bytes"])
+            actual_size = len(file_bytes)
+            if actual_size != int(entry["bytes"]):
+                raise ValueError(
+                    f"size mismatch for {rel}: {actual_size} != {entry['bytes']}"
+                )
+            checked[rel] = actual_size
     return {
         "dataset_id": data_dir.name,
         "manifest_sha256": manifest["manifest_sha256"],
@@ -855,23 +1217,38 @@ def stage_parquet_inputs(
     data_dir: Path,
     stage_dir: Path,
 ) -> tuple[Path, Path]:
-    """Convert verified CSV inputs once into typed Parquet for isolated Spark experiments."""
+    """Verify source files against the manifest, then always rebuild typed Parquet."""
+    verify_m2_manifest(data_dir)
+    manifest = json.loads((data_dir / "_MANIFEST.json").read_text(encoding="utf-8"))
+    manifest_items = sorted(
+        data_dir / str(entry["path"])
+        for entry in manifest["files"]
+        if str(entry["path"]).startswith("order_items/")
+        and Path(str(entry["path"])).suffix.lower() == ".csv"
+    )
+    manifest_products = sorted(
+        data_dir / str(entry["path"])
+        for entry in manifest["files"]
+        if str(entry["path"]).startswith("products/")
+        and Path(str(entry["path"])).suffix.lower() == ".csv"
+    )
+    if not manifest_items or not manifest_products:
+        raise ValueError("manifest must list CSV files for order_items and products")
     items_out = stage_dir / "order_items.parquet"
     products_out = stage_dir / "products.parquet"
-    if not items_out.exists():
-        items_df = (
-            spark.read.schema(order_items_schema())
-            .option("header", True)
-            .option("mode", "FAILFAST")
-            .csv(str(data_dir / "order_items" / "*.csv"))
-        )
-        items_df.repartition(24).write.mode("overwrite").parquet(str(items_out))
-    if not products_out.exists():
-        prod_df = (
-            spark.read.schema(products_schema())
-            .option("header", True)
-            .option("mode", "FAILFAST")
-            .csv(str(data_dir / "products" / "*.csv"))
-        )
-        prod_df.coalesce(1).write.mode("overwrite").parquet(str(products_out))
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    items_df = (
+        spark.read.schema(order_items_schema())
+        .option("header", True)
+        .option("mode", "FAILFAST")
+        .csv([str(path) for path in manifest_items])
+    )
+    items_df.repartition(24).write.mode("overwrite").parquet(str(items_out))
+    prod_df = (
+        spark.read.schema(products_schema())
+        .option("header", True)
+        .option("mode", "FAILFAST")
+        .csv([str(path) for path in manifest_products])
+    )
+    prod_df.coalesce(1).write.mode("overwrite").parquet(str(products_out))
     return items_out, products_out

@@ -15,7 +15,7 @@ Read-only inventory captured before creating any M6 cloud resources, using the i
   - `FIREWALLS` (project): `6.0 / 100.0`
 - **M6 resources (`purpose=m6-perf` / `m6_perf`):** 0 instances, 0 disks, 0 firewall rules, 0 BigQuery datasets.
 - **Compute instances & disks (existing M5 and EXTERNAL resources):** 1 M5 soak VM (`TERMINATED`), 2 M5 persistent disks, 2 M5 firewall rules, 1 M5 resource policy, 1 M5 Cloud Run job, 1 M5 Artifact Registry repository, 2 M5 buckets, 3 M5 log metrics, and 3 M5 alert policies. Three EXTERNAL instances (`TERMINATED`), 3 EXTERNAL disks, and 1 EXTERNAL bucket. All were read-only inventory and excluded from M6 accounting.
-- **Project metadata:** `enable-oslogin` unset; project `ssh-keys` has 2 lines (`sha256` prefix `88a2ffe3f6141bfc`), recorded as baseline to verify no mutation during M6.
+- **Project metadata:** SSH-key metadata baseline and verification are kept in private M6.1 run records.
 - **Firewall rules (6):** 4 default VPC rules and 2 M5-tagged rules.
 - **BigQuery datasets (22):** 16 legacy/baseline datasets (`dataforge_dq`, `dbt_*`, `gold*`, `ops`, `pii_safe`, `restricted_pii`, `silver`, `staging`, `weather_mini3`), `m3_dev` (`phase=m3`), `dbt_ci_pr_77` (`phase=m5`), and 4 `m_soak_*` datasets (`phase=m5`).
 - **Cloud Storage buckets (7):** bronze, tfstate, cloudbuild, M3 bucket, 2 M5 soak buckets, and 1 EXTERNAL bucket.
