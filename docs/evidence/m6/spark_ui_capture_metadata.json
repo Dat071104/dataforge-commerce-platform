@@ -1,0 +1,21 @@
+{
+  "capture_source": "Spark History Server UI, captured by headless Chromium from the completed event log",
+  "redaction": "Address and Host values are masked in-browser; displayed metrics and plans are unchanged",
+  "captures": [
+    "jobs_REAL.png",
+    "stages_REAL.png",
+    "sql_plan_REAL.png",
+    "sql_plan_aqe_REAL.png",
+    "executors_REAL.png",
+    "skewed_task_REAL.png"
+  ],
+  "skew_task": {
+    "benchmark_group_id": "m6-skew-default_no_aqe-timed-0-8429121c",
+    "stage_id": 56,
+    "attempt": 0,
+    "task_count": 96,
+    "task_duration_median_ms": 187.5,
+    "task_duration_max_ms": 4522,
+    "max_to_median_ratio": 24.12
+  }
+}

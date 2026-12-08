@@ -1,0 +1,34 @@
+{
+  "phase": "M6.1",
+  "activity": "Spark skew and tuning benchmark",
+  "captured_at_utc": "2026-12-08T09:55:19.6318886Z",
+  "usage": {
+    "vm_hours": 1.559356,
+    "machine_type": "n2-standard-8",
+    "boot_disk_type": "pd-ssd",
+    "boot_disk_gib": 100,
+    "external_ipv4_in_use": true,
+    "bigquery_billed_bytes": 0
+  },
+  "rates_usd": {
+    "compute_per_vm_hour": 0.388472,
+    "pd_ssd_per_gib_hour": 0.000232877,
+    "external_ipv4_per_hour": 0.005,
+    "checked_date": "2026-12-08",
+    "sources": {
+      "compute": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=en",
+      "disk": "https://cloud.google.com/compute/disks-image-pricing",
+      "external_ipv4": "https://cloud.google.com/vpc/pricing"
+    }
+  },
+  "components_usd_estimate": {
+    "compute": 0.605766144,
+    "pd_ssd": 0.036313815,
+    "external_ipv4": 0.00779678,
+    "bigquery": 0.0,
+    "total": 0.649876739
+  },
+  "basis": "VM hours use creation through confirmed deletion from codex/runs/M6.1/teardown.txt; the attached boot disk auto-deleted with the VM.",
+  "estimate_only": true,
+  "exclusions": "Not invoice-settled; excludes network transfer, taxes, credits, discounts, and shared-bill adjustments."
+}
