@@ -335,27 +335,8 @@ def _real_c2_unknown_role_shape() -> dict[str, Any]:
 
 
 def _stage_d_ttl_update_plan(address: str) -> dict[str, Any]:
-    """Build a stage-d shape with exactly one approved Stage-B TTL label update."""
-    plan = _valid_c2_plan()
-    temp_writer = "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
-    plan["resource_changes"] = [
-        item for item in plan["resource_changes"] if item["address"] != temp_writer
-    ]
-    for item in plan["resource_changes"]:
-        item_address = item["address"]
-        if item_address == "google_compute_instance.soak_airflow[0]":
-            item["change"]["after"]["metadata"]["dataforge-weather-cloud-enabled"] = "true"
-            item["change"]["after"]["metadata"]["dataforge-soak-live-schedule"] = "enabled"
-        elif item_address == "google_cloud_run_v2_job.weather[0]":
-            item["change"]["actions"] = ["no-op"]
-        elif item_address.startswith("google_monitoring_alert_policy."):
-            item["change"]["actions"] = ["update"]
-        elif item_address.startswith("google_logging_metric.soak["):
-            item["change"]["actions"] = ["no-op"]
-        elif item_address == "google_project_iam_custom_role.weather_job_runner[0]":
-            item["change"]["actions"] = ["no-op"]
-        elif item_address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
-            item["change"]["actions"] = ["no-op"]
+    """Build a stage-d shape with an approved Stage-B TTL label update."""
+    plan = _valid_d_plan(include_budget=False)
 
     purpose = "ci-pr-scratch" if address.startswith("google_bigquery_dataset.ci_pr[") else "soak"
     before_labels = {
@@ -396,13 +377,166 @@ def _stage_d_ttl_update_plan(address: str) -> dict[str, Any]:
         stable_attrs = {"repository_id": "dataforge-m5-m5token1"}
     else:
         secret_key = address.split('"')[1]
-        stable_attrs = {"secret_id": f"m5-m5token1-{secret_key.replace('_', '-') }"}
+        stable_attrs = {"secret_id": f"m5-m5token1-{secret_key.replace('_', '-')}"}
 
     existing["change"] = {
         "actions": ["update"],
         "before": {**stable_attrs, "labels": before_labels},
         "after": {**stable_attrs, "labels": after_labels},
     }
+    return plan
+
+
+def _valid_d_plan(
+    *,
+    t0: str = "2026-12-11T00:00:00Z",
+    plan_timestamp: str = "2026-12-08T06:00:00Z",
+    include_budget: bool = True,
+) -> dict[str, Any]:
+    """Construct a complete valid Stage (d) activation plan aligned with Terraform soak/."""
+    from datetime import datetime, timedelta, timezone
+
+    t0_dt = datetime.fromisoformat(t0.replace("Z", "+00:00")).astimezone(timezone.utc)
+    e_dt = t0_dt + timedelta(hours=336)
+    r_dt = t0_dt + timedelta(hours=504)
+    e_str = e_dt.isoformat().replace("+00:00", "Z")
+    r_str = r_dt.isoformat().replace("+00:00", "Z")
+    start_date_str = (t0_dt + timedelta(hours=7)).date().isoformat()
+    r_ttl = r_str[:10]
+    t0_epoch = int(t0_dt.timestamp())
+    e_epoch = int(e_dt.timestamp())
+    sched_link = "projects/demo-project/regions/us-central1/resourcePolicies/m5-m5token1-window"
+
+    plan = _valid_c2_plan()
+    plan["timestamp"] = plan_timestamp
+    plan["variables"] = {
+        "t0_timestamp": {"value": t0},
+        "e_timestamp": {"value": e_str},
+        "r_timestamp": {"value": r_str},
+        "project_id": {"value": "demo-project"},
+        "run_token": {"value": "m5token1"},
+    }
+    plan["prior_state"] = {
+        "values": {
+            "root_module": {
+                "resources": [
+                    {
+                        "address": "data.google_project.target",
+                        "values": {"project_id": "demo-project", "number": "123456789012"},
+                    }
+                ]
+            }
+        }
+    }
+    temp_writer = "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
+    plan["resource_changes"] = [
+        item for item in plan["resource_changes"] if item["address"] != temp_writer
+    ]
+    for item in plan["resource_changes"]:
+        address = item["address"]
+        if address == "google_compute_instance.soak_airflow[0]":
+            meta = item["change"]["after"]["metadata"]
+            meta["dataforge-weather-cloud-enabled"] = "true"
+            meta["dataforge-soak-live-schedule"] = "enabled"
+            meta["dataforge-soak-start-date"] = start_date_str
+            meta["soak-e-timestamp"] = e_str
+            meta["soak-r-timestamp"] = r_str
+            item["change"]["after"]["labels"]["ttl"] = r_ttl
+            item["change"]["after"]["resource_policies"] = [sched_link]
+        elif address == "google_cloud_run_v2_job.weather[0]":
+            item["change"]["actions"] = ["no-op"]
+            item["change"]["after"]["labels"]["ttl"] = r_ttl
+            item["change"]["after"]["template"][0]["template"][0]["containers"][0]["env"][3]["value"] = r_str
+        elif address == "google_monitoring_alert_policy.dq_p1[0]":
+            item["change"]["actions"] = ["update"]
+            item["change"]["after"]["enabled"] = True
+            item["change"]["after"]["conditions"][0]["condition_threshold"][0]["filter"] = (
+                'metric.type="logging.googleapis.com/user/m5_m5token1_dq_failure" '
+                'AND resource.type="global" AND metric.label.severity="P1" '
+                'AND metric.label.event_type="DQ_GATE_FAILED"'
+            )
+        elif address == "google_monitoring_alert_policy.cost_warning[0]":
+            item["change"]["actions"] = ["update"]
+            item["change"]["after"]["enabled"] = True
+        elif address == "google_monitoring_alert_policy.deadman[0]":
+            item["change"]["actions"] = ["update"]
+            item["change"]["after"]["enabled"] = True
+            item["change"]["after"]["conditions"][0]["condition_prometheus_query_language"][0]["query"] = (
+                'absent_over_time(logging_googleapis_com:user_m5_m5token1_heartbeat{monitored_resource="global"}[4h]) '
+                f"and on() (hour(vector(time())) == 3 and minute(vector(time())) >= 5 and vector(time()) >= {t0_epoch} and vector(time()) < {e_epoch})"
+            )
+        elif address.startswith("google_logging_metric.soak["):
+            item["change"]["actions"] = ["no-op"]
+        elif address == "google_project_iam_custom_role.weather_job_runner[0]":
+            item["change"]["actions"] = ["no-op"]
+        elif address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
+            item["change"]["actions"] = ["no-op"]
+        elif address in ("google_compute_disk.soak_data[0]", "google_storage_bucket.soak_data[0]"):
+            item["change"]["after"]["labels"]["ttl"] = r_ttl
+
+    plan["resource_changes"].append(
+        _change(
+            "google_compute_resource_policy.soak_window[0]",
+            "google_compute_resource_policy",
+            ["create"],
+            {
+                "name": "m5-m5token1-window",
+                "project": "demo-project",
+                "region": "us-central1",
+                "self_link": sched_link,
+                "instance_schedule_policy": [
+                    {
+                        "vm_start_schedule": [{"schedule": "15 8 * * *"}],
+                        "vm_stop_schedule": [{"schedule": "15 11 * * *"}],
+                        "time_zone": "Asia/Ho_Chi_Minh",
+                        "start_time": t0,
+                        "expiration_time": e_str,
+                    }
+                ],
+            },
+        )
+    )
+    if include_budget:
+        plan["resource_changes"].append(
+            _change(
+                "google_billing_budget.soak_forecast[0]",
+                "google_billing_budget",
+                ["create"],
+                {
+                    "display_name": "m5-m5token1-forecast",
+                    "budget_filter": [
+                        {
+                            "projects": ["projects/123456789012"],
+                            "credit_types_treatment": "EXCLUDE_ALL_CREDITS",
+                            "labels": {"phase": "m5"},
+                            "custom_period": [
+                                {
+                                    "start_date": [{"year": t0_dt.year, "month": t0_dt.month, "day": t0_dt.day}],
+                                    "end_date": [{"year": r_dt.year, "month": r_dt.month, "day": r_dt.day}],
+                                }
+                            ],
+                        }
+                    ],
+                    "amount": [
+                        {
+                            "last_period_amount": None,
+                            "specified_amount": [{"currency_code": "USD", "units": "25", "nanos": None}],
+                        }
+                    ],
+                    "threshold_rules": [
+                        {"threshold_percent": 0.5},
+                        {"threshold_percent": 0.9},
+                        {"threshold_percent": 1.0},
+                    ],
+                    "all_updates_rule": [
+                        {
+                            "monitoring_notification_channels": [ALLOWED_CHANNEL],
+                            "disable_default_iam_recipients": True,
+                        }
+                    ],
+                },
+            )
+        )
     return plan
 
 
@@ -445,27 +579,8 @@ def test_c2_checker_accepts_sanitized_real_unknown_custom_role_plan_shape() -> N
 
 
 def test_stage_d_runtime_contract_accepts_enabled_metadata_schedule_gate() -> None:
-    plan = _valid_c2_plan()
-    plan["resource_changes"] = [
-        item for item in plan["resource_changes"]
-        if item["address"] != "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
-    ]
-    for item in plan["resource_changes"]:
-        address = item["address"]
-        if address == "google_compute_instance.soak_airflow[0]":
-            item["change"]["after"]["metadata"]["dataforge-weather-cloud-enabled"] = "true"
-            item["change"]["after"]["metadata"]["dataforge-soak-live-schedule"] = "enabled"
-        elif address == "google_cloud_run_v2_job.weather[0]":
-            item["change"]["actions"] = ["no-op"]
-        elif address.startswith("google_monitoring_alert_policy."):
-            item["change"]["actions"] = ["update"]
-        elif address.startswith("google_logging_metric.soak["):
-            item["change"]["actions"] = ["no-op"]
-        elif address == "google_project_iam_custom_role.weather_job_runner[0]":
-            item["change"]["actions"] = ["no-op"]
-        elif address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
-            item["change"]["actions"] = ["no-op"]
-    assert _args(plan, stage="d") == []
+    assert _args(_valid_d_plan(include_budget=True), stage="d") == []
+    assert _args(_valid_d_plan(include_budget=False), stage="d") == []
 
 
 @pytest.mark.parametrize(
@@ -655,11 +770,7 @@ def test_checker_hashes_runtime_script_from_git_ref_and_requires_ref_for_c2(
 
 def _stage_d_refreeze_plan() -> dict[str, Any]:
     """Synthetic realistic stage d plan refreezing T0/E/R across VM, boot_disk, data_disk, Cloud Run, alerts, and Stage-B resources."""
-    plan = deepcopy(_valid_c2_plan())
-    temp_writer = "google_artifact_registry_repository_iam_member.airflow_ar_temp_writer[0]"
-    plan["resource_changes"] = [
-        item for item in plan["resource_changes"] if item["address"] != temp_writer
-    ]
+    plan = _valid_d_plan(include_budget=False)
     old_r = "2026-12-27T00:00:00Z"
     new_r = "2027-01-01T00:00:00Z"
     old_ttl = "2026-12-27"
@@ -693,16 +804,11 @@ def _stage_d_refreeze_plan() -> dict[str, Any]:
             before_vm["metadata"]["soak-r-timestamp"] = old_r
             before_vm["metadata"]["dataforge-soak-start-date"] = "2026-12-05"
             before_vm["metadata"]["soak-e-timestamp"] = "2026-12-20T00:00:00Z"
+            before_vm["resource_policies"] = []
             after_vm["labels"] = _labels(new_ttl)
             after_vm["effective_labels"] = _effective(new_ttl)
             after_vm["terraform_labels"] = _effective(new_ttl)
             after_vm["boot_disk"] = [{"auto_delete": True, "initialize_params": [{"size": 20, "type": "pd-balanced", "labels": _labels(new_ttl)}]}]
-            after_vm["metadata"]["dataforge-weather-cloud-enabled"] = "true"
-            after_vm["metadata"]["dataforge-soak-live-schedule"] = "enabled"
-            after_vm["metadata"]["soak-r-timestamp"] = new_r
-            after_vm["metadata"]["dataforge-soak-start-date"] = "2026-12-11"
-            after_vm["metadata"]["soak-e-timestamp"] = "2026-12-25T00:00:00Z"
-            after_vm["resource_policies"] = ["projects/demo-project/regions/us-central1/resourcePolicies/m5-m5token1-window"]
             item["change"]["before"] = before_vm
         elif address in ("google_compute_disk.soak_data[0]", "google_storage_bucket.soak_data[0]"):
             after_res = item["change"]["after"]
@@ -729,16 +835,9 @@ def _stage_d_refreeze_plan() -> dict[str, Any]:
             item["change"]["actions"] = ["update"]
             item["change"]["before"] = before_job
         elif address.startswith("google_monitoring_alert_policy."):
-            item["change"]["actions"] = ["update"]
             existing_conditions = deepcopy(item["change"]["after"]["conditions"])
             item["change"]["before"] = {"enabled": False, "notification_channels": [ALLOWED_CHANNEL], "conditions": existing_conditions, "user_labels": _labels(old_ttl)}
-            item["change"]["after"] = {"enabled": True, "notification_channels": [ALLOWED_CHANNEL], "conditions": existing_conditions, "user_labels": _labels(new_ttl)}
-        elif address.startswith("google_logging_metric.soak["):
-            item["change"]["actions"] = ["no-op"]
-        elif address == "google_project_iam_custom_role.weather_job_runner[0]":
-            item["change"]["actions"] = ["no-op"]
-        elif address == "google_cloud_run_v2_job_iam_member.airflow_run_weather[0]":
-            item["change"]["actions"] = ["no-op"]
+            item["change"]["after"]["user_labels"] = _labels(new_ttl)
 
     for address, extra_attrs, purpose in (
         ('google_bigquery_dataset.soak["m_soak_raw"]', {"dataset_id": "m_soak_raw"}, "soak"),
@@ -767,9 +866,6 @@ def _stage_d_refreeze_plan() -> dict[str, Any]:
                 },
             }
         )
-    plan["resource_changes"].append(
-        _change("google_compute_resource_policy.soak_window[0]", "google_compute_resource_policy", ["create"], {"name": "m5-m5token1-window"})
-    )
     return plan
 
 
@@ -1076,7 +1172,7 @@ def test_c2_checker_accepts_empty_cloud_run_execution_tokens_on_update() -> None
 
 
 @pytest.mark.parametrize("token_key", ["run_execution_token", "start_execution_token"])
-@pytest.mark.parametrize("bad_value", ["start-now", " ", "\t"])
+@pytest.mark.parametrize("bad_value", ["start-now", " ", "\t", 0, False, [""]])
 def test_c2_checker_rejects_nonempty_or_whitespace_cloud_run_execution_tokens(
     token_key: str,
     bad_value: str,
@@ -1109,3 +1205,135 @@ def test_c2_checker_rejects_after_unknown_cloud_run_execution_token(token_key: s
         ref="HEAD",
     )
     assert any(f"must not set {token_key}" in error for error in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("mutation", "apply"),
+    [
+        (
+            "dq_p1 alert stays disabled",
+            _mutate_resource("google_monitoring_alert_policy.dq_p1[0]", ("enabled",), False),
+        ),
+        (
+            "deadman alert stays disabled",
+            _mutate_resource("google_monitoring_alert_policy.deadman[0]", ("enabled",), False),
+        ),
+        (
+            "cost_warning alert stays disabled",
+            _mutate_resource("google_monitoring_alert_policy.cost_warning[0]", ("enabled",), False),
+        ),
+        (
+            "deadman PromQL wrong epochs",
+            _mutate_resource(
+                "google_monitoring_alert_policy.deadman[0]",
+                ("conditions", 0, "condition_prometheus_query_language", 0, "query"),
+                'absent_over_time(logging_googleapis_com:user_m5_m5token1_heartbeat{monitored_resource="global"}[4h]) and on() (hour(vector(time())) == 3 and minute(vector(time())) >= 5 and vector(time()) >= 1700000000 and vector(time()) < 1800000000)',
+            ),
+        ),
+        (
+            "schedule expiration 2027-06-01",
+            _mutate_resource(
+                "google_compute_resource_policy.soak_window[0]",
+                ("instance_schedule_policy", 0, "expiration_time"),
+                "2027-06-01T00:00:00Z",
+            ),
+        ),
+        (
+            "schedule start cron changed",
+            _mutate_resource(
+                "google_compute_resource_policy.soak_window[0]",
+                ("instance_schedule_policy", 0, "vm_start_schedule", 0, "schedule"),
+                "15 9 * * *",
+            ),
+        ),
+        (
+            "schedule stop cron 15 23 * * *",
+            _mutate_resource(
+                "google_compute_resource_policy.soak_window[0]",
+                ("instance_schedule_policy", 0, "vm_stop_schedule", 0, "schedule"),
+                "15 23 * * *",
+            ),
+        ),
+        (
+            "schedule timezone UTC",
+            _mutate_resource(
+                "google_compute_resource_policy.soak_window[0]",
+                ("instance_schedule_policy", 0, "time_zone"),
+                "UTC",
+            ),
+        ),
+        (
+            "schedule unattached from VM",
+            _mutate_resource("google_compute_instance.soak_airflow[0]", ("resource_policies",), []),
+        ),
+        (
+            "budget amount 25000",
+            _mutate_resource(
+                "google_billing_budget.soak_forecast[0]",
+                ("amount", 0, "specified_amount", 0, "units"),
+                "25000",
+            ),
+        ),
+        (
+            "budget currency EUR",
+            _mutate_resource(
+                "google_billing_budget.soak_forecast[0]",
+                ("amount", 0, "specified_amount", 0, "currency_code"),
+                "EUR",
+            ),
+        ),
+        (
+            "budget wrong thresholds",
+            _mutate_resource(
+                "google_billing_budget.soak_forecast[0]",
+                ("threshold_rules",),
+                [{"threshold_percent": 0.5}, {"threshold_percent": 1.0}],
+            ),
+        ),
+        (
+            "budget wrong notification channel",
+            _mutate_resource(
+                "google_billing_budget.soak_forecast[0]",
+                ("all_updates_rule", 0, "monitoring_notification_channels"),
+                ["projects/foreign/notificationChannels/999"],
+            ),
+        ),
+        (
+            "budget wrong project filter",
+            _mutate_resource(
+                "google_billing_budget.soak_forecast[0]",
+                ("budget_filter", 0, "projects"),
+                ["projects/999999999999"],
+            ),
+        ),
+        (
+            "VM start date in the past",
+            _mutate_resource("google_compute_instance.soak_airflow[0]", ("metadata", "dataforge-soak-start-date"), "2026-12-01"),
+        ),
+        (
+            "VM E timestamp mismatch",
+            _mutate_resource("google_compute_instance.soak_airflow[0]", ("metadata", "soak-e-timestamp"), "2026-12-28T00:00:00Z"),
+        ),
+    ],
+)
+def test_stage_d_checker_rejects_content_mutations(
+    mutation: str,
+    apply: Callable[[dict[str, Any]], None],
+) -> None:
+    plan = _valid_d_plan(include_budget=True)
+    apply(plan)
+    assert _args(plan, stage="d"), mutation
+
+
+@pytest.mark.parametrize(
+    ("bad_t0", "plan_ts"),
+    [
+        ("2026-12-11T02:00:00Z", "2026-12-08T06:00:00Z"),
+        ("2026-12-11T00:00:01Z", "2026-12-08T06:00:00Z"),
+        ("2026-12-08T00:00:00Z", "2026-12-08T06:00:00Z"),
+        ("2026-12-01T00:00:00Z", "2026-12-08T06:00:00Z"),
+    ],
+)
+def test_stage_d_checker_rejects_non_midnight_or_non_future_t0(bad_t0: str, plan_ts: str) -> None:
+    plan = _valid_d_plan(t0=bad_t0, plan_timestamp=plan_ts, include_budget=True)
+    assert _args(plan, stage="d")
