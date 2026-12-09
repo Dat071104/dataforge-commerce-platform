@@ -10,7 +10,9 @@ The commerce generator already creates a Zipf-like product distribution. I expec
 
 The run used `large-seed42`, with manifest SHA256 `3912c87f93595bd775eaa6728260962ef375e898c59c08441a7962f451074ae1`. The measured input had 20,222,836 physical `order_items` rows and 5,000 products. The top product had 3,201,953 rows (15.8334%); the top ten products held 42.4177%; max/median product frequency was 5,454.78x. Since the natural top-key share exceeded the 5% threshold, the run left the data unchanged and applied no Zipf remap.
 
-Each strategy used the same staged Parquet inputs, one discarded warm-up, and five timed runs. Strategy order rotated across repetitions. Aggregate outputs matched (`parity=PASS`). The W6 hypothesis test used a 2x2 matrix of driver heap (1 GiB / 4 GiB) and join (shuffle / broadcast), also with one warm-up and five timed runs per cell. It kept a high-cardinality `ObjectHashAggregate` using `percentile_approx` in both plans.
+Each strategy used the same staged Parquet inputs, one discarded warm-up, and five timed runs. Strategy order rotated across repetitions. Aggregate outputs matched (`parity=PASS`). The W6 hypothesis test used a 2x2 matrix of driver heap (1 GiB / 4 GiB) and join (shuffle / broadcast), also with one warm-up and five timed runs per cell. The timed action consumes the percentile outputs, and the final executed plans verify `ObjectHashAggregate` with `percentile_approx` for both joins under the same AQE-on settings.
+
+Skew, cache and W6 cells were rerun in a second measurement batch after regenerating and verifying the same canonical dataset. The original shuffle sweep, file sizing and Delta results below remain from the first batch; `measurement_batches` in the receipt preserves their separate runtime and timestamps. The original sweep used a fixed partition order, a remaining order-effect limitation; the runner now rotates future sweeps.
 
 The cache/no-cache, shuffle sweep, and paired Parquet/Delta read probes also used one warm-up and five timed repetitions. Each Parquet layout write and the Delta `OPTIMIZE` action ran once; those write durations are point observations, while the following scan/query timings have n=5 spreads.
 
@@ -18,48 +20,53 @@ The run used Spark 3.5.9, Delta 3.3.3, Java 17, `local[4]`, a 4 GiB driver, 96 s
 
 ## Skew join results
 
-Elapsed time is the wall time around the result collection. Shuffle and spill values are median bytes per timed run; task count and task-time values are medians across the five runs. The task-time values and ratio aggregate successful task events across the whole job group, so they include multiple stages. The skew-task screenshot provides a stage-specific view for the default run. With five observations, the reported nearest-rank p95 is the sample maximum; range is max minus min.
+Elapsed time surrounds result collection. Byte and task values are medians across five timed runs. The nearest-rank p95 is the sample maximum; range is max minus min. Join-stage task ratios use successful task ends from a completed, non-superseded stage. Selection is a heuristic: the largest shuffle-read stage for sort-merge joins and the largest input-record stage for broadcast joins. It is recorded per run, rather than a proven SQL-operator-to-stage mapping. The whole-job ratio includes other stages and is a secondary measure.
 
-| Strategy | Median (s) | p95 (s) | Range (s) | Shuffle read (B) | Shuffle write (B) | Spill memory / disk (B) | Tasks | Task median / max (ms) | Median max/median task ratio |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Default, AQE off | 10.678 | 11.053 | 0.726 | 180,627,274 | 180,157,418 | 0 / 0 | 333 | 8 / 4,522 | 566.88x |
-| AQE skew join | 9.886 | 10.004 | 0.209 | 180,025,435 | 179,854,994 | 0 / 0 | 36 | 1,085 / 2,236 | 2.06x |
-| Manual salting, factor 16 | 12.082 | 12.721 | 0.997 | 277,833,113 | 277,197,090 | 0 / 0 | 333 | 7 / 2,636 | 366.57x |
-| Broadcast | 6.650 | 7.082 | 0.649 | 60,351 | 33,421 | 0 / 0 | 8 | 3,144.5 / 6,499 | 2.07x |
+| Strategy | AQE | Median (s) | p95 (s) | Range (s) | Shuffle read (B) | Shuffle write (B) | Spill memory / disk (B) | Join-stage tasks | Join task median / max (ms) | Join-stage max/median | Whole-job max/median |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Default | off | 12.760 | 13.565 | 1.096 | 180,627,274 | 180,157,418 | 0 / 0 | 96 | 215.5 / 5,337.0 | 24.77x | 522.40x |
+| AQE skew join | on | 11.755 | 12.339 | 0.633 | 180,025,435 | 179,854,994 | 0 / 0 | 28 | 1,271.0 / 2,657.0 | 2.10x | 2.10x |
+| Manual salting, factor 16 | off | 15.154 | 15.511 | 0.633 | 277,833,113 | 277,197,090 | 0 / 0 | 96 | 397.5 / 1,135.0 | 2.84x | 306.91x |
+| Broadcast | on | 7.446 | 7.862 | 0.588 | 60,351 | 33,421 | 0 / 0 | 4 | 7,225.0 / 7,262.0 | 1.01x | 2.02x |
+| Broadcast | off | 7.887 | 8.091 | 0.307 | 60,351 | 33,421 | 0 / 0 | 4 | 7,134.0 / 7,231.0 | 1.01x | 1032.14x |
 
-The plans show `SortMergeJoin` for the default path, `SortMergeJoin(skew=true)` plus `AQEShuffleRead` for AQE, a salted `SortMergeJoin` for manual salting, and `BroadcastHashJoin` plus `BroadcastExchange` for broadcast. The final aggregation still exchanges grouped results in the broadcast plan. Salting reduced the task-time ratio relative to default but replicated product keys 16 times and had the highest shuffle volume and elapsed time. AQE coalesced work into fewer, more balanced tasks and modestly improved elapsed time. Broadcast was fastest here and nearly eliminated join shuffle; that is specific to this small dimension and single-node setup.
+The default and salted plans use `SortMergeJoin`; AQE uses skew splitting and coalescing; both broadcast rows use `BroadcastHashJoin` and `BroadcastExchange`. Compare broadcast with AQE off against the default to isolate the explicit join strategy, and broadcast with AQE on against the AQE row. Salting replicates product keys 16 times, adding shuffle and materialization work. These measurements apply to this small dimension and four local Spark threads.
 
 ## W6 broadcast hypothesis test
 
-The previous [Week 6 benchmark](../cloud/week6/benchmark.md) used NYC Taxi data in a 6 GiB container and observed broadcast 19.8% slower by median. This controlled probe used commerce data and the high-cardinality aggregate from the hypothesis; it is a mechanism test, not an exact reproduction of that benchmark.
+The earlier [Week 6 benchmark](../cloud/week6/benchmark.md) used NYC Taxi data in a 6 GiB container and observed broadcast 19.8% slower by median. This probe uses commerce data and a high-cardinality percentile aggregate in a 16 GiB container. It tests a proposed mechanism; it does not reproduce the original benchmark.
+
+Both joins use exactly the same AQE-on settings (`shuffle_aqe` and `broadcast` in the receipt). Join order rotates within each heap, with the opposite starting order at 4 GiB; heap sessions run 1 GiB then 4 GiB in fresh JVMs. The timed action collects the summary that consumes both percentile outputs and the cogs checksum. Every timed run records the post-action `queryExecution.executedPlan` with `isFinalPlan=true`, `ObjectHashAggregate`, `percentile_approx`, and the requested join; event-log plans and task metrics are also retained.
 
 | Driver heap | Join | Median (s) | p95 (s) | Range (s) | Shuffle read (B) | Spill memory / disk (B) | JVM GC (ms) | Summed executor run time (ms) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 GiB | Shuffle | 7.579 | 7.775 | 0.726 | 246,838,093 | 314,571,728 / 47,579,268 | 402 | 28,492 |
-| 1 GiB | Broadcast | 5.970 | 6.684 | 1.121 | 55,728,840 | 475,570,436 / 46,368,808 | 356 | 22,352 |
-| 4 GiB | Shuffle | 7.380 | 7.857 | 0.995 | 246,838,093 | 0 / 0 | 388 | 27,847 |
-| 4 GiB | Broadcast | 4.431 | 5.304 | 1.098 | 63,431,175 | 0 / 0 | 190 | 16,894 |
+| 1 GiB | Shuffle | 31.263 | 32.480 | 1.340 | 289,887,971 | 4,660,903,312 / 367,571,738 | 1,941 | 103,342 |
+| 1 GiB | Broadcast | 28.428 | 28.766 | 1.121 | 168,222,696 | 3,792,160,640 / 435,957,663 | 1,601 | 111,387 |
+| 4 GiB | Shuffle | 26.276 | 26.645 | 0.606 | 289,887,971 | 4,329,240,880 / 227,603,304 | 697 | 83,092 |
+| 4 GiB | Broadcast | 24.094 | 24.160 | 0.730 | 168,222,696 | 1,879,309,440 / 129,273,781 | 664 | 93,887 |
 
-The plans confirm `SortMergeJoin` for shuffle and `BroadcastHashJoin` with a `BroadcastExchange` for broadcast; both retain the `ObjectHashAggregate`. Broadcast was faster at both heap sizes and had lower GC time in both cells. At 1 GiB it spilled more memory than shuffle, but that did not produce a slower median. This test does not support low driver heap as the cause of the earlier Week 6 slowdown. The original regression remains unexplained; the NYC Taxi aggregation, data shape, and tighter 6 GiB container remain material differences.
+Broadcast was faster at both heap sizes. This controlled probe does not support the proposed low-heap mechanism as an explanation of the earlier broadcast slowdown. The original Week 6 regression remains unexplained: dataset, aggregation shape, container limit, JVM warm-up and filesystem cache differ. GC is a sum over task metrics, not a direct peak-heap measurement.
 
 ## Tuning results
 
 ### Cache versus no cache
 
-Both modes ran three downstream aggregations against the same joined frame. The cached case includes materializing that broad frame and used a median 924,392,416 bytes of storage memory with no storage spill to disk.
+The broad-frame variant runs three downstream aggregations, caching columns that some queries do not need. The second variant caches only `category` and `quantity` and collects `groupBy(category).sum(quantity)` ten times. Timings include cache materialization and all reuses; cached frames are unpersisted between runs. Mode order alternates, and the narrow variant checks identical output checksums across modes and repetitions. The broad variant retains the original count-based query shape, so Catalyst can prune unused aggregate values there.
 
-| Mode | Median (s) | p95 (s) | Range (s) | Median storage memory (B) | Median storage disk (B) |
-|---|---:|---:|---:|---:|---:|
-| No cache | 4.405 | 4.557 | 0.659 | n/a | n/a |
-| Cached | 10.302 | 10.612 | 0.474 | 924,392,416 | 0 |
+| Variant | Mode | Median (s) | p95 (s) | Range (s) | Median storage memory (B) | Median storage disk (B) |
+|---|---|---:|---:|---:|---:|---:|
+| Broad frame, 3 queries | No cache | 5.687 | 5.885 | 0.414 | n/a | n/a |
+| Broad frame, 3 queries | Cached | 14.180 | 14.217 | 0.453 | 924,392,416 | 0 |
+| Two columns, 10 reuses | No cache | 20.643 | 21.143 | 1.086 | n/a | n/a |
+| Two columns, 10 reuses | Cached | 10.897 | 11.078 | 0.510 | 60,872,416 | 0 |
 
-Caching hurt this measured workload: the cached path paid to materialize all selected columns, while the uncached queries could project only what each aggregation used. Cache only when repeated downstream work amortizes the materialization and memory cost.
+The column-pruned cache amortized its fill cost over ten reuses in this run. Cache choice depends on the actual columns, repeated work and available storage memory.
 
 ### Shuffle-partition sweep
 
 AQE was disabled to isolate `spark.sql.shuffle.partitions`. No memory or disk spill was recorded in any sweep cell.
 
-| Partitions | Median (s) | p95 (s) | Range (s) | Successful tasks | Median max/median task ratio |
+| Partitions | Median (s) | p95 (s) | Range (s) | Successful tasks | Whole-job max/median task ratio |
 |---:|---:|---:|---:|---:|---:|
 | 8 | 12.859 | 12.955 | 0.144 | 37 | 1,250.50x |
 | 32 | 10.274 | 10.885 | 0.885 | 133 | 748.71x |
@@ -93,21 +100,26 @@ The OPTIMIZE action took 26.812 seconds, removed 200 files, and added 10. On thi
 
 ## Interpretation and limits
 
-For this workload, broadcast gave the lowest elapsed time and shuffle volume, while AQE gave the most balanced task distribution among the sort-merge options. Salting added shuffle overhead and was not beneficial at factor 16. The cache test was slower because the workload's projections made uncached reads cheaper. Thirty-two to 96 shuffle partitions were the useful range in this run; larger counts did not help.
+The strategy table separates AQE settings and join-stage ratios from whole-job ratios. The broadcast AQE-off pair changes only the explicit join strategy, while the cache variants expose both materialization cost and reuse. The historical sweep favored 32 to 96 partitions on this workload; larger counts added task overhead. File sizing and Delta compaction improved their measured reads, with the layout and workload limitations described above.
 
-These are single-node results from four local Spark threads over synthetic data, not cluster-scale throughput claims. The result is sensitive to driver memory, container limits, input shape, and local filesystem cache. The group-level task ratio aggregates tasks across stages; use the stage-specific [skew-task capture](spark_ui/skewed_task_REAL.png) for the worst stage in the default timed run. The p95 uses five observations and equals the sample maximum. All exact run timings, shuffle, spill, and task metrics are in the [receipt](../evidence/m6/spark_depth_receipt.json).
+These are single-node measurements over synthetic data, not cluster-scale throughput claims. Five observations give a p95 equal to the maximum and do not establish a confidence interval. Join-stage selection is a documented heuristic; consult individual stage IDs and task ends. Fixed heap order and the historical sweep order leave cache/JIT effects possible. An independent benchmark verifier remains assigned to the orchestrator; this report is not that independent verification.
 
-The History Server captures show [jobs](spark_ui/jobs_REAL.png), [stages](spark_ui/stages_REAL.png), the [default SQL plan](spark_ui/sql_plan_REAL.png), the [AQE SQL plan](spark_ui/sql_plan_aqe_REAL.png), and [executors](spark_ui/executors_REAL.png). Address and host values are masked in the two relevant screenshots; the remaining UI content is captured from the real History Server.
+The [receipt](../evidence/m6/spark_depth_receipt.json) includes every timing, runtime, final plan and event metric. The refreshed real History Server captures show [jobs](spark_ui/jobs_REAL.png), [stages](spark_ui/stages_REAL.png), the [default SQL plan](spark_ui/sql_plan_REAL.png), the [AQE SQL plan](spark_ui/sql_plan_aqe_REAL.png), [executors](spark_ui/executors_REAL.png) and the measured [skew stage](spark_ui/skewed_task_REAL.png). Capture metadata selects SQL IDs from the measured job groups. Address and host columns are masked in the relevant images.
 
 ## Reproduce
 
 From the repository root on a Linux host with the pinned `dataforge-week6-spark:3.5.9` image, the dataset, and the Delta Ivy cache available:
 
 ```bash
+python scripts/m2_generate_profile.py --profile large --seed 42 \
+  --out .local/m2/data/large-seed42
+# Verify canonical manifest SHA256 and each input file before staging.
 export SPARK_IVY_CACHE="${SPARK_IVY_CACHE:-$HOME/.ivy2}"
 docker run --rm \
   --cpus=4 --memory=16g -u 10001:10001 \
-  -e HOME=/tmp/sparkhome -e DATAFORGE_SPARK_LOG_LEVEL=WARN \
+  -e HOME=/home/spark -e DATAFORGE_SPARK_LOG_LEVEL=WARN \
+  -e DATAFORGE_DOCKER_CPU_LIMIT=4 -e DATAFORGE_DOCKER_MEMORY_LIMIT=16g \
+  -e DATAFORGE_MACHINE_TYPE=n2-standard-8 \
   -v "$PWD:/workspace" -v "$SPARK_IVY_CACHE:/home/spark/.ivy2" \
   -w /workspace dataforge-week6-spark:3.5.9 \
   -m labs.spark_depth.run_all \
@@ -116,3 +128,5 @@ docker run --rm \
   --master 'local[4]' --driver-memory 4g \
   --warmups 1 --repetitions 5 --shuffle-partitions 96 --salt-factor 16
 ```
+
+To rerun only the revised skew, both cache variants and W6 cells, use the same Docker command with `-m labs.spark_depth.run_fix1_cells` instead of `run_all`. Set `DATAFORGE_DOCKER_CPU_LIMIT=4`, `DATAFORGE_DOCKER_MEMORY_LIMIT=16g` and `DATAFORGE_MACHINE_TYPE=n2-standard-8` in the container to record the limits and machine shape in the receipt. Inputs are hash-verified and staged Parquet is rebuilt. The container fixture gate is `python -m pytest -q labs/spark_depth/tests`, run in a fresh container before generation/measurement.
