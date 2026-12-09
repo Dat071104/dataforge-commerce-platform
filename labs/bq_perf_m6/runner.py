@@ -7,7 +7,7 @@ import json
 import re
 import statistics
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,8 @@ GIB = 1024**3
 MAXIMUM_BYTES_BILLED = 20 * GIB
 CUMULATIVE_BYTES_CAP = 200 * GIB
 SAFETY_RESERVE_BYTES = 2 * GIB
+SOAK_WINDOW_START_UTC = time(1, 55)
+SOAK_WINDOW_END_UTC = time(3, 15)
 DATASET_LABELS = {
     "team": "dataforge",
     "phase": "m6",
@@ -48,6 +50,19 @@ class BudgetPlanError(RuntimeError):
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _assert_outside_bigquery_soak_window(now: datetime | None = None) -> None:
+    """Refuse M6 query submissions during the daily soak run and SLO window."""
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=UTC)
+    current_time = current.astimezone(UTC).timetz().replace(tzinfo=None)
+    if SOAK_WINDOW_START_UTC <= current_time < SOAK_WINDOW_END_UTC:
+        raise RuntimeError(
+            "M6 BigQuery submissions are disabled during the soak window "
+            "(01:55-03:15 UTC)"
+        )
 
 
 def _load_project_id() -> str:
@@ -244,6 +259,7 @@ def _run_job(
     parameters=None,
     result_timeout_seconds: int = 900,
 ) -> tuple[Any, list[dict[str, Any]]]:
+    _assert_outside_bigquery_soak_window()
     bigquery, NotFound = _load_bigquery()
     remaining = CUMULATIVE_BYTES_CAP - ledger.cumulative_billed_bytes
     if remaining <= 0:
