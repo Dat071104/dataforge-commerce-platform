@@ -1,15 +1,16 @@
 {
   "phase": "M6.1",
   "activity": "Spark skew and tuning benchmark",
-  "captured_at_utc": "2026-12-09T03:54:37.6384367Z",
+  "captured_at_utc": "2026-12-09T08:58:08.3676241Z",
   "usage": {
-    "vm_hours": 2.63636,
+    "vm_hours": 3.211484253889,
     "vm_hours_by_vm": {
       "vm1_confirmed": 1.559356,
       "vm2_owner_reported_approx": 0.4,
-      "vm3_confirmed": 0.677004
+      "vm3_confirmed": 0.677004,
+      "vm4_fixture_failure_confirmed": 0.575124253889
     },
-    "vm_count_used": 3,
+    "vm_count_used": 4,
     "machine_type": "n2-standard-8",
     "boot_disk_type": "pd-ssd",
     "boot_disk_gib": 100,
@@ -28,13 +29,13 @@
     }
   },
   "components_usd_estimate": {
-    "compute": 1.02415204192,
-    "pd_ssd": 0.061394760772,
-    "external_ipv4": 0.0131818,
+    "compute": 1.247571711077,
+    "pd_ssd": 0.074788081859,
+    "external_ipv4": 0.016057421269,
     "bigquery": 0.0,
-    "total": 1.098728602692
+    "total": 1.338417214205
   },
-  "basis": "VM1 hours use creation through confirmed deletion from codex/runs/M6.1/teardown.txt. VM2 is an owner-reported approximate 0.4 VM-hours before orchestrator deletion. VM3 hours use creation through confirmed deletion from codex/runs/M6.1/teardown_vm3.txt. All three used n2-standard-8, 100 GiB pd-ssd, and an in-use ephemeral IPv4. VM3 generated no dataset or benchmark results.",
+  "basis": "VM1 hours use creation through confirmed deletion from codex/runs/M6.1/teardown.txt. VM2 is an owner-reported approximate 0.4 VM-hours before orchestrator deletion. VM3 and VM4 hours use creation through confirmed deletion from codex/runs/M6.1/teardown_vm3.txt and teardown_vm4.txt. All four used n2-standard-8, 100 GiB pd-ssd, and an in-use ephemeral IPv4. VM3 and VM4 generated no dataset or benchmark results.",
   "estimate_only": true,
   "exclusions": "Not invoice-settled; excludes network transfer, taxes, credits, discounts, and shared-bill adjustments."
 }
