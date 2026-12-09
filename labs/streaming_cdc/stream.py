@@ -20,6 +20,7 @@ from labs.streaming_cdc.dlq import (
     replay_quarantined_record,
 )
 from labs.streaming_cdc.gold import merge_gold_revenue_batch
+from labs.streaming_cdc.latency import record_silver_batch_visibility
 from labs.streaming_cdc.merge import CURRENT_ORDERS_VIEW, merge_order_changes
 from labs.streaming_cdc.operations import (
     DEBEZIUM_OPERATIONS,
@@ -35,11 +36,37 @@ TOPIC = "dataforge.dataforge_operational.orders"
 VALUE_SUBJECT = f"{TOPIC}-value"
 WINDOW_DURATION = "5 minutes"
 WATERMARK_DURATION = "10 minutes"
+MAX_OFFSETS_PER_TRIGGER = 1000
+TRIGGER_INTERVAL = "1 second"
 HTTP_PORT = 7079
 SPARK_EXTRA_PACKAGES = (
     "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.9",
     "org.apache.spark:spark-avro_2.12:3.5.9",
 )
+
+
+def _stream_tuning(environ: dict[str, str] | None = None) -> dict[str, Any]:
+    """Read validated settings used by the latency and watermark sweeps."""
+    settings = os.environ if environ is None else environ
+    try:
+        max_offsets = int(
+            settings.get(
+                "DATAFORGE_W8_MAX_OFFSETS_PER_TRIGGER", str(MAX_OFFSETS_PER_TRIGGER)
+            )
+        )
+    except ValueError as exc:
+        raise ValueError("DATAFORGE_W8_MAX_OFFSETS_PER_TRIGGER must be an integer") from exc
+    trigger_interval = settings.get("DATAFORGE_W8_TRIGGER_INTERVAL", TRIGGER_INTERVAL).strip()
+    watermark_duration = settings.get("DATAFORGE_W8_WATERMARK_DURATION", WATERMARK_DURATION).strip()
+    if max_offsets <= 0:
+        raise ValueError("DATAFORGE_W8_MAX_OFFSETS_PER_TRIGGER must be positive")
+    if not trigger_interval or not watermark_duration:
+        raise ValueError("trigger interval and watermark duration must be non-empty")
+    return {
+        "max_offsets_per_trigger": max_offsets,
+        "trigger_interval": trigger_interval,
+        "watermark_duration": watermark_duration,
+    }
 
 
 def _write_json(path: Path, value: dict[str, Any]) -> None:
@@ -497,6 +524,7 @@ def run_streaming_app() -> None:
     from pyspark.sql import SparkSession
 
     logging.basicConfig(level=os.environ.get("DATAFORGE_W8_LOG_LEVEL", "INFO"))
+    tuning = _stream_tuning()
     state_dir = Path(os.environ.get("DATAFORGE_W8_STATE_DIR", "labs/streaming_cdc/_state"))
     evidence_dir = Path(os.environ.get("DATAFORGE_W8_EVIDENCE_DIR", "docs/week8/evidence"))
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -542,7 +570,7 @@ def run_streaming_app() -> None:
         .option("kafka.bootstrap.servers", brokers)
         .option("subscribe", topic)
         .option("startingOffsets", "earliest")
-        .option("maxOffsetsPerTrigger", "1000")
+        .option("maxOffsetsPerTrigger", str(tuning["max_offsets_per_trigger"]))
         .option("failOnDataLoss", "false")
         .load()
     )
@@ -559,14 +587,14 @@ def run_streaming_app() -> None:
         )
         gold_events = gold_events.unionByName(injected_events)
     watermarked_gold_events = deduplicate_cdc_events(
-        gold_events, watermark_duration=WATERMARK_DURATION
+        gold_events, watermark_duration=tuning["watermark_duration"]
     )
     customer_changes = (
         spark.readStream.format("kafka")
         .option("kafka.bootstrap.servers", brokers)
         .option("subscribe", CUSTOMERS_TOPIC)
         .option("startingOffsets", "earliest")
-        .option("maxOffsetsPerTrigger", "1000")
+        .option("maxOffsetsPerTrigger", str(tuning["max_offsets_per_trigger"]))
         .option("failOnDataLoss", "false")
         .load()
     )
@@ -585,12 +613,21 @@ def run_streaming_app() -> None:
             state_dir / "replay" / "latest.json",
             {"batch_id": int(batch_id), "path": str(replay_path)},
         )
-        merge_order_changes(
+        applied = merge_order_changes(
             batch_df,
             silver_path,
             batch_id=int(batch_id),
             transaction_app_id=silver_query_id["id"],
         )
+        latency_prefix = os.environ.get("DATAFORGE_W8_LATENCY_ORDER_PREFIX", "").strip()
+        latency_receipt = os.environ.get("DATAFORGE_W8_LATENCY_RECEIPT", "").strip()
+        if applied and latency_prefix and latency_receipt:
+            record_silver_batch_visibility(
+                batch_df,
+                silver_path=silver_path,
+                order_prefix=latency_prefix,
+                receipt_path=latency_receipt,
+            )
         _wait_if_paused(state_dir, int(batch_id))
 
     def apply_gold_batch(batch_df: Any, _batch_id: int) -> None:
@@ -620,7 +657,7 @@ def run_streaming_app() -> None:
         .outputMode("append")
         .option("checkpointLocation", str(checkpoint_root / "silver"))
         .foreachBatch(apply_silver_batch)
-        .trigger(processingTime="1 second")
+        .trigger(processingTime=tuning["trigger_interval"])
         .start()
     )
     queries["silver_orders_cdc"] = silver_query
@@ -631,7 +668,7 @@ def run_streaming_app() -> None:
         .outputMode("append")
         .option("checkpointLocation", str(checkpoint_root / "gold"))
         .foreachBatch(apply_gold_batch)
-        .trigger(processingTime="1 second")
+        .trigger(processingTime=tuning["trigger_interval"])
         .start()
     )
     queries["gold_revenue_5m"] = gold_query
@@ -640,7 +677,7 @@ def run_streaming_app() -> None:
         .outputMode("append")
         .option("checkpointLocation", str(checkpoint_root / "customer_scd2"))
         .foreachBatch(apply_customer_batch)
-        .trigger(processingTime="1 second")
+        .trigger(processingTime=tuning["trigger_interval"])
         .start()
     )
     queries["customer_scd2_cdc"] = customer_query
