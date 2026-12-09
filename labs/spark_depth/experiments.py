@@ -34,6 +34,8 @@ from .skew import (
     products_schema,
 )
 
+SPARK_LISTENER_DRAIN_TIMEOUT_MS = 180_000
+
 
 def create_depth_spark(
     *,
@@ -98,9 +100,11 @@ def _job_group(spark: SparkSession, group_id: str, description: str) -> Iterator
 
 
 def _flush_listener_bus(spark: SparkSession) -> None:
-    flushed = spark.sparkContext._jsc.sc().listenerBus().waitUntilEmpty(30_000)
+    flushed = spark.sparkContext._jsc.sc().listenerBus().waitUntilEmpty(
+        SPARK_LISTENER_DRAIN_TIMEOUT_MS
+    )
     if flushed is not True:
-        raise TimeoutError("Spark listener bus did not drain within 30 seconds")
+        raise TimeoutError("Spark listener bus did not drain within 180 seconds")
 
 
 def _collect_agg_parity_key(frame: DataFrame) -> list[dict[str, Any]]:
