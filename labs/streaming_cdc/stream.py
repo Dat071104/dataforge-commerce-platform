@@ -303,10 +303,9 @@ def _make_http_handler(
                     spark.read.format("delta")
                     .load(str(customer_path))
                     .orderBy("customer_id", "valid_from")
-                    .toJSON()
                     .collect()
                 )
-                self._send(200, [json.loads(row) for row in rows])
+                self._send(200, [row.asDict(recursive=True) for row in rows])
                 return
             if route == "/tables/customer-quarantine":
                 from delta.tables import DeltaTable
