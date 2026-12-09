@@ -30,7 +30,10 @@ jobs:
         run: docker compose --file labs/spark_nyc_taxi/compose.yaml build
 
       - name: Run network-free fixtures only
-        run: >-
-          docker compose --file labs/spark_nyc_taxi/compose.yaml run --rm spark
-          -m pytest -q labs/spark_nyc_taxi/tests
-          labs/spark_nyc_taxi/managed/tests labs/spark_depth/tests
+        # PySpark keeps its JVM gateway after SparkContext.stop(). The depth
+        # suite must launch a fresh JVM with Delta jars on its initial classpath.
+        run: |
+          docker compose --file labs/spark_nyc_taxi/compose.yaml run --rm spark \
+            -m pytest -q labs/spark_nyc_taxi/tests labs/spark_nyc_taxi/managed/tests
+          docker compose --file labs/spark_nyc_taxi/compose.yaml run --rm spark \
+            -m pytest -q labs/spark_depth/tests
