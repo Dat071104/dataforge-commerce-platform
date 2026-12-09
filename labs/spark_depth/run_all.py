@@ -6,6 +6,7 @@ import argparse
 import importlib.metadata
 import json
 import os
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,20 @@ from .experiments import (
     stage_parquet_inputs,
     verify_m2_manifest,
 )
+
+
+def _java_runtime_version() -> str:
+    result = subprocess.run(
+        ["java", "-version"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    output = (result.stderr or result.stdout).strip().splitlines()
+    if result.returncode != 0 or not output:
+        raise RuntimeError(f"could not capture Java version (exit={result.returncode})")
+    return output[0]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -95,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         "runtime": {
             "master": args.master,
             "driver_memory": args.driver_memory,
+            "java_version": _java_runtime_version(),
             "warmups": args.warmups,
             "repetitions": args.repetitions,
             "shuffle_partitions": args.shuffle_partitions,

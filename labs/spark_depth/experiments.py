@@ -14,6 +14,19 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator
 
+try:
+    from py4j.protocol import Py4JJavaError
+except ModuleNotFoundError as exc:  # Spark is optional for offline fixture tests.
+    if exc.name != "py4j":
+        raise
+
+    class Py4JJavaError(Exception):  # type: ignore[no-redef]
+        """Offline stand-in with the Java-exception attribute used by the drain guard."""
+
+        def __init__(self, message: str, java_exception: Any) -> None:
+            super().__init__(message)
+            self.java_exception = java_exception
+
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
@@ -100,11 +113,18 @@ def _job_group(spark: SparkSession, group_id: str, description: str) -> Iterator
 
 
 def _flush_listener_bus(spark: SparkSession) -> None:
-    flushed = spark.sparkContext._jsc.sc().listenerBus().waitUntilEmpty(
-        SPARK_LISTENER_DRAIN_TIMEOUT_MS
-    )
-    if flushed is not True:
-        raise TimeoutError("Spark listener bus did not drain within 180 seconds")
+    try:
+        spark.sparkContext._jsc.sc().listenerBus().waitUntilEmpty(
+            SPARK_LISTENER_DRAIN_TIMEOUT_MS
+        )
+    except Py4JJavaError as exc:
+        try:
+            java_exception_name = exc.java_exception.getClass().getName()
+        except Exception:
+            java_exception_name = None
+        if java_exception_name == "java.util.concurrent.TimeoutException":
+            raise TimeoutError("Spark listener bus did not drain within 180 seconds") from exc
+        raise
 
 
 def _collect_agg_parity_key(frame: DataFrame) -> list[dict[str, Any]]:
@@ -453,7 +473,7 @@ def _build_w6_like_frame(items: DataFrame, products: DataFrame, strategy: str) -
 
 
 def _verify_w6_executed_plan(strategy: str, plan: str) -> dict[str, Any]:
-    """Require the timed event-log plan to prove the percentile aggregate executed."""
+    """Require the post-action physical plan to prove the percentile aggregate executed."""
     lowered = plan.lower()
     has_object_hash_aggregate = "objecthashaggregate" in lowered
     has_percentile_approx = "percentile_approx" in lowered
@@ -466,7 +486,7 @@ def _verify_w6_executed_plan(strategy: str, plan: str) -> dict[str, Any]:
             f"percentile_approx={has_percentile_approx}, {join_operator}={has_join_operator}"
         )
     return {
-        "source": "SparkListener event-log final SQL plan after timed action",
+        "source": "queryExecution.executedPlan after timed action",
         "contains_object_hash_aggregate": has_object_hash_aggregate,
         "contains_percentile_approx": has_percentile_approx,
         "join_operator": "BroadcastHashJoin" if strategy == "broadcast" else "SortMergeJoin",
@@ -538,6 +558,7 @@ def run_w6_puzzle_heap_probe(
             ):
                 summary_row = summary_frame.first()
             elapsed = time.perf_counter() - start
+            executed_plan = executed_plan_text(summary_frame)
             records[strategy].append(
                 {
                     "group_id": group_id,
@@ -550,6 +571,7 @@ def run_w6_puzzle_heap_probe(
                     "cogs_checksum": str(summary_row["cogs_checksum"]),
                     "p50_checksum": float(summary_row["p50_checksum"]),
                     "p95_checksum": float(summary_row["p95_checksum"]),
+                    "executed_plan": executed_plan,
                 }
             )
             cell_order.append({"kind": kind, "index": index, "strategy": strategy})
@@ -557,8 +579,9 @@ def run_w6_puzzle_heap_probe(
         for warmup_index in range(warmups):
             for strategy in strategies:
                 exec_once(strategy, kind="warmup", index=warmup_index)
+        rotation_offset = 1 if driver_memory == "4g" else 0
         for repetition in range(repetitions):
-            shift = repetition % len(strategies)
+            shift = (repetition + rotation_offset) % len(strategies)
             rotated = strategies[shift:] + strategies[:shift]
             for strategy in rotated:
                 exec_once(strategy, kind="timed", index=repetition)
@@ -569,15 +592,22 @@ def run_w6_puzzle_heap_probe(
             timed_runs = [run for run in records[strategy] if run["kind"] == "timed"]
             for run in timed_runs:
                 event_metrics = metrics[run["group_id"]]
-                plan = str(event_metrics.get("event_log_final_plan") or "")
-                run["executed_plan_verification"] = _verify_w6_executed_plan(strategy, plan)
-                run["executed_plan_excerpt"] = plan[:4000]
+                direct_plan = str(run["executed_plan"])
+                run["executed_plan_verification"] = _verify_w6_executed_plan(
+                    strategy, direct_plan
+                )
+                run["executed_plan_excerpt"] = direct_plan[:4000]
+                run["event_log_plan_excerpt"] = str(
+                    event_metrics.get("event_log_final_plan") or ""
+                )[:4000]
             summary = _aggregate_event_metrics(records[strategy], metrics)
             final_plan = str(metrics[timed_runs[-1]["group_id"]].get("event_log_final_plan") or "")
             plan_path = plan_dir / f"w6_puzzle_{driver_memory}_{strategy}.txt"
             plan_path.write_text(
                 plans[strategy]
-                + "\n\n--- Executed plan from Spark event log after timed action ---\n"
+                + "\n\n--- queryExecution.executedPlan after timed action ---\n"
+                + str(timed_runs[-1]["executed_plan"])
+                + "\n\n--- SQL plan from Spark event log ---\n"
                 + final_plan,
                 encoding="utf-8",
             )
@@ -600,6 +630,7 @@ def run_w6_puzzle_heap_probe(
             "aqe_settings": W6_AQE_SETTINGS,
             "warmups": warmups,
             "repetitions": repetitions,
+            "rotation_offset": rotation_offset,
             "cell_order": cell_order,
             "cells": cells,
         }
@@ -623,7 +654,7 @@ def run_w6_puzzle_probe(
     repetitions: int = 5,
     shuffle_partitions: int = 96,
 ) -> dict[str, Any]:
-    """Run one AQE-on W6 cell and verify its executed plan from the event log."""
+    """Run one AQE-on W6 cell and verify its post-action physical plan."""
     matrix = run_w6_puzzle_heap_probe(
         items_parquet=items_parquet,
         products_parquet=products_parquet,
@@ -648,11 +679,12 @@ def run_w6_broadcast_puzzle(
     repetitions: int = 5,
     shuffle_partitions: int = 96,
 ) -> dict[str, Any]:
-    """Test broadcast under AQE at 1 GiB and 4 GiB driver heaps."""
+    """Compare shuffle and broadcast under AQE at both driver heap sizes."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    heap_order = ("4g", "1g")
+    heap_order = ("1g", "4g")
     cells: dict[str, dict[str, Any]] = {}
     cell_order_by_heap: dict[str, list[dict[str, Any]]] = {}
+    rotation_offset_by_heap: dict[str, int] = {}
     for memory in heap_order:
         command = [
             sys.executable,
@@ -681,6 +713,7 @@ def run_w6_broadcast_puzzle(
             (output_dir / f"w6_puzzle_{memory}_matrix.json").read_text(encoding="utf-8")
         )
         cell_order_by_heap[memory] = matrix["cell_order"]
+        rotation_offset_by_heap[memory] = matrix["rotation_offset"]
         for strategy, cell in matrix["cells"].items():
             cells[f"{memory}_{strategy}"] = cell
 
@@ -698,8 +731,12 @@ def run_w6_broadcast_puzzle(
             "shuffle_partitions": shuffle_partitions,
             "aqe_settings": W6_AQE_SETTINGS,
             "heap_order": list(heap_order),
+            "rotation_offset_by_heap": rotation_offset_by_heap,
             "cell_order_by_heap": cell_order_by_heap,
-            "join_cell_order": "alternates shuffle_aqe and broadcast on each timed repetition within each heap",
+            "join_cell_order": (
+                "rotates per timed repetition within each heap; the 4 GiB heap starts with "
+                "broadcast to counterbalance the 1 GiB heap"
+            ),
         },
         "cells": cells,
     }

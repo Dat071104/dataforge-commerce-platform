@@ -286,4 +286,8 @@ def test_delta_and_w6_probe_fixture_paths(spark: SparkSession, tmp_path: Path):
         assert timed_run["event_metrics"]["status"] == "CAPTURED"
         assert timed_run["executed_plan_verification"]["contains_object_hash_aggregate"] is True
         assert timed_run["executed_plan_verification"]["contains_percentile_approx"] is True
+        assert timed_run["executed_plan_verification"]["source"] == (
+            "queryExecution.executedPlan after timed action"
+        )
+        assert "percentile_approx" in timed_run["executed_plan_excerpt"].lower()
         assert timed_run["executed_plan_verification"]["join_operator"] == join_operator
