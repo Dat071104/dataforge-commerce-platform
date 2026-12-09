@@ -40,6 +40,14 @@ After correcting a record, provide its `message_id`, corrected key, and correcte
 
 ## CI evidence
 
-The Week 8 CI workflow runs the Spark parity test in its unit lane and T8-T11 in the Compose integration lane alongside T1-T7. T8 compares the Delta history to the shared CSV fixture and writes `m7_scd2_parity.json`; T9 replays the recorded Kafka offsets and writes both hash sets to `m7_scd2_replay.json`; T10 checks the three error classes, Kafka DLQ, quarantine table, and rate metric in `m7_customer_dlq.json`; T11 corrects and replays one quarantined record twice and writes `m7_dlq_replay.json`.
+The [Week 8 exact-head CI run 48259244484](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/48259244484) passed its Spark parity unit job and all 11 Compose integration tests on commit `de4f226d1f87851d05d21ed5157ec3b8a3e90b8c`. Its `week8-cdc-evidence-bc43e6bac0ef3f4899d0533a323b7677dddf6ef1` artifact contains the receipts below.
 
-The exact-head CI run identifier and its evidence artifact are recorded here after the PR workflow completes. Until then, no CI receipt or run number is claimed.
+| Check | CI result |
+|---|---|
+| Spark/Delta parity | 16 history rows match the independent expected CSV. |
+| T8 SCD2 | The Delta customer history matches all 16 expected rows and the one-open-row interval contract. |
+| T9 offset replay | Recorded Kafka offset ranges are replayed; before/after full-row hash sets match across all 16 rows. |
+| T10 DLQ | Three invalid records are quarantined, one for each error class; the measured rate exceeds the documented 1% threshold. |
+| T11 corrected replay | One corrected record is applied; replaying the same quarantine row again is a no-op. |
+
+The workflow saves `m7_scd2_parity.json`, `m7_scd2_replay.json`, `m7_customer_dlq.json`, and `m7_dlq_replay.json` in the CI artifact. These receipts record the row hashes, offset ranges, DLQ metric, and replay result for this run.
