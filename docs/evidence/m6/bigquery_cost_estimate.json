@@ -1,0 +1,58 @@
+{
+  "phase": "M6.2",
+  "estimate_only": true,
+  "generated_at_utc": "2026-12-09T07:34:38.709042+00:00",
+  "pricing_checked_on": "2026-12-09",
+  "pricing_source": "https://cloud.google.com/bigquery/pricing",
+  "analysis": {
+    "total_bytes_billed": 63208161280,
+    "gibibytes_billed": 58.8671875,
+    "tebibytes_billed": 0.05748748779296875,
+    "usd_per_tebibyte": 6.25,
+    "gross_estimated_usd": 0.3592967987060547,
+    "free_tier_credit_applied": false,
+    "free_tier_note": "Shared monthly usage is unknown; no free-tier credit is assumed."
+  },
+  "storage": {
+    "basis": "Observed logical table bytes from BigQuery table metadata; forecast assumes 336 active logical GiB-hours per GiB over the 14-day expiration window.",
+    "active_logical_usd_per_gib_hour": 0.000031507,
+    "forecast_hours": 336,
+    "tables": [
+      {
+        "table": "fct_order_line_unpartitioned",
+        "row_count": 20202632,
+        "logical_bytes": 9726158758,
+        "expires_at_utc": "2026-12-23T07:01:20.933000+00:00"
+      },
+      {
+        "table": "fct_order_line_part",
+        "row_count": 20202632,
+        "logical_bytes": 9726158758,
+        "expires_at_utc": "2026-12-23T07:05:47.290000+00:00"
+      },
+      {
+        "table": "fct_order_line_part_clust",
+        "row_count": 20202632,
+        "logical_bytes": 9726158758,
+        "expires_at_utc": "2026-12-23T07:05:57.241000+00:00"
+      },
+      {
+        "table": "fct_order_line_m6_dbt",
+        "row_count": 20202632,
+        "logical_bytes": 4675500758,
+        "expires_at_utc": "2026-12-23T07:32:25.663000+00:00"
+      }
+    ],
+    "total_logical_bytes": 33853977032,
+    "total_gibibytes": 31.52897322177887,
+    "gross_forecast_usd": 0.3337770066947937
+  },
+  "combined_gross_estimate_usd": 0.6930738054008484,
+  "source_rows": 20202632,
+  "query_estimate_usd_per_million_source_rows": 0.01778523256552796,
+  "not_included": [
+    "Free-tier usage, discounts, credits, taxes, and invoice adjustments",
+    "Charges outside the M6.2 labeled jobs and the four listed table lifetimes",
+    "Network transfer and shared-project costs"
+  ]
+}

@@ -1,0 +1,8 @@
+version: 2
+
+sources:
+  - name: m3_dev
+    database: "{{ env_var('DBT_DATAFORGE_PROJECT_ID') }}"
+    schema: m3_dev
+    tables:
+      - name: fct_order_line
