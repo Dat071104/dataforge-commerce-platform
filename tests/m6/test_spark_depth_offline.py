@@ -13,7 +13,13 @@ from labs.spark_depth.eventlog_metrics import (
     read_event_log_files,
     summarize_timings,
 )
-from labs.spark_depth.experiments import _flush_listener_bus, verify_m2_manifest
+from labs.spark_depth.experiments import (
+    Py4JJavaError,
+    _flush_listener_bus,
+    stage_parquet_inputs,
+    verify_m2_manifest,
+)
+from labs.spark_depth.run_all import _java_runtime_version
 from labs.spark_depth.skew import (
     build_zipf_cdf,
     map_unit_interval_to_key,
@@ -51,6 +57,21 @@ def test_summarize_timings_reports_median_p95_and_spread() -> None:
     assert stats["min_seconds"] == pytest.approx(10.0)
     assert stats["max_seconds"] == pytest.approx(20.0)
     assert stats["range_seconds"] == pytest.approx(10.0)
+
+
+def test_java_runtime_version_records_jvm_output(monkeypatch) -> None:
+    class _Completed:
+        returncode = 0
+        stdout = ""
+        stderr = 'openjdk version "17.0.12" 2024-07-16\nOpenJDK Runtime Environment\n'
+
+    def _run(command, **kwargs):
+        assert command == ["java", "-version"]
+        assert kwargs["timeout"] == 10
+        return _Completed()
+
+    monkeypatch.setattr("labs.spark_depth.run_all.subprocess.run", _run)
+    assert _java_runtime_version() == 'openjdk version "17.0.12" 2024-07-16'
 
 
 def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path) -> None:
@@ -185,31 +206,109 @@ def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path
     assert any("task count mismatch before JobEnd" in error for error in missing["validation_errors"])
 
 
-@pytest.mark.parametrize("result", [False, None])
-def test_flush_listener_bus_rejects_unconfirmed_drain(result: bool | None) -> None:
+def test_flush_listener_bus_accepts_unit_return_value() -> None:
     class _ListenerBus:
-        def waitUntilEmpty(self, _timeout_ms: int) -> bool | None:
-            return result
+        timeout_ms: int | None = None
+
+        def waitUntilEmpty(self, timeout_ms: int) -> None:
+            self.timeout_ms = timeout_ms
+            return None
+
+    class _SparkContext:
+        def __init__(self) -> None:
+            self.bus = _ListenerBus()
+            self._jsc = type(
+                "Jsc",
+                (),
+                {"sc": lambda _self: type("Sc", (), {"listenerBus": lambda _self: self.bus})()},
+            )()
+
+    context = _SparkContext()
+    spark = type("Spark", (), {"sparkContext": context})()
+    _flush_listener_bus(spark)
+    assert context.bus.timeout_ms == 180_000
+
+
+def test_flush_listener_bus_maps_java_timeout_exception() -> None:
+    class _JavaClass:
+        def getName(self) -> str:
+            return "java.util.concurrent.TimeoutException"
+
+    class _JavaException:
+        def getClass(self) -> _JavaClass:
+            return _JavaClass()
+
+    timeout_error = Py4JJavaError("listener bus timeout", _JavaException())
+
+    class _ListenerBus:
+        def waitUntilEmpty(self, _timeout_ms: int) -> None:
+            raise timeout_error
 
     class _SparkContext:
         _jsc = type("Jsc", (), {"sc": lambda _self: type("Sc", (), {"listenerBus": lambda _self: _ListenerBus()})()})()
 
     spark = type("Spark", (), {"sparkContext": _SparkContext()})()
-    with pytest.raises(TimeoutError, match="did not drain"):
+    with pytest.raises(TimeoutError, match="did not drain") as raised:
         _flush_listener_bus(spark)
+    assert raised.value.__cause__ is timeout_error
 
 
-def test_flush_listener_bus_propagates_listener_error() -> None:
+def test_flush_listener_bus_propagates_non_timeout_py4j_error() -> None:
+    class _JavaClass:
+        def getName(self) -> str:
+            return "java.lang.IllegalStateException"
+
+    class _JavaException:
+        def getClass(self) -> _JavaClass:
+            return _JavaClass()
+
+    java_error = Py4JJavaError("listener bus state error", _JavaException())
+
     class _ListenerBus:
-        def waitUntilEmpty(self, _timeout_ms: int) -> bool:
-            raise RuntimeError("fixture listener failure")
+        def waitUntilEmpty(self, _timeout_ms: int) -> None:
+            raise java_error
 
     class _SparkContext:
         _jsc = type("Jsc", (), {"sc": lambda _self: type("Sc", (), {"listenerBus": lambda _self: _ListenerBus()})()})()
 
     spark = type("Spark", (), {"sparkContext": _SparkContext()})()
-    with pytest.raises(RuntimeError, match="fixture listener failure"):
+    with pytest.raises(Py4JJavaError) as raised:
         _flush_listener_bus(spark)
+    assert raised.value is java_error
+
+
+def test_stage_parquet_inputs_reverifies_manifest_before_using_stage_dir(tmp_path: Path) -> None:
+    data_dir = tmp_path / "large-seed42"
+    (data_dir / "order_items").mkdir(parents=True)
+    (data_dir / "products").mkdir()
+    order_file = data_dir / "order_items" / "part-0.csv"
+    product_file = data_dir / "products" / "products.csv"
+    order_file.write_text("order_id,quantity\nO1,1\n", encoding="utf-8")
+    product_file.write_text("product_id,category,subcategory,unit_cogs\nP1,A,B,1.0\n", encoding="utf-8")
+    manifest = {
+        "manifest_sha256": "fixture-manifest",
+        "files": [
+            {
+                "path": "order_items/part-0.csv",
+                "bytes": order_file.stat().st_size,
+                "sha256": hashlib.sha256(order_file.read_bytes()).hexdigest(),
+            },
+            {
+                "path": "products/products.csv",
+                "bytes": product_file.stat().st_size,
+                "sha256": hashlib.sha256(product_file.read_bytes()).hexdigest(),
+            },
+        ],
+    }
+    (data_dir / "_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+    stale_stage = tmp_path / "staged"
+    stale_stage.mkdir()
+    (stale_stage / "order_items.parquet").write_text("stale", encoding="utf-8")
+    order_file.write_text("tampered\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="hash mismatch"):
+        stage_parquet_inputs(object(), data_dir, stale_stage)
+    assert (stale_stage / "order_items.parquet").read_text(encoding="utf-8") == "stale"
 
 
 def test_verify_m2_manifest_validates_hashes_and_rejects_tamper(tmp_path: Path) -> None:
