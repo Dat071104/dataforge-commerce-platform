@@ -13,6 +13,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from labs.streaming_cdc.dlq import (
+    CUSTOMERS_TOPIC,
+    process_customer_batch,
+    replay_customer_offset_ranges,
+    replay_quarantined_record,
+)
 from labs.streaming_cdc.gold import merge_gold_revenue_batch
 from labs.streaming_cdc.merge import CURRENT_ORDERS_VIEW, merge_order_changes
 from labs.streaming_cdc.operations import (
@@ -206,6 +212,11 @@ def _make_http_handler(
     evidence_dir: Path,
     silver_path: Path,
     gold_path: Path,
+    customer_path: Path,
+    quarantine_path: Path,
+    dlq_metrics_path: Path,
+    customer_ranges_path: Path,
+    brokers: str,
     queries: dict[str, Any],
 ):
     class Handler(BaseHTTPRequestHandler):
@@ -282,19 +293,103 @@ def _make_http_handler(
                 )
                 self._send(200, [json.loads(row) for row in rows])
                 return
+            if route == "/tables/customer-scd2":
+                from delta.tables import DeltaTable
+
+                if not DeltaTable.isDeltaTable(spark, str(customer_path)):
+                    self._send(200, [])
+                    return
+                rows = (
+                    spark.read.format("delta")
+                    .load(str(customer_path))
+                    .orderBy("customer_id", "valid_from")
+                    .toJSON()
+                    .collect()
+                )
+                self._send(200, [json.loads(row) for row in rows])
+                return
+            if route == "/tables/customer-quarantine":
+                from delta.tables import DeltaTable
+
+                if not DeltaTable.isDeltaTable(spark, str(quarantine_path)):
+                    self._send(200, [])
+                    return
+                rows = (
+                    spark.read.format("delta")
+                    .load(str(quarantine_path))
+                    .orderBy("partition", "offset")
+                    .toJSON()
+                    .collect()
+                )
+                self._send(200, [json.loads(row) for row in rows])
+                return
+            if route == "/metrics/customer-dlq":
+                self._send(
+                    200,
+                    json.loads(dlq_metrics_path.read_text(encoding="utf-8"))
+                    if dlq_metrics_path.exists()
+                    else {},
+                )
+                return
             if route in {"/progress/silver", "/progress/gold"}:
                 name = route.rsplit("/", 1)[1]
                 path = evidence_dir / f"{name}_progress.json"
                 self._send(200, json.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
                 return
+            if route == "/progress/customers":
+                path = evidence_dir / "customer_progress.json"
+                self._send(200, json.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
+                return
             if route == "/batch/latest":
                 path = state_dir / "replay" / "latest.json"
-                self._send(200, json.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
+                self._send(
+                    200, json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+                )
                 return
             self._send(404, {"error": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
-            if urlparse(self.path).path != "/admin/replay":
+            route = urlparse(self.path).path
+            if route == "/admin/replay/customers":
+                receipt = replay_customer_offset_ranges(
+                    spark,
+                    brokers=brokers,
+                    customer_table_path=customer_path,
+                    quarantine_path=quarantine_path,
+                    ranges_path=customer_ranges_path,
+                    metrics_path=dlq_metrics_path,
+                    evidence_path=evidence_dir / "m7_scd2_replay.json",
+                )
+                self._send(200, receipt)
+                return
+            if route == "/admin/replay/dlq":
+                size = int(self.headers.get("Content-Length", "0"))
+                try:
+                    request_body = json.loads(self.rfile.read(size) or b"{}")
+                except json.JSONDecodeError:
+                    self._send(400, {"error": "request body must be JSON"})
+                    return
+                if not isinstance(request_body, dict) or not isinstance(
+                    request_body.get("corrections"), list
+                ):
+                    self._send(400, {"error": "request body must contain a corrections list"})
+                    return
+                try:
+                    results = [
+                        replay_quarantined_record(
+                            spark,
+                            quarantine_path,
+                            customer_path,
+                            correction,
+                        )
+                        for correction in request_body["corrections"]
+                    ]
+                except (KeyError, TypeError, ValueError) as exc:
+                    self._send(400, {"error": str(exc)})
+                    return
+                self._send(200, {"results": results})
+                return
+            if route != "/admin/replay":
                 self._send(404, {"error": "not found"})
                 return
             size = int(self.headers.get("Content-Length", "0"))
@@ -327,6 +422,11 @@ def _start_status_server(
     evidence_dir: Path,
     silver_path: Path,
     gold_path: Path,
+    customer_path: Path,
+    quarantine_path: Path,
+    dlq_metrics_path: Path,
+    customer_ranges_path: Path,
+    brokers: str,
     queries: dict[str, Any],
 ) -> ThreadingHTTPServer:
     handler = _make_http_handler(
@@ -335,6 +435,11 @@ def _start_status_server(
         evidence_dir=evidence_dir,
         silver_path=silver_path,
         gold_path=gold_path,
+        customer_path=customer_path,
+        quarantine_path=quarantine_path,
+        dlq_metrics_path=dlq_metrics_path,
+        customer_ranges_path=customer_ranges_path,
+        brokers=brokers,
         queries=queries,
     )
     server = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), handler)
@@ -353,7 +458,12 @@ def _start_progress_listener(spark: Any, evidence_dir: Path):
         def onQueryProgress(self, event: Any) -> None:  # noqa: N802 - Spark API
             progress = json.loads(event.progress.json)
             name = progress.get("name") or "unknown"
-            output = "silver_progress.json" if name == "silver_orders_cdc" else "gold_progress.json"
+            outputs = {
+                "silver_orders_cdc": "silver_progress.json",
+                "gold_revenue_5m": "gold_progress.json",
+                "customer_scd2_cdc": "customer_progress.json",
+            }
+            output = outputs.get(name, "unknown_progress.json")
             _write_json(evidence_dir / output, progress)
             history_path = evidence_dir / "streaming_progress.jsonl"
             history_path.parent.mkdir(parents=True, exist_ok=True)
@@ -421,6 +531,10 @@ def run_streaming_app() -> None:
     silver_path = state_dir / "delta" / "silver_orders_cdc"
     gold_path = state_dir / "delta" / "gold_revenue_5m"
     gold_changes_path = state_dir / "delta" / "gold_revenue_changes"
+    customer_path = state_dir / "delta" / "dim_customer_scd2"
+    quarantine_path = state_dir / "delta" / "customer_cdc_quarantine"
+    dlq_metrics_path = state_dir / "metrics" / "customer_dlq_rate.json"
+    customer_ranges_path = state_dir / "replay" / "customer_offset_ranges.json"
     checkpoint_root = state_dir / "checkpoints"
 
     topic = os.environ.get("DATAFORGE_W8_TOPIC", TOPIC)
@@ -448,9 +562,19 @@ def run_streaming_app() -> None:
     watermarked_gold_events = deduplicate_cdc_events(
         gold_events, watermark_duration=WATERMARK_DURATION
     )
+    customer_changes = (
+        spark.readStream.format("kafka")
+        .option("kafka.bootstrap.servers", brokers)
+        .option("subscribe", CUSTOMERS_TOPIC)
+        .option("startingOffsets", "earliest")
+        .option("maxOffsetsPerTrigger", "1000")
+        .option("failOnDataLoss", "false")
+        .load()
+    )
 
     silver_query_id: dict[str, str | None] = {"id": None}
     silver_query_ready = threading.Event()
+
     def apply_silver_batch(batch_df: Any, batch_id: int) -> None:
         if not silver_query_ready.wait(timeout=30) or silver_query_id["id"] is None:
             raise RuntimeError("Silver StreamingQuery ID was not ready for its batch callback")
@@ -478,6 +602,18 @@ def run_streaming_app() -> None:
             window_duration=WINDOW_DURATION,
         )
 
+    def apply_customer_batch(batch_df: Any, batch_id: int) -> None:
+        process_customer_batch(
+            spark,
+            batch_df,
+            batch_id=int(batch_id),
+            customer_table_path=customer_path,
+            quarantine_path=quarantine_path,
+            ranges_path=customer_ranges_path,
+            metrics_path=dlq_metrics_path,
+            brokers=brokers,
+        )
+
     _start_progress_listener(spark, evidence_dir)
     queries: dict[str, Any] = {}
     silver_query = (
@@ -500,6 +636,15 @@ def run_streaming_app() -> None:
         .start()
     )
     queries["gold_revenue_5m"] = gold_query
+    customer_query = (
+        customer_changes.writeStream.queryName("customer_scd2_cdc")
+        .outputMode("append")
+        .option("checkpointLocation", str(checkpoint_root / "customer_scd2"))
+        .foreachBatch(apply_customer_batch)
+        .trigger(processingTime="1 second")
+        .start()
+    )
+    queries["customer_scd2_cdc"] = customer_query
 
     server = _start_status_server(
         spark=spark,
@@ -507,6 +652,11 @@ def run_streaming_app() -> None:
         evidence_dir=evidence_dir,
         silver_path=silver_path,
         gold_path=gold_path,
+        customer_path=customer_path,
+        quarantine_path=quarantine_path,
+        dlq_metrics_path=dlq_metrics_path,
+        customer_ranges_path=customer_ranges_path,
+        brokers=brokers,
         queries=queries,
     )
     heartbeat_stop = threading.Event()
