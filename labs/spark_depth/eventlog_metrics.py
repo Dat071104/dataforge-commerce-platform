@@ -149,11 +149,21 @@ def extract_group_metrics(
     stage_names: dict[str, dict[tuple[int, int], str]] = defaultdict(dict)
     completed_stages: dict[str, set[tuple[int, int]]] = defaultdict(set)
     failed_stages: dict[str, set[tuple[int, int]]] = defaultdict(set)
+    submitted_stages: dict[str, set[tuple[int, int]]] = defaultdict(set)
+    stage_owners: dict[tuple[int, int], str | None] = {}
+    active_jobs: set[int] = set()
+    submitted_by_job: dict[int, set[tuple[int, int]]] = defaultdict(set)
+    job_execution_ids: dict[int, int] = {}
+    job_failure_messages: dict[int, str] = {}
+    stage_failure_messages: dict[tuple[int, int], str] = {}
     sql_exec_by_group: dict[str, list[int]] = defaultdict(list)
     adaptive_plans: dict[int, str] = {}
     initial_plans: dict[int, str] = {}
+    sql_execution_errors: dict[int, str | None] = {}
 
-    def record_stage_info(gid: str, stage: dict[str, Any]) -> tuple[int, int] | None:
+    def record_stage_info(
+        gid: str, stage: dict[str, Any], *, declared_only: bool = False
+    ) -> tuple[int, int] | None:
         sid = _pick(stage, "Stage ID", "Stage Id", "stageId", default=None)
         if sid is None:
             return None
@@ -163,7 +173,7 @@ def extract_group_metrics(
         key = (int(sid), attempt)
         stage_to_groups[key[0]].add(gid)
         expected = _pick(stage, "Number of Tasks", "numberOfTasks", "numTasks", default=None)
-        if expected is not None:
+        if expected is not None and (not declared_only or key not in submitted_stages[gid]):
             stage_expected_tasks[gid][key] = int(expected)
         name = _pick(stage, "Stage Name", "Stage name", "name", default=None)
         if name:
@@ -182,23 +192,43 @@ def extract_group_metrics(
                     job_id = int(job_id)
                     jobs_started_by_group[gid_str].add(job_id)
                     job_to_group[job_id] = gid_str
+                    active_jobs.add(job_id)
                     job_stage_ids_by_group[gid_str][job_id]
                 exec_id = props.get("spark.sql.execution.id")
                 if exec_id is not None:
                     try:
                         sql_exec_by_group[gid_str].append(int(exec_id))
+                        if job_id is not None:
+                            job_execution_ids[job_id] = int(exec_id)
                     except ValueError:
                         pass
                 for stage in event.get("Stage Infos", []):
-                    key = record_stage_info(gid_str, stage)
+                    key = record_stage_info(gid_str, stage, declared_only=True)
                     if key is not None and job_id is not None:
                         job_stage_ids_by_group[gid_str][job_id].add(key[0])
         elif kind == "SparkListenerStageSubmitted":
             stage = event.get("Stage Info", {})
             sid = _pick(stage, "Stage ID", "Stage Id", "stageId", default=None)
             if sid is not None:
-                for gid_str in stage_to_groups.get(int(sid), set()) & requested:
+                key = (int(sid), int(_pick(stage, "Stage Attempt ID", default=0)))
+                # A JobStart DAG includes reused/skipped parents. Ownership comes
+                # from submission, never from later jobs referencing the same ID.
+                props = _property_map(event.get("Properties"))
+                owner = props.get("spark.jobGroup.id")
+                if "Properties" not in event:  # Older/minimal JSON fixtures.
+                    owners = {
+                        job_to_group[job]
+                        for job in active_jobs
+                        if int(sid) in job_stage_ids_by_group[job_to_group[job]][job]
+                    }
+                    owner = next(iter(owners)) if len(owners) == 1 else None
+                stage_owners[key] = str(owner) if owner in requested else None
+                for gid_str in ({str(owner)} & requested):
                     record_stage_info(gid_str, stage)
+                    submitted_stages[gid_str].add(key)
+                    for job in active_jobs:
+                        if job_to_group[job] == gid_str and int(sid) in job_stage_ids_by_group[gid_str][job]:
+                            submitted_by_job[job].add(key)
         elif kind == "SparkListenerStageCompleted":
             stage = event.get("Stage Info", {})
             sid = _pick(stage, "Stage ID", "Stage Id", "stageId", default=None)
@@ -207,20 +237,29 @@ def extract_group_metrics(
                     int(sid),
                     int(_pick(stage, "Stage Attempt ID", "Stage Attempt Id", "stageAttemptId", default=0)),
                 )
-                for gid_str in stage_to_groups.get(key[0], set()) & requested:
+                owner = stage_owners.get(key)
+                # Preserve evidence of malformed logs with a missing submission.
+                groups = {owner} if owner else stage_to_groups.get(key[0], set())
+                if key in stage_owners and owner is None:
+                    groups = set()
+                for gid_str in groups & requested:
                     completed_stages[gid_str].add(key)
                     record_stage_info(gid_str, stage)
                     failure = _pick(stage, "Failure Reason", "failureReason", default=None)
                     if failure:
                         failed_stages[gid_str].add(key)
+                        stage_failure_messages[key] = str(failure)
         elif kind == "SparkListenerJobEnd":
             job_id = _pick(event, "Job ID", "jobId", default=None)
             if job_id is not None:
                 job_id = int(job_id)
+                active_jobs.discard(job_id)
                 gid_str = job_to_group.get(job_id)
                 if gid_str in requested:
                     result = event.get("Job Result", event.get("jobResult", {}))
                     if isinstance(result, dict):
+                        exception = result.get("Exception") or {}
+                        job_failure_messages[job_id] = str(exception.get("Message", ""))
                         result = _pick(result, "Result", "result", default="")
                     job_ends_by_group[gid_str][job_id] = str(result)
         elif kind.endswith("SparkListenerSQLExecutionStart"):
@@ -231,11 +270,21 @@ def extract_group_metrics(
             eid = event.get("executionId")
             if eid is not None:
                 adaptive_plans[int(eid)] = str(event.get("physicalPlanDescription", ""))
+        elif kind.endswith("SparkListenerSQLExecutionEnd"):
+            eid = event.get("executionId")
+            if eid is not None:
+                sql_execution_errors[int(eid)] = event.get("errorMessage")
         elif kind == "SparkListenerTaskEnd":
             sid = _pick(event, "Stage ID", "Stage Id", default=None)
             if sid is None:
                 continue
-            groups = stage_to_groups.get(int(sid), set())
+            attempt = int(_pick(event, "Stage Attempt ID", "Stage Attempt Id", "stageAttemptId", default=0))
+            key = (int(sid), attempt)
+            groups = (
+                {stage_owners[key]} - {None}
+                if key in stage_owners
+                else stage_to_groups.get(int(sid), set())
+            )
             if len(groups) != 1:
                 continue
             gid_str = next(iter(groups))
@@ -244,10 +293,10 @@ def extract_group_metrics(
             reason = event.get("Task End Reason")
             if isinstance(reason, dict):
                 reason = reason.get("Reason")
-            is_success = reason in (None, "Success")
+            is_success = reason == "Success"
 
-            task_info = event.get("Task Info", {})
-            metrics = event.get("Task Metrics", {})
+            task_info = event.get("Task Info") or {}
+            metrics = event.get("Task Metrics") or {}
             shuffle_read = metrics.get("Shuffle Read Metrics", {})
             shuffle_write = metrics.get("Shuffle Write Metrics", {})
             input_m = metrics.get("Input Metrics", {})
@@ -363,13 +412,39 @@ def extract_group_metrics(
             for job_id, result in ended_jobs.items()
             if result not in {"JobSucceeded", "Success"}
         }
+        # AQE may cancel an obsolete query-stage job after replanning. Require
+        # explicit cancellation, a successful sibling job AND a successful SQL
+        # end. Broadcast query-stage cancellation uses a job tag in Spark 3.5.
+        cancelled_jobs = {
+            job for job, result in failed_job_ends.items()
+            if result == "JobFailed"
+            and job_failure_messages.get(job, "").startswith(f"Job {job} cancelled")
+            and not any(
+                reason in job_failure_messages.get(job, "").lower()
+                for reason in ("shut down", "job group", "all jobs")
+            )
+            and job in job_execution_ids
+            and sql_execution_errors.get(job_execution_ids[job]) == ""
+            and any(
+                other != job
+                and end in {"JobSucceeded", "Success"}
+                and job_execution_ids.get(other) == job_execution_ids[job]
+                for other, end in ended_jobs.items()
+            )
+        }
+        failed_job_ends = {job: end for job, end in failed_job_ends.items() if job not in cancelled_jobs}
         if failed_job_ends:
             validation_errors.append(f"unsuccessful job-end results: {failed_job_ends}")
+        for eid in exec_ids:
+            if sql_execution_errors.get(eid):
+                validation_errors.append(f"SQL execution {eid} ended with an error")
 
         group_stage_keys = (
             set(task_ends_by_stage.get(gid_str, {}))
             | set(stage_expected_tasks.get(gid_str, {}))
             | set(stage_names.get(gid_str, {}))
+            | submitted_stages.get(gid_str, set())
+            | completed_stages.get(gid_str, set())
         )
         for stage_key in sorted(group_stage_keys):
             stage_events = task_ends_by_stage.get(gid_str, {}).get(stage_key, [])
@@ -385,6 +460,15 @@ def extract_group_metrics(
             expected = stage_expected_tasks.get(gid_str, {}).get(stage_key)
             completed = stage_key in completed_stages.get(gid_str, set())
             failed_stage = stage_key in failed_stages.get(gid_str, set())
+            submitted = stage_key in submitted_stages.get(gid_str, set())
+            skipped = not submitted and not stage_events and not completed
+            stage_jobs = {job for job in started_jobs if stage_key in submitted_by_job[job]}
+            cancelled = (
+                failed_stage
+                and bool(stage_jobs)
+                and stage_jobs <= cancelled_jobs
+                and "cancel" in stage_failure_messages.get(stage_key, "").lower()
+            )
             superseded_attempt = any(
                 later_key[0] == stage_key[0]
                 and later_key[1] > stage_key[1]
@@ -392,13 +476,15 @@ def extract_group_metrics(
                 and later_key not in failed_stages.get(gid_str, set())
                 for later_key in group_stage_keys
             )
-            if not completed and not superseded_attempt:
+            if not skipped and not submitted:
+                validation_errors.append(f"stage {stage_key} has no stage-submitted event")
+            if not skipped and not completed:
                 validation_errors.append(f"stage {stage_key} has no stage-completed event")
-            if failed_stage and not superseded_attempt:
+            if failed_stage and not superseded_attempt and not cancelled:
                 validation_errors.append(f"stage {stage_key} completed with a failure reason")
-            if expected is None:
+            if not skipped and expected is None:
                 validation_errors.append(f"stage {stage_key} has no expected task count")
-            elif completed and not failed_stage and not superseded_attempt and len(indexes) != expected:
+            elif completed and not failed_stage and len(indexes) != expected:
                 validation_errors.append(
                     f"stage {stage_key} task count mismatch: parsed={len(indexes)} expected={expected}"
                 )
@@ -421,6 +507,15 @@ def extract_group_metrics(
                     "task_end_count": len(stage_events),
                     "stage_completed": completed,
                     "stage_failed": failed_stage,
+                    "stage_submitted": submitted,
+                    "stage_skipped": skipped,
+                    "stage_cancelled": cancelled,
+                    "superseded_attempt": superseded_attempt,
+                    "status": (
+                        "SKIPPED" if skipped else "CANCELLED" if cancelled
+                        else "SUPERSEDED" if superseded_attempt else "FAILED" if failed_stage
+                        else "COMPLETED" if completed else "INCOMPLETE"
+                    ),
                     "task_duration_ms": {
                         "min": durations_stage[0] if durations_stage else None,
                         "median": median_stage,
@@ -442,7 +537,7 @@ def extract_group_metrics(
             for stage_id in sorted(stage_ids):
                 attempts = sorted(
                     key
-                    for key in group_stage_keys
+                    for key in submitted_by_job[job_id]
                     if key[0] == stage_id
                     and key in completed_stages.get(gid_str, set())
                     and key not in failed_stages.get(gid_str, set())
@@ -472,7 +567,13 @@ def extract_group_metrics(
                 )
             end_result = ended_jobs.get(job_id)
             successful_end = end_result in {"JobSucceeded", "Success"}
-            task_count_match = bool(job_stages) and parsed_count == expected_count
+            # Empty-stage jobs are real Spark jobs (e.g. empty RDD actions).
+            # DAG-only parent stages contribute no new work to this job.
+            task_count_match = parsed_count == expected_count and all(
+                stage_metrics[f"{key[0]}:{key[1]}"]["status"]
+                in {"COMPLETED", "SUPERSEDED"}
+                for key in submitted_by_job[job_id]
+            )
             if successful_end and not task_count_match:
                 validation_errors.append(
                     f"job {job_id} task count mismatch before JobEnd: "
@@ -484,10 +585,12 @@ def extract_group_metrics(
                 "parsed_successful_tasks": parsed_count,
                 "expected_successful_tasks": expected_count,
                 "task_count_match": task_count_match,
+                "cancelled_with_successful_sql": job_id in cancelled_jobs,
+                "skipped_stage_ids": sorted(
+                    stage_ids - {key[0] for key in submitted_by_job[job_id]}
+                ),
             }
 
-        if not gtasks:
-            validation_errors.append("no successful task-end events for requested group")
         results[gid_str] = {
             "status": "CAPTURED" if not validation_errors else "INCOMPLETE",
             "jobs_started": len(started_jobs),
@@ -496,6 +599,9 @@ def extract_group_metrics(
             "job_task_counts": job_task_counts,
             "successful_tasks": len(gtasks),
             "failed_tasks": failed_by_group.get(gid_str, 0),
+            "cancelled_jobs": sorted(cancelled_jobs),
+            "skipped_stage_attempts": [key for key, stage in stage_metrics.items() if stage["stage_skipped"]],
+            "task_metrics_scope": "successful task attempts owned at StageSubmitted, including retry/zombie work; failed tasks counted separately",
             "validation_errors": validation_errors,
             "stage_metrics": stage_metrics,
             "sum_task_metrics": {f: sum(t[f] for t in gtasks) for f in sum_fields},

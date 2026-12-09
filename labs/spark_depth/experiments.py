@@ -244,10 +244,10 @@ def _select_join_stage_metrics(
     plan = str(group_metrics.get("event_log_final_plan") or "").lower()
     if "broadcasthashjoin" in plan:
         selection_metric = "input_records"
-        selection_method = "largest input-record stage containing the broadcast join"
+        selection_method = "heuristic: largest input-record completed stage for broadcast join"
     elif "sortmergejoin" in plan:
         selection_metric = "shuffle_read_bytes"
-        selection_method = "largest shuffle-read stage for the sort-merge join"
+        selection_method = "heuristic: largest shuffle-read completed stage for sort-merge join"
     else:
         raise RuntimeError(f"cannot identify join operator in executed plan for {strategy}")
 
@@ -256,6 +256,7 @@ def _select_join_stage_metrics(
         for stage in group_metrics.get("stage_metrics", {}).values()
         if stage.get("stage_completed")
         and not stage.get("stage_failed")
+        and not stage.get("superseded_attempt")
         and stage.get("task_duration_ms", {}).get("median") is not None
     ]
     if not candidates:
@@ -264,7 +265,7 @@ def _select_join_stage_metrics(
         candidates,
         key=lambda stage: (
             int(stage.get(selection_metric, 0)),
-            int(stage.get("parsed_successful_tasks", 0)),
+            int(stage.get("successful_task_count", 0)),
         ),
     )
     duration = join_stage["task_duration_ms"]
@@ -275,7 +276,7 @@ def _select_join_stage_metrics(
         "selection_metric": selection_metric,
         "selection_metric_value": int(join_stage.get(selection_metric, 0)),
         "selection_method": selection_method,
-        "task_count": int(join_stage["parsed_successful_tasks"]),
+        "task_count": int(join_stage["successful_task_count"]),
         "task_duration_median_ms": duration["median"],
         "task_duration_max_ms": duration["max"],
         "max_to_median_ratio": duration["max_to_median_ratio"],
@@ -479,16 +480,19 @@ def _verify_w6_executed_plan(strategy: str, plan: str) -> dict[str, Any]:
     has_percentile_approx = "percentile_approx" in lowered
     join_operator = "broadcasthashjoin" if strategy == "broadcast" else "sortmergejoin"
     has_join_operator = join_operator in lowered
-    if not has_object_hash_aggregate or not has_percentile_approx or not has_join_operator:
+    is_final_adaptive_plan = "adaptivesparkplan" in lowered and "isfinalplan=true" in lowered
+    if not has_object_hash_aggregate or not has_percentile_approx or not has_join_operator or not is_final_adaptive_plan:
         raise AssertionError(
             f"W6 executed plan did not prove {strategy}: "
             f"ObjectHashAggregate={has_object_hash_aggregate}, "
-            f"percentile_approx={has_percentile_approx}, {join_operator}={has_join_operator}"
+            f"percentile_approx={has_percentile_approx}, {join_operator}={has_join_operator}, "
+            f"final_adaptive_plan={is_final_adaptive_plan}"
         )
     return {
         "source": "queryExecution.executedPlan after timed action",
         "contains_object_hash_aggregate": has_object_hash_aggregate,
         "contains_percentile_approx": has_percentile_approx,
+        "is_final_adaptive_plan": is_final_adaptive_plan,
         "join_operator": "BroadcastHashJoin" if strategy == "broadcast" else "SortMergeJoin",
     }
 
@@ -556,7 +560,9 @@ def run_w6_puzzle_heap_probe(
                 group_id,
                 f"W6 puzzle {driver_memory} {strategy} {kind}-{index}",
             ):
-                summary_row = summary_frame.first()
+                # first()/head() executes a derived limit DataFrame. Collect
+                # this one-row aggregate itself so its AQE plan is the one run.
+                summary_row = summary_frame.collect()[0]
             elapsed = time.perf_counter() - start
             executed_plan = executed_plan_text(summary_frame)
             records[strategy].append(
