@@ -45,6 +45,10 @@ The CLI generates a random local PostgreSQL password in the ignored `labs/stream
 
 Spark Structured Streaming tracks Kafka source progress in its checkpoint and does not commit Kafka consumer-group offsets. T7 uses a separate `dataforge-w8-offset-probe` consumer group to demonstrate committed Kafka offsets and lag; Spark progress is captured separately from `query.lastProgress`.
 
+## Customer SCD2, DLQ, and replay
+
+The M7.1 customer CDC extension uses a synthetic Debezium-shaped customer topic because the operational source schema has no customer table. It builds a Delta SCD2 history with `[valid_from, valid_to)` intervals, keeps deleted versions open until re-insert, quarantines malformed records, and replays corrected quarantine records idempotently. See [the SCD2, DLQ, and replay design](scd2_dlq_replay.md) for the contract and CI evidence locations.
+
 ## Diagram
 
 ```mermaid
