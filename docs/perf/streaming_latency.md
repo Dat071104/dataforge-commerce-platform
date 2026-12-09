@@ -1,0 +1,37 @@
+# Streaming CDC latency and late data
+
+## Measurement hypothesis (written before the first run)
+
+The current Week 8 defaults are a 1-second trigger, 1,000 maximum offsets per trigger, and three partitions for CDC topics. At 200 events/s, raising `maxOffsetsPerTrigger` to 5,000 may reduce per-batch scheduling and Delta MERGE overhead, although larger batches may increase p95/p99. Raising the trigger interval to 3 seconds may reduce scheduling overhead but is expected to increase commit-to-visible latency. Raising the order topic from three to six partitions may reduce Kafka backlog when source partitions limit parallelism; Spark runs with `local[2]`, so additional partitions may not help if Delta MERGE or CPU is the bottleneck.
+
+The sweep changes one variable at a time against the 200 events/s control. The selected setting is the one with the lowest p95 latency among settings whose consumer lag remains bounded; ties use p99, then p50. A 50/200/1,000 events/s rate sweep then checks that selection. Results below will be populated only from saved receipts.
+
+## Method
+
+The harness inserts synthetic orders into the isolated Week 8 PostgreSQL source at a paced target rate. Debezium `source.ts_ms` is carried as `source_ts_ms` into the Silver Delta table. After each successful Silver MERGE, the harness records that batch's Delta transaction-history timestamp as `visible_at_ms`. Per-event latency is `visible_at_ms - source_commit_ts_ms`. The timestamp sampling resolution is one millisecond; all rows in one Spark micro-batch share the Delta commit timestamp.
+
+Each run has a one-minute warm-up and a five-minute measurement window. It records the actual number of rows committed, the source commit-to-Delta p50/p95/p99 (nearest-rank), and per-partition Kafka end-offset minus Spark-processed-offset samples. The receipt also records the exact stream settings and topic partition count. Each workload uses unique synthetic keys and an isolated prefix; it does not modify retained data.
+
+| Run | Target rate (events/s) | Max offsets | Trigger | Partitions | Actual rows/s | p50 ms | p95 ms | p99 ms | Lag p95 / max |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---|
+| Control, 200/s | — | 1,000 | 1 s | 3 | pending | pending | pending | pending | pending |
+| Offset sweep, 200/s | — | 5,000 | 1 s | 3 | pending | pending | pending | pending | pending |
+| Trigger sweep, 200/s | — | 1,000 | 3 s | 3 | pending | pending | pending | pending | pending |
+| Partition sweep, 200/s | — | 1,000 | 1 s | 6 | pending | pending | pending | pending | pending |
+| Selected settings, 50/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
+| Selected settings, 200/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
+| Selected settings, 1,000/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
+
+The exact source rates, realized event counts, and measurements will be linked to JSON receipts in `docs/evidence/m7/`. A short unit smoke in the Week 8 CI job checks percentile and lag calculations; CI is not used for primary performance numbers.
+
+## Cost plan
+
+The approved M7 ceiling is 12 VM-hours total across M7.2 and M7.3, with an eight-hour hard TTL per VM and teardown after receipts are copied. Rates checked on 2026-12-09: the [E2 standard machine table](https://cloud.google.com/products/compute/pricing/general-purpose) lists E2 standard 4 at $0.13402284/hour in Iowa; [balanced persistent disk pricing](https://cloud.google.com/compute/disks-image-pricing) is $0.000136986/GiB-hour; and [in-use external IPv4 pricing](https://cloud.google.com/vpc/network-pricing) is $0.005/hour. A conservative 12-hour ceiling forecast is $1.7505 for 12 hours of compute, a 50-GiB balanced boot disk, and one in-use IPv4 address. This excludes network transfer, taxes, discounts, and credits; actual usage and estimate will be recorded after teardown.
+
+## Late-data watermark sweep
+
+The deterministic fixture first advances event time with an anchor, then submits unique events aged one, five, and twenty minutes. The sweep uses 0-, 2-, 10-, and 30-minute watermarks and records accepted rows, `numRowsDroppedByWatermark`, and the Spark progress receipt for each setting. Fixture results will be linked to `docs/evidence/m7/`. The two rows dropped by Week 8 T5 are specific to that existing fixture and are not a general drop rate.
+
+## Results and hardware
+
+Pending the approved M7 VM runs. Hardware and software versions, measured tables, and charts will be added with the real receipts. No result is inferred from the hypotheses above.
