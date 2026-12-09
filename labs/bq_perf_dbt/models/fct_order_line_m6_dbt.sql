@@ -21,6 +21,11 @@
     )
 }}
 
+{% set m6_window_start = var('m6_window_start', '2025-12-29') %}
+{% set m6_window_end = var('m6_window_end', '2025-12-31') %}
+{% set m6_full_refresh_start = var('m6_full_refresh_start', '2022-01-01') %}
+{% set m6_full_refresh_end = var('m6_full_refresh_end', '2026-12-31') %}
+
 select
     order_item_id,
     order_date,
@@ -35,7 +40,8 @@ select
     fulfilled_sales_proxy
 from {{ source('m3_dev', 'fct_order_line') }}
 {% if is_incremental() %}
-where order_date between date '2025-12-29' and date '2025-12-31'
+{# Production lookback form: order_date >= date_sub(_dbt_max_partition, interval N day). #}
+where order_date between date('{{ m6_window_start }}') and date('{{ m6_window_end }}')
 {% else %}
-where order_date between date '2022-01-01' and date '2026-12-31'
+where order_date between date('{{ m6_full_refresh_start }}') and date('{{ m6_full_refresh_end }}')
 {% endif %}

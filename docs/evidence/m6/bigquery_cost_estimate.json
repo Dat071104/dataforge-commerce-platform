@@ -16,6 +16,8 @@
   "storage": {
     "basis": "Observed logical table bytes from BigQuery table metadata; forecast assumes 336 active logical GiB-hours per GiB over the 14-day expiration window.",
     "active_logical_usd_per_gib_hour": 0.000031507,
+    "active_logical_published_unit": "USD per GiB-hour",
+    "forecast_calculation": "31.52897322177887 GiB x 336 hours x USD 0.000031507 per GiB-hour = USD 0.3337770066947937",
     "forecast_hours": 336,
     "tables": [
       {

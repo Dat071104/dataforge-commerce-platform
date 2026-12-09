@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime
 
 import pytest
 
@@ -19,10 +20,12 @@ from labs.bq_perf_m6.runner import (
     CUMULATIVE_BYTES_CAP,
     MAXIMUM_BYTES_BILLED,
     ByteLedger,
+    _build_final_results,
     _collect_dbt_invocation,
     _job_total_slot_ms,
     _parse_cli_timestamp,
     _query_config,
+    _run_job,
     run_guard_dbt,
 )
 
@@ -187,3 +190,161 @@ def test_dbt_collector_reuses_captured_run_without_another_metadata_job(monkeypa
         ended_at_utc=invocation["ended_at_utc"],
     )
     assert actual == invocation
+
+
+def test_dbt_model_declares_partition_cluster_and_bounded_incremental_window() -> None:
+    model_path = m6_runner.ROOT / "labs" / "bq_perf_dbt" / "models" / "fct_order_line_m6_dbt.sql"
+    model = model_path.read_text(encoding="utf-8")
+
+    assert re.search(r"materialized\s*=\s*'incremental'", model)
+    assert re.search(r"incremental_strategy\s*=\s*'insert_overwrite'", model)
+    assert re.search(r"'field'\s*:\s*'order_date'", model)
+    assert re.search(r"cluster_by\s*=\s*\[\s*'product_id'\s*,\s*'customer_id'\s*\]", model)
+    incremental_branch = re.search(
+        r"\{% if is_incremental\(\) %\}(.*?)\{% else %\}", model, flags=re.DOTALL
+    )
+    assert incremental_branch is not None
+    assert "m6_window_start" in incremental_branch.group(1)
+    assert "m6_window_end" in incremental_branch.group(1)
+    assert (
+        "where order_date between date('{{ m6_window_start }}') "
+        "and date('{{ m6_window_end }}')"
+    ) in incremental_branch.group(1)
+    assert "var('m6_window_start', '2025-12-29')" in model
+    assert "var('m6_window_end', '2025-12-31')" in model
+    assert "var('m6_full_refresh_start', '2022-01-01')" in model
+    assert "var('m6_full_refresh_end', '2026-12-31')" in model
+    full_refresh_branch = re.search(
+        r"\{% else %\}(.*?)\{% endif %\}", model, flags=re.DOTALL
+    )
+    assert full_refresh_branch is not None
+    assert (
+        "where order_date between date('{{ m6_full_refresh_start }}') "
+        "and date('{{ m6_full_refresh_end }}')"
+    ) in full_refresh_branch.group(1)
+
+
+def _seed_final_results_inputs(tmp_path, run_count: int) -> tuple[dict, dict]:
+    private_dir = tmp_path / "private"
+    evidence_dir = tmp_path / "evidence"
+    private_dir.mkdir(parents=True)
+    evidence_dir.mkdir(parents=True)
+
+    runs = [
+        {
+            "job_id": f"query-{index}",
+            "variant": "unpartitioned",
+            "query": "q1",
+            "repetition": index,
+        }
+        for index in range(1, run_count + 1)
+    ]
+    (private_dir / "query_runs_work.json").write_text(
+        json.dumps({"runs": runs}), encoding="utf-8"
+    )
+    (private_dir / "ctas_results.json").write_text("{}", encoding="utf-8")
+    (private_dir / "point_lookup_sample.json").write_text(
+        json.dumps({"job_id": "sample", "dry_run_bytes": 10, "result_row_count": 1}),
+        encoding="utf-8",
+    )
+    variants = {variant: {} for variant in TABLES}
+    variants["unpartitioned"] = {"q1": {"dry_run_bytes": 9}}
+    (private_dir / "dry_run_plan.json").write_text(
+        json.dumps({"variants": variants}), encoding="utf-8"
+    )
+    (evidence_dir / "m6_2_preflight.json").write_text(
+        json.dumps(
+            {
+                "location": "us-central1",
+                "source_tables": {
+                    "fct_order_line": {
+                        "row_count": 3,
+                        "logical_bytes": 30,
+                        "columns": [],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    jobs = [
+        {
+            "job_id": f"query-{index}",
+            "total_bytes_processed": index * 10,
+            "total_bytes_billed": index * 10,
+            "total_slot_ms": index,
+            "elapsed_ms": index * 100,
+            "labels": [],
+        }
+        for index in range(1, run_count + 1)
+    ]
+    return {"private_dir": private_dir, "evidence_dir": evidence_dir}, {
+        "jobs": jobs,
+        "cumulative_bytes_billed": sum(job["total_bytes_billed"] for job in jobs),
+    }
+
+
+def test_build_final_results_uses_median_max_p95_and_requires_three_runs(
+    monkeypatch, tmp_path
+) -> None:
+    paths, job_stats = _seed_final_results_inputs(tmp_path, run_count=3)
+    monkeypatch.setattr(m6_runner, "PRIVATE_RUN_DIR", paths["private_dir"])
+    monkeypatch.setattr(m6_runner, "PUBLIC_EVIDENCE_DIR", paths["evidence_dir"])
+    monkeypatch.setattr(m6_runner, "_ledger", lambda: ByteLedger(tmp_path / "ledger"))
+
+    results = _build_final_results(job_stats)
+
+    summary = results["queries"][0]
+    assert summary["n"] == 3
+    assert summary["median_bytes_billed"] == 20
+    assert summary["p95_bytes_billed"] == 30
+    assert summary["median_slot_ms"] == 2
+    assert summary["p95_slot_ms"] == 3
+    assert summary["median_elapsed_ms"] == 200
+    assert summary["p95_elapsed_ms"] == 300
+
+    short_paths, short_job_stats = _seed_final_results_inputs(tmp_path / "short", run_count=2)
+    monkeypatch.setattr(m6_runner, "PRIVATE_RUN_DIR", short_paths["private_dir"])
+    monkeypatch.setattr(m6_runner, "PUBLIC_EVIDENCE_DIR", short_paths["evidence_dir"])
+    with pytest.raises(RuntimeError, match="expected 3 query runs"):
+        _build_final_results(short_job_stats)
+
+
+@pytest.mark.parametrize(
+    ("hour", "minute", "second", "blocked"),
+    [
+        (1, 54, 59, False),
+        (1, 55, 0, True),
+        (3, 14, 59, True),
+        (3, 15, 0, False),
+    ],
+)
+def test_bigquery_soak_window_guard_boundaries(hour, minute, second, blocked) -> None:
+    now = datetime(2026, 12, 9, hour, minute, second, tzinfo=UTC)
+    if blocked:
+        with pytest.raises(RuntimeError, match="01:55-03:15 UTC"):
+            m6_runner._assert_outside_bigquery_soak_window(now)
+    else:
+        m6_runner._assert_outside_bigquery_soak_window(now)
+
+
+def test_run_job_refuses_submission_during_soak_window(monkeypatch, tmp_path) -> None:
+    check_window = m6_runner._assert_outside_bigquery_soak_window
+
+    def blocked_guard() -> None:
+        check_window(datetime(2026, 12, 9, 2, 30, tzinfo=UTC))
+
+    monkeypatch.setattr(m6_runner, "_assert_outside_bigquery_soak_window", blocked_guard)
+    monkeypatch.setattr(
+        m6_runner,
+        "_load_bigquery",
+        lambda: pytest.fail("soak guard must run before any BigQuery client access"),
+    )
+    with pytest.raises(RuntimeError, match="01:55-03:15 UTC"):
+        _run_job(
+            object(),
+            ByteLedger(tmp_path / "ledger"),
+            job_id="must-not-submit",
+            purpose="m6-2-query",
+            sql="SELECT 1",
+        )

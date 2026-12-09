@@ -5,7 +5,10 @@ param(
 
     [Parameter(Mandatory = $true)]
     [ValidateRange(1, 3)]
-    [int]$RunIndex
+    [int]$RunIndex,
+
+    [Parameter(Mandatory = $false)]
+    [string]$DbtExe = $env:DBT_EXE
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +18,16 @@ Set-Location $repoRoot
 
 $target = Get-Content -Raw .\docs\cloud\target.json | ConvertFrom-Json
 $env:DBT_DATAFORGE_PROJECT_ID = $target.project_id
-$env:DBT_PROFILES_DIR = 'D:\DATA_ENGINEER\review_scratch\_tmp\m6\m6_2_dbt'
+if ([string]::IsNullOrWhiteSpace($env:DBT_PROFILES_DIR)) {
+    $env:DBT_PROFILES_DIR = Join-Path $repoRoot '.local\m6_2_dbt'
+}
+if ([string]::IsNullOrWhiteSpace($DbtExe)) {
+    $dbtCommand = Get-Command dbt -ErrorAction SilentlyContinue
+    if ($null -eq $dbtCommand) {
+        throw 'Set DBT_EXE or pass -DbtExe with the dbt executable path.'
+    }
+    $DbtExe = $dbtCommand.Source
+}
 $targetPath = Join-Path $env:DBT_PROFILES_DIR 'target'
 $logDir = Join-Path $env:DBT_PROFILES_DIR 'logs'
 New-Item -ItemType Directory -Force -Path $env:DBT_PROFILES_DIR, $targetPath, $logDir | Out-Null
@@ -25,7 +37,6 @@ Copy-Item .\labs\bq_perf_dbt\profiles.yml.example (Join-Path $env:DBT_PROFILES_D
 if ($LASTEXITCODE -ne 0) { throw 'M6 cumulative budget guard rejected dbt run' }
 
 $started = [DateTime]::UtcNow.ToString('o')
-$dbt = 'D:\DATA_ENGINEER\_tools\dbtenv\Scripts\dbt.exe'
 $dbtArgs = @(
     'run',
     '--project-dir', (Join-Path $repoRoot 'labs\bq_perf_dbt'),
@@ -38,7 +49,7 @@ $dbtArgs = @(
 )
 if ($RunType -eq 'full_refresh') { $dbtArgs += '--full-refresh' }
 $log = Join-Path $logDir ("{0}_{1}.log" -f $RunType, $RunIndex)
-& $dbt @dbtArgs *> $log
+& $DbtExe @dbtArgs *> $log
 $dbtExit = $LASTEXITCODE
 $ended = [DateTime]::UtcNow.ToString('o')
 
