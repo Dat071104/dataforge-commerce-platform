@@ -61,10 +61,18 @@ One VM served PG and the five-format lab, then its exact boot disk and two scope
 
 Fix1/fix2 correction cutoff 2026-12-04T03:03:38.120052+00:00: the updated scoped receipt includes the BQ-only fix1 rerun and minimal fix2 real interleaving recheck. Non-SCRIPT-parent billed bytes total 13,841,203,200; measured component estimate is now **USD 1.189029**. Prior1.144088USD cutoff remains historical. No new VM was created. Current storage forecasts include recorded fix1/fix2 tables, separate from unclassified historical byte-hours/request/transfer. Runtime refuses date moves and known changes outside the managed selection; actual under-fence revalidation is proved on fix2 identities.
 
-## M6.1 Spark skew and tuning (2026-12-08)
+## M6.1 Spark skew and tuning (2026-12-09)
 
-[Cost calculation](../evidence/m6/cloud_cost_estimate.json) records VM1 at 1.559356 VM-hours and USD 0.649877 estimated. VM2, an incomplete setup attempt, was owner-deleted after about 0.4 VM-hours; its estimated all-in direct cost was USD 0.166704 (about USD 0.17). VM3, the last allowed VM, used 0.677004 hours and was deleted after its Spark fixture run failed; no dataset or benchmark was generated there. M6 cumulative use was 2.636360 VM-hours and USD 1.098729 estimated, below the 16-hour cap. The two dedicated firewall rules were deleted and the final inventory was empty. No BigQuery job ran in M6.1, so billed BigQuery bytes were 0. These are estimates, not invoice-settled charges; they exclude network transfer, taxes, credits, discounts, and shared-bill adjustments.
+The [cost receipt](../evidence/m6/cloud_cost_estimate.json) accounts for all five approved VMs. VM1 produced the original benchmark. VM2 ended during setup; VM3 and VM4 failed the fixture gate before generation or benchmarks. VM5 passed the container fixtures first, regenerated and hash-verified the canonical dataset, then ran the revised skew/cache/W6 cells. VM2 remains an owner-reported approximate duration; the other durations use creation through confirmed deletion.
 
-Rates checked 2026-12-09: [n2-standard-8 on-demand compute](https://cloud.google.com/products/compute/pricing/general-purpose?hl=en) at $0.388472/hour, [SSD persistent disk](https://cloud.google.com/compute/disks-image-pricing) at $0.000232877/GiB-hour, and [in-use external IPv4](https://cloud.google.com/vpc/pricing) at $0.005/hour. The TTL-bounded VM used an auto-delete boot disk; M6 teardown removes its VM, disk, and both dedicated firewall rules after the receipts are recovered.
+| VM | Hours | Result |
+|---|---:|---|
+| 1 | 1.559356 | Original measurements recovered |
+| 2 | ~0.400000 | Setup stopped; no benchmark |
+| 3 | 0.677004 | Fixture failure; no benchmark |
+| 4 | 0.575124 | Fixture failure; no benchmark |
+| 5 | 1.314096 | Revised measurements and captures recovered |
 
-M6.1 fix1 VM4 failed the container fixture gate before data generation or benchmarks (3 failed, 2 passed), then was deleted with both M6 firewall rules. It used 0.575124 VM-hours and **$0.239689 estimated direct cost**; the updated [M6 cost receipt](../evidence/m6/cloud_cost_estimate.json) records 4 VMs, 3.211484 cumulative VM-hours, and $1.338417 cumulative M6.1 estimate. The project SSH-key hash was unchanged and VM/disk/firewall inventories were empty. No M6.1 BigQuery job ran.
+M6.1 cumulative use is **4.525581 VM-hours / 16**, **5 VMs / 5**, and **USD 1.886080 estimated direct cost**. Compute is USD 1.758061, SSD USD 0.105390, and ephemeral IPv4 USD 0.022628. M6.1 ran no BigQuery job: billed BigQuery bytes are 0. This excludes the separate M6.2 workload and EXTERNAL resources. Estimates are not invoice-settled and exclude network transfer, taxes, credits, discounts and shared-bill adjustments.
+
+Rates checked 2026-12-09: [n2-standard-8 on-demand compute](https://cloud.google.com/products/compute/pricing/general-purpose?hl=en) $0.388472/hour; [SSD persistent disk](https://cloud.google.com/compute/disks-image-pricing) $0.000232877/GiB-hour; [in-use external IPv4](https://cloud.google.com/vpc/pricing) $0.005/hour. The design uses an auto-delete 100 GiB SSD, an 8-hour DELETE TTL and immediate teardown after recovery. Final scoped VM/disk/firewall inventories are empty and project SSH keys are unchanged. No further M6 VM is allowed.
