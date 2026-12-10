@@ -7,10 +7,17 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1 });
-    const nodeId = "job:dataforge_m8_ci_fixture:dataforge_daily_platform.dbt_candidate_build";
-    const lineageUrl = `${url.replace(/\/$/, "")}/lineage?nodeId=${encodeURIComponent(nodeId)}`;
+    const namespace = "dataforge_m8_ci_fixture";
+    const job = "dataforge_daily_platform.dbt_candidate_build";
+    const lineageUrl = `${url.replace(/\/$/, "")}/lineage/job/${encodeURIComponent(namespace)}/${encodeURIComponent(job)}`;
+    const graphResponse = page.waitForResponse(
+      response => response.url().includes("/api/v1/lineage") && response.status() === 200,
+      { timeout: 45000 }
+    );
     await page.goto(lineageUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
-    await page.waitForTimeout(5000);
+    const graph = await (await graphResponse).json();
+    if (!Array.isArray(graph.graph) || graph.graph.length < 2) throw new Error("Marquez returned an empty lineage graph");
+    await page.locator("svg").first().waitFor({ state: "visible", timeout: 45000 });
     const title = await page.title();
     if (!/Marquez/i.test(title)) throw new Error(`Expected the Marquez UI, received title ${title}`);
     await page.evaluate(() => {
