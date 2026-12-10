@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from labs.streaming_cdc import cli, pubsub_emulator
-from labs.streaming_cdc.kafka_semantics import _topic_name
+from labs.streaming_cdc.kafka_semantics import _topic_name, _transactional_producer_options
 from labs.streaming_cdc.protobuf_lab import run_protobuf_compatibility
 from labs.streaming_cdc.pubsub_emulator import kafka_pubsub_mapping
 
@@ -41,6 +41,18 @@ def test_kafka_topic_names_are_per_run_and_reject_unsafe_ids():
     assert _topic_name("run-1", "ordering") == "m7-semantics-run-1-ordering"
     with pytest.raises(ValueError, match="run ID"):
         _topic_name("run/unsafe", "ordering")
+
+
+def test_idempotent_transaction_producer_uses_supported_in_flight_limit():
+    options = _transactional_producer_options("", "m7-transaction-test")
+
+    assert options == {
+        "bootstrap_servers": [""],
+        "transactional_id": "m7-transaction-test",
+        "enable_idempotence": True,
+        "acks": "all",
+        "max_in_flight_requests_per_connection": 1,
+    }
 
 
 def test_protobuf_lab_requests_backward_compatibility_and_409(tmp_path):
