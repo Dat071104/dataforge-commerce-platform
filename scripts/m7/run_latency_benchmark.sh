@@ -14,8 +14,8 @@ if [[ ! "$run_id" =~ ^[A-Za-z0-9_-]{1,40}$ ]]; then
   echo "run ID must contain only letters, digits, underscores, and hyphens" >&2
   exit 2
 fi
-if [[ "$target_rate" != "50" && "$target_rate" != "200" && "$target_rate" != "1000" ]]; then
-  echo "target rate must be one of the planned rates: 50, 200, or 1000 events/s" >&2
+if [[ "$target_rate" != "50" && "$target_rate" != "200" && "$target_rate" != "1000" && "$target_rate" != "2000" ]]; then
+  echo "target rate must be 50, 200, 1000, or 2000 events/s" >&2
   exit 2
 fi
 if [[ ! "$max_offsets" =~ ^[0-9]+$ || "$max_offsets" -le 0 ]]; then
@@ -25,6 +25,13 @@ fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
+if [[ -n "${PYTHON:-}" ]]; then
+  python_bin="$PYTHON"
+elif [[ -x "$HOME/.venvs/dataforge-m7/bin/python" ]]; then
+  python_bin="$HOME/.venvs/dataforge-m7/bin/python"
+else
+  python_bin="python3"
+fi
 
 prefix="m7-${run_id}"
 visibility_file="labs/streaming_cdc/_state/${run_id}-visibility.jsonl"
@@ -53,13 +60,13 @@ teardown() {
 }
 trap teardown EXIT
 
-python -m labs.streaming_cdc.cli up
+"$python_bin" -m labs.streaming_cdc.cli up
 stack_attempted=1
 batch_size="$((target_rate / 2))"
 if [[ "$batch_size" -lt 1 ]]; then
   batch_size=1
 fi
-python -m labs.streaming_cdc.latency run \
+"$python_bin" -m labs.streaming_cdc.latency run \
   --run-id "$run_id" \
   --order-prefix "$prefix" \
   --target-rate "$target_rate" \
@@ -70,7 +77,7 @@ python -m labs.streaming_cdc.latency run \
   --receipt "$receipt" \
   --samples "$samples" \
   --lag-samples "$lag_samples"
-python -m labs.streaming_cdc.cli down
+"$python_bin" -m labs.streaming_cdc.cli down
 stack_attempted=0
 trap - EXIT
 printf 'Latency receipt: %s\n' "$receipt"
