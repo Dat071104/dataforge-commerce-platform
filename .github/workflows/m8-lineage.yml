@@ -1,0 +1,137 @@
+name: M8 CI Fixture Lineage
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - m8.2/lineage-restore
+  pull_request:
+    branches:
+      - main
+    paths:
+      - dags/dataforge_daily_platform.py
+      - deploy/airflow_vm/m5_soak/Dockerfile.lineage
+      - deploy/airflow_vm/m5_soak/requirements-m8-lineage.lock
+      - scripts/m8/**
+      - src/dataforge/soak/**
+      - tests/week9/governance/test_m8_*.py
+      - .github/workflows/m8-lineage.yml
+
+jobs:
+  ci-fixture-lineage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the isolated Airflow lineage image
+        run: docker build --file deploy/airflow_vm/m5_soak/Dockerfile.lineage --tag dataforge-m8-lineage:ci .
+
+      - name: Start private fixture databases and pinned Marquez services
+        shell: bash
+        run: |
+          set -euo pipefail
+          network="m8-lineage-ci"
+          postgres_image="postgres:16-alpine@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229"
+          marquez_image="marquezproject/marquez:0.50.0@sha256:6d8a2c2cdb28a4f6d13f9ca6f8cc055d8312c4dee204ebeb848efdd76e6ab30e"
+          marquez_web_image="marquezproject/marquez-web:0.50.0@sha256:e8d53e10ab141cde1b121b01ff47776a58b407813fb6e10f490842d20c184346"
+          docker network create "$network"
+          airflow_password="$(openssl rand -hex 32)"
+          marquez_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$airflow_password"
+          echo "::add-mask::$marquez_password"
+          docker run -d --name m8-airflow-db --network "$network" \
+            -e POSTGRES_DB=airflow -e POSTGRES_USER=airflow -e POSTGRES_PASSWORD="$airflow_password" \
+            "$postgres_image"
+          docker run -d --name m8-marquez-db --network "$network" \
+            -e POSTGRES_DB=marquez -e POSTGRES_USER=marquez -e POSTGRES_PASSWORD="$marquez_password" \
+            "$postgres_image"
+          for _ in $(seq 1 60); do
+            if docker exec m8-airflow-db pg_isready -U airflow -d airflow >/dev/null 2>&1 \
+              && docker exec m8-marquez-db pg_isready -U marquez -d marquez >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec m8-airflow-db pg_isready -U airflow -d airflow >/dev/null
+          docker exec m8-marquez-db pg_isready -U marquez -d marquez >/dev/null
+          airflow_db_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' m8-airflow-db)"
+          marquez_db_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' m8-marquez-db)"
+          docker run -d --name m8-marquez-api --network "$network" \
+            -e MARQUEZ_PORT=5000 -e MARQUEZ_ADMIN_PORT=5001 -e SEARCH_ENABLED=false \
+            -e POSTGRES_HOST="$marquez_db_ip" -e POSTGRES_PORT=5432 \
+            -e POSTGRES_DB=marquez -e POSTGRES_USER=marquez -e POSTGRES_PASSWORD="$marquez_password" \
+            -e MARQUEZ_DB=marquez -e MARQUEZ_USER=marquez -e MARQUEZ_PASSWORD="$marquez_password" \
+            "$marquez_image"
+          marquez_api_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' m8-marquez-api)"
+          docker run -d --name m8-marquez-web --network "$network" \
+            -e MARQUEZ_HOST="$marquez_api_ip" -e MARQUEZ_PORT=5000 -e WEB_PORT=3000 \
+            "$marquez_web_image"
+          marquez_web_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' m8-marquez-web)"
+          for _ in $(seq 1 60); do
+            if curl --silent --fail "http://${marquez_api_ip}:5001/healthcheck" >/dev/null \
+              && curl --silent --fail "http://${marquez_web_ip}:3000" >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --silent --fail "http://${marquez_api_ip}:5001/healthcheck" >/dev/null
+          curl --silent --fail "http://${marquez_web_ip}:3000" >/dev/null
+          echo "M8_AIRFLOW_DB_IP=$airflow_db_ip" >> "$GITHUB_ENV"
+          echo "M8_AIRFLOW_DB_PASSWORD=$airflow_password" >> "$GITHUB_ENV"
+          echo "M8_MARQUEZ_API_IP=$marquez_api_ip" >> "$GITHUB_ENV"
+          echo "M8_MARQUEZ_WEB_IP=$marquez_web_ip" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/m8-lineage"
+          chmod 0777 "$RUNNER_TEMP/m8-lineage"
+
+      - name: Run the same daily DAG against the seeded local fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network m8-lineage-ci \
+            --volume "$RUNNER_TEMP/m8-lineage:/opt/airflow/artifacts" \
+            -e AIRFLOW__DATABASE__SQL_ALCHEMY_CONN="postgresql+psycopg2://airflow:${M8_AIRFLOW_DB_PASSWORD}@${M8_AIRFLOW_DB_IP}:5432/airflow" \
+            -e AIRFLOW__CORE__EXECUTOR=SequentialExecutor \
+            -e AIRFLOW__OPENLINEAGE__EXTRACTORS=dataforge.soak.openlineage_extractor.M8SoakLineageExtractor \
+            -e AIRFLOW__OPENLINEAGE__NAMESPACE=dataforge_m8_ci_fixture \
+            -e AIRFLOW__OPENLINEAGE__TRANSPORT='{"type":"file","log_file_path":"/opt/airflow/artifacts/openlineage.jsonl","append":true}' \
+            -e AIRFLOW__OPENLINEAGE__DISABLE_SOURCE_CODE=True \
+            -e AIRFLOW__OPENLINEAGE__EXECUTE_IN_THREAD=True \
+            -e DATAFORGE_M8_CI_FIXTURE=1 \
+            -e DATAFORGE_M8_FIXTURE_PG_DSN="host=${M8_AIRFLOW_DB_IP} dbname=airflow user=airflow password=${M8_AIRFLOW_DB_PASSWORD}" \
+            -e DATAFORGE_SOAK_LIVE_SCHEDULE=disabled \
+            dataforge-m8-lineage:ci \
+            bash -ec 'airflow db migrate && airflow dags test dataforge_daily_platform 2026-12-10T02:00:00+00:00 --dagfile-path /opt/dataforge/dags/dataforge_daily_platform.py --conf '\''{"dry_run": true}'\'''
+
+      - name: Verify, sanitize, and publish the fixture events
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network m8-lineage-ci \
+            --volume "$RUNNER_TEMP/m8-lineage:/opt/airflow/artifacts" \
+            -e M8_MARQUEZ_API_URL="http://${M8_MARQUEZ_API_IP}:5000/api/v1/lineage" \
+            dataforge-m8-lineage:ci \
+            python /opt/dataforge/scripts/m8/publish_verify_lineage.py \
+              --events /opt/airflow/artifacts/openlineage.jsonl \
+              --sanitized-output /opt/airflow/artifacts/openlineage-ci-fixture.sanitized.jsonl \
+              --summary-output /opt/airflow/artifacts/lineage-verification.json
+
+      - name: Capture the real Marquez UI with the fixture label
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/m8-playwright" --no-save playwright@1.56.1
+          "$RUNNER_TEMP/m8-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          M8_PLAYWRIGHT_MODULE="$RUNNER_TEMP/m8-playwright/node_modules/playwright" \
+          M8_MARQUEZ_UI_URL="http://${M8_MARQUEZ_WEB_IP}:3000" \
+          M8_LINEAGE_SCREENSHOT="$RUNNER_TEMP/m8-lineage/marquez-ci-fixture-lineage.png" \
+            node scripts/m8/capture_marquez_ui.cjs
+
+      - name: Upload sanitized evidence for executor review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: m8-ci-fixture-lineage
+          path: |
+            ${{ runner.temp }}/m8-lineage/openlineage-ci-fixture.sanitized.jsonl
+            ${{ runner.temp }}/m8-lineage/lineage-verification.json
+            ${{ runner.temp }}/m8-lineage/marquez-ci-fixture-lineage.png
+          if-no-files-found: error
