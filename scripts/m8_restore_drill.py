@@ -778,6 +778,10 @@ def _apply() -> None:
                 storage_status = "PHYSICAL_STORAGE_UNAVAILABLE_PERMISSION_DENIED"
                 storage_error = "INFORMATION_SCHEMA.TABLE_STORAGE returned 403; no IAM changes are authorized"
     verified_at = datetime.now(timezone.utc)
+    # Comparison queries persist their own job records while the local receipt
+    # snapshot is in use. Reload before writing the final receipt so a later
+    # cold resume can reuse those exact settled jobs.
+    receipt = _read_json(RESTORE_RECEIPT_PATH)
     submitted_at = _parse_utc(str(receipt.get("submitted_at_utc", "")))
     clone_started = _parse_utc(str(receipt.get("clone_started_at_utc", "")))
     clone_ended = _parse_utc(str(receipt.get("clone_ended_at_utc", "")))
