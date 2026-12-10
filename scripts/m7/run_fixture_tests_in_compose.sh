@@ -18,4 +18,6 @@ docker compose --project-name dataforge-w8 --file labs/streaming_cdc/compose.yam
   '
 
 test -s "$results_path"
+docker compose --project-name dataforge-w8 --file labs/streaming_cdc/compose.yaml pull postgres kafka schema-registry
+docker compose --project-name dataforge-w8 --file labs/streaming_cdc/compose.yaml build connect spark
 printf 'Fixture/unit suite passed; result: %s\n' "$results_path"

@@ -27,8 +27,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 if [[ -n "${PYTHON:-}" ]]; then
   python_bin="$PYTHON"
-elif [[ -x "$HOME/.venvs/dataforge-m7/bin/python" ]]; then
-  python_bin="$HOME/.venvs/dataforge-m7/bin/python"
+elif [[ -x "$HOME/.venvs/dataforge-m7-py311/bin/python" ]]; then
+  python_bin="$HOME/.venvs/dataforge-m7-py311/bin/python"
 else
   python_bin="python3"
 fi
@@ -49,13 +49,14 @@ export DATAFORGE_W8_MAX_OFFSETS_PER_TRIGGER="$max_offsets"
 export DATAFORGE_W8_TRIGGER_INTERVAL="$trigger_interval"
 export DATAFORGE_W8_WATERMARK_DURATION="10 minutes"
 export DATAFORGE_W8_ORDER_TOPIC_PARTITIONS="${M7_ORDER_TOPIC_PARTITIONS:-3}"
+export DATAFORGE_W8_STARTUP_BUDGET_SEC="${DATAFORGE_W8_STARTUP_BUDGET_SEC:-900}"
 export DATAFORGE_W8_LATENCY_ORDER_PREFIX="$prefix"
 export DATAFORGE_W8_LATENCY_RECEIPT="$container_visibility"
 
 stack_attempted=0
 teardown() {
   if [[ "$stack_attempted" -eq 1 ]]; then
-    python -m labs.streaming_cdc.cli down
+    "$python_bin" -m labs.streaming_cdc.cli down
   fi
 }
 trap teardown EXIT
