@@ -561,6 +561,23 @@ def _discover() -> None:
     )
 
 
+def _recover_clone_job(client: Any, job_id: str, location: str, destination_ref: str,
+                       source_ref: str, timestamp_literal: str) -> Any:
+    """Recover a settled clone even if the separate receipt update was interrupted."""
+    entry = next((item for item in _ledger_entries(LEDGER_PATH)
+                  if item["job_id"] == job_id and item["purpose"] == "m8-restore"
+                  and item["status"] in {"DONE", "TERMINAL_SUCCESS"}), None)
+    if entry is None:
+        raise RestoreDrillError("existing clone cannot be tied to a settled M8 clone job")
+    job = _BoundedClient(client).get_job(job_id, location=location)
+    if (job.state != "DONE" or job.error_result
+            or dict(job.labels or {}) != {"team": "dataforge", "phase": "m8", "purpose": "m8-restore"}
+            or str(job.job_type).upper() != "QUERY" or destination_ref not in str(job.query)
+            or source_ref not in str(job.query) or timestamp_literal not in str(job.query)):
+        raise RestoreDrillError("recorded clone job does not prove the frozen source and timestamp")
+    return job
+
+
 def _apply() -> None:
     manifest = _read_json(M8_FREEZE_PATH)
     project = str(manifest.get("project_id", ""))
@@ -639,25 +656,10 @@ def _apply() -> None:
     elif not restore_job_id:
         raise RestoreDrillError("destination exists without this run's recorded clone job; adoption is refused")
     else:
-        recorded = next(
-            (item for item in receipt.get("jobs", []) if item.get("job_id") == restore_job_id),
-            None,
+        previous_job = _recover_clone_job(
+            client, restore_job_id, location, destination_ref, str(frozen["source_table"]),
+            timestamp.strftime("%Y-%m-%d %H:%M:%S.%f UTC"),
         )
-        if not isinstance(recorded, dict) or recorded.get("purpose") != "m8-restore":
-            raise RestoreDrillError("existing clone cannot be tied to the frozen M8 job receipt")
-        previous_job = client.get_job(restore_job_id, location=location)
-        if not any(e["job_id"] == restore_job_id and e["billed_bytes"] is not None for e in _ledger_entries(LEDGER_PATH)):
-            raise RestoreDrillError("clone job is not settled in the shared ledger")
-        timestamp_literal = timestamp.strftime("%Y-%m-%d %H:%M:%S.%f UTC")
-        if (
-            previous_job.state != "DONE"
-            or previous_job.error_result
-            or str(previous_job.job_type).upper() != "QUERY"
-            or destination_ref not in str(previous_job.query)
-            or str(frozen["source_table"]) not in str(previous_job.query)
-            or timestamp_literal not in str(previous_job.query)
-        ):
-            raise RestoreDrillError("recorded clone job does not prove the frozen source and timestamp")
 
     if not receipt.get("submitted_at_utc"):
         receipt["submitted_at_utc"] = _utc_iso(previous_job.created)

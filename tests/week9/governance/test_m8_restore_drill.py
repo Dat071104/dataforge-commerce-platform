@@ -280,3 +280,19 @@ def test_terminal_validation_error_settles_zero_in_restore_entrypoint(tmp_path, 
     assert runner._current_ledger_bytes() == 0
     assert runner._ledger_entries(ledger)[0]["status"] == "TERMINAL_ERROR"
     assert runner._read_json(runner.RESTORE_RECEIPT_PATH)["clone_job_id"] == job.job_id
+
+
+def test_clone_recovers_from_settled_ledger_without_receipt_job_record(tmp_path, monkeypatch) -> None:
+    from scripts import m8_restore_drill as runner
+    ledger = tmp_path / "ledger.md"
+    ledger.write_text("# ledger\n| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n| --- | --- | ---: | ---: | --- | ---: |\n| exact | m8-restore | 10 | 0 | TERMINAL_SUCCESS | 0 |\n")
+    monkeypatch.setattr(runner, "LEDGER_PATH", ledger)
+    job = SimpleNamespace(state="DONE", error_result=None, labels={"team": "dataforge", "phase": "m8", "purpose": "m8-restore"}, job_type="query", query="CREATE TABLE destination CLONE source FOR SYSTEM_TIME AS OF timestamp")
+    class Client:
+        def get_job(self, job_id, **kwargs):
+            assert job_id == "exact"
+            return job
+    assert runner._recover_clone_job(Client(), "exact", "us-central1", "destination", "source", "timestamp") is job
+    job.state = "RUNNING"
+    with pytest.raises(runner.RestoreDrillError, match="does not prove"):
+        runner._recover_clone_job(Client(), "exact", "us-central1", "destination", "source", "timestamp")
