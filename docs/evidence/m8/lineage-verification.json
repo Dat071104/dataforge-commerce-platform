@@ -1,0 +1,9 @@
+{
+  "dag_id": "dataforge_daily_platform",
+  "dag_run_id": "manual__2026-12-10T13:54:49.554555+00:00",
+  "edge_count": 18,
+  "event_count": 21,
+  "fixture_namespace": "urn:dataforge:m8:ci_fixture",
+  "label": "CI_FIXTURE lineage",
+  "task_count": 10
+}
