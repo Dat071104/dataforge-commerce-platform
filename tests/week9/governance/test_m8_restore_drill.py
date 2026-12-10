@@ -296,3 +296,154 @@ def test_clone_recovers_from_settled_ledger_without_receipt_job_record(tmp_path,
     job.state = "RUNNING"
     with pytest.raises(runner.RestoreDrillError, match="does not prove"):
         runner._recover_clone_job(Client(), "exact", "us-central1", "destination", "source", "timestamp")
+
+
+@pytest.fixture
+def apply_crash_harness(tmp_path, monkeypatch):
+    """Run the full restore path with a durable fake server and ledger, no cloud."""
+    from google.api_core.exceptions import NotFound
+    from google.cloud import bigquery
+
+    from scripts import m8_restore_drill as runner
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 10, 12, tzinfo=timezone.utc)
+
+    def parse(value):
+        return FixedDatetime.fromisoformat(value.replace("Z", "+00:00"))
+    project = "p" + "x" * 4 + "z"
+    source_ref = f"{project}.{runner.SOURCE_DATASET}.{runner.SOURCE_TABLE}"
+    destination_ref = f"{project}.{runner.DESTINATION_DATASET}.{runner.DESTINATION_TABLE}"
+    source_time = parse("2026-12-10T02:03:40.664Z")
+    expiry = parse("2026-12-24T00:00:00Z")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"project_id": project, "location": runner.LOCATION, "m8_2_restore": {
+        "status": "FROZEN_BEFORE_CLONE", "destination_absent_at_freeze": True,
+        "destination_table": runner.DESTINATION_TABLE, "source_table": source_ref,
+        "destination_expiration_utc": expiry.isoformat(), "source_timestamp_utc": source_time.isoformat(),
+        "source_dataset_max_time_travel_hours": 168, "publication_copy_job_state": "DONE",
+        "destination_labels": runner.RESTORE_LABELS,
+    }}))
+    ledger = tmp_path / "ledger.md"
+    ledger.write_text("# ledger\n| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n| --- | --- | ---: | ---: | --- | ---: |\n")
+    receipt_path = tmp_path / "receipt.json"
+    field = SimpleNamespace(name="x", field_type="INTEGER", mode="NULLABLE", fields=[])
+    source = SimpleNamespace(schema=[field], created=parse("2026-12-07T11:57:34Z"), table_type="TABLE", num_bytes=1083)
+    destination = SimpleNamespace(
+        schema=[field], table_type="TABLE", labels=runner.RESTORE_LABELS, expires=expiry, num_bytes=1083,
+        clone_definition=SimpleNamespace(base_table_reference=SimpleNamespace(
+            project=project, dataset_id=runner.SOURCE_DATASET, table_id=runner.SOURCE_TABLE)),
+        to_api_repr=lambda: {"numTotalLogicalBytes": "1083", "numTotalPhysicalBytes": "2766"},
+    )
+    class Client:
+        job = None
+        submissions = 0
+        def get_table(self, name):
+            if name == source_ref:
+                return source
+            if name == destination_ref and self.job is not None:
+                return destination
+            raise NotFound("not present")
+        def query(self, sql, **kwargs):
+            self.submissions += 1
+            assert self.submissions == 1 and sql.startswith("CREATE TABLE")
+            self.job = SimpleNamespace(
+                job_id=kwargs["job_id"], state="DONE", error_result=None,
+                labels={"team": "dataforge", "phase": "m8", "purpose": "m8-restore"},
+                job_type="query", query=sql, created=parse("2026-12-10T08:20:23.132Z"),
+                started=parse("2026-12-10T08:20:23.421Z"), ended=parse("2026-12-10T08:20:24.194Z"),
+                total_bytes_billed=0, total_bytes_processed=0, result=lambda **kw: [],
+            )
+            return self.job
+        def get_job(self, job_id, **kwargs):
+            assert self.job is not None and job_id == self.job.job_id
+            return self.job
+    client = Client()
+    parity = SimpleNamespace(job_id="parity", ended=parse("2026-12-10T08:20:28.626Z"))
+    monkeypatch.setattr(runner, "datetime", FixedDatetime)
+    monkeypatch.setattr(runner, "M8_FREEZE_PATH", manifest)
+    monkeypatch.setattr(runner, "LEDGER_PATH", ledger)
+    monkeypatch.setattr(runner, "RESTORE_RECEIPT_PATH", receipt_path)
+    monkeypatch.setattr(runner, "_assert_outside_p3", lambda: 600000)
+    monkeypatch.setattr(bigquery, "Client", lambda **kw: client)
+    monkeypatch.setattr(runner, "_reuse_recorded_read_query", lambda *a, **kw: (
+        [{"row_count": 24, "multiset_sha256": "fixture-hash"}], parity))
+    return SimpleNamespace(runner=runner, client=client, receipt=receipt_path,
+                           source=source_ref, destination=destination_ref, timestamp=source_time)
+
+
+@pytest.mark.parametrize("write_boundary", range(1, 6))
+def test_apply_resumes_after_each_receipt_write_boundary(apply_crash_harness, monkeypatch, write_boundary):
+    h = apply_crash_harness
+    original_write = h.runner._write_json
+    writes = []
+    class SimulatedDeath(BaseException):
+        pass
+    def crash_after_write(path, value):
+        original_write(path, value)
+        if path == h.receipt:
+            writes.append(value.copy())
+            if len(writes) == write_boundary:
+                raise SimulatedDeath()
+    monkeypatch.setattr(h.runner, "_write_json", crash_after_write)
+    with pytest.raises(SimulatedDeath):
+        h.runner._apply()
+    monkeypatch.setattr(h.runner, "_write_json", original_write)
+    if write_boundary == 1:
+        # ID persisted but no submission occurred: conservatively refuse a second CREATE.
+        with pytest.raises(RestoreDrillError, match="already recorded"):
+            h.runner._apply()
+        assert h.client.submissions == 0
+        return
+    h.runner._apply()
+    receipt = h.runner._read_json(h.receipt)
+    assert receipt["status"] == "RESTORED_AND_VERIFIED"
+    assert h.client.submissions == 1
+    assert receipt["submitted_at_utc"] == "2026-12-10T08:20:23.132000Z"
+    assert receipt["clone_started_at_utc"] == "2026-12-10T08:20:23.421000Z"
+    assert receipt["clone_ended_at_utc"] == "2026-12-10T08:20:24.194000Z"
+    assert receipt["restore_rto_seconds"] == 5.494
+
+
+@pytest.mark.parametrize("missing", [
+    ("submitted_at_utc",), ("clone_started_at_utc",), ("clone_ended_at_utc",),
+    ("submitted_at_utc", "clone_started_at_utc"), ("submitted_at_utc", "clone_ended_at_utc"),
+    ("clone_started_at_utc", "clone_ended_at_utc"),
+    ("submitted_at_utc", "clone_started_at_utc", "clone_ended_at_utc"),
+])
+def test_apply_recovers_each_missing_legacy_timestamp(apply_crash_harness, missing):
+    h = apply_crash_harness
+    h.runner._apply()
+    receipt = h.runner._read_json(h.receipt)
+    for key in missing:
+        receipt.pop(key)
+    h.runner._write_json(h.receipt, receipt)
+    h.runner._apply()
+    receipt = h.runner._read_json(h.receipt)
+    assert receipt["status"] == "RESTORED_AND_VERIFIED"
+    assert all(receipt.get(key) for key in ("submitted_at_utc", "clone_started_at_utc", "clone_ended_at_utc"))
+    assert h.client.submissions == 1
+
+
+@pytest.mark.parametrize("invalid", ["contradictory", "missing", "naive", "out_of_order"])
+def test_apply_rejects_invalid_terminal_job_timestamps(apply_crash_harness, invalid):
+    h = apply_crash_harness
+    h.runner._apply()
+    if invalid == "contradictory":
+        receipt = h.runner._read_json(h.receipt)
+        receipt["clone_started_at_utc"] = "2026-12-10T08:20:23Z"
+        h.runner._write_json(h.receipt, receipt)
+    elif invalid == "missing":
+        h.client.job.started = None
+    elif invalid == "naive":
+        h.client.job.started = h.client.job.started.replace(tzinfo=None)
+    else:
+        h.client.job.started = h.client.job.ended.replace(year=2027)
+        receipt = h.runner._read_json(h.receipt)
+        receipt.pop("clone_started_at_utc")
+        h.runner._write_json(h.receipt, receipt)
+    with pytest.raises(RestoreDrillError):
+        h.runner._apply()
+    assert h.client.submissions == 1
