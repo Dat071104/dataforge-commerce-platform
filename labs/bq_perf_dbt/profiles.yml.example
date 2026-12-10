@@ -1,0 +1,14 @@
+m6_bq_perf:
+  target: m6_perf
+  outputs:
+    m6_perf:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('DBT_DATAFORGE_PROJECT_ID') }}"
+      dataset: m6_perf
+      location: us-central1
+      threads: 1
+      priority: interactive
+      maximum_bytes_billed: 21474836480
+      job_execution_timeout_seconds: 900
+      job_retries: 0

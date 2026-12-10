@@ -1,0 +1,49 @@
+{
+  "app_id": "local-1796829162376",
+  "skew_stage": {
+    "stage_id": 58,
+    "attempt": 0,
+    "name": "collect at /workspace/labs/spark_depth/experiments.py:131",
+    "task_count": 96,
+    "task_duration_median_ms": 230.5,
+    "task_duration_max_ms": 6263,
+    "max_to_median_ratio": 27.17,
+    "job_ids": [
+      23,
+      22
+    ],
+    "group_id": "m6-skew-default_no_aqe-timed-0-6c2aecdf"
+  },
+  "captures": [
+    {
+      "file": "jobs_REAL.png",
+      "bytes": 325581
+    },
+    {
+      "file": "stages_REAL.png",
+      "bytes": 292143
+    },
+    {
+      "file": "sql_plan_REAL.png",
+      "bytes": 182310
+    },
+    {
+      "file": "executors_REAL.png",
+      "bytes": 97353
+    },
+    {
+      "file": "skewed_task_REAL.png",
+      "bytes": 199769
+    },
+    {
+      "file": "sql_plan_aqe_REAL.png",
+      "bytes": 194260
+    }
+  ],
+  "host_redaction_applied": true,
+  "sql_id": 8,
+  "aqe_sql_id": 9,
+  "sql_selection": "receipt SQL execution IDs, timed repetition 0",
+  "group_id": "m6-skew-default_no_aqe-timed-0-6c2aecdf",
+  "aqe_group_id": "m6-skew-aqe_skew-timed-0-d53ccdb3"
+}
