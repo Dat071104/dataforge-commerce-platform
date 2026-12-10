@@ -391,22 +391,25 @@ def test_t2_restart_replays_uncheckpointed_sink_batch_without_duplicates():
     pause_path = control / "pause_after_sink"
     applied_path = control / "sink_applied.json"
     pause_path.parent.mkdir(parents=True, exist_ok=True)
-    pause_path.write_text("pause", encoding="utf-8")
-    applied_path.unlink(missing_ok=True)
-
     order_id = f"w8-{RUN_ID}-t2-restart"
-    _insert_order(order_id, amount="51.00")
-    _wait_until(
-        lambda: applied_path.exists() and any(
-            row.get("order_id") == order_id for row in _get_json("/tables/silver")
-        ),
-        "silver commit before the Spark checkpoint",
-        timeout=60,
-    )
-
-    _compose("kill", "--signal", "SIGKILL", "spark")
-    pause_path.unlink(missing_ok=True)
+    pause_path.write_text(order_id, encoding="utf-8")
     applied_path.unlink(missing_ok=True)
+
+    try:
+        _insert_order(order_id, amount="51.00")
+        _wait_until(
+            lambda: applied_path.exists() and json.loads(
+                applied_path.read_text(encoding="utf-8")
+            ).get("order_id") == order_id and any(
+                row.get("order_id") == order_id for row in _get_json("/tables/silver")
+            ),
+            "silver commit before the Spark checkpoint",
+            timeout=60,
+        )
+        _compose("kill", "--signal", "SIGKILL", "spark")
+    finally:
+        pause_path.unlink(missing_ok=True)
+        applied_path.unlink(missing_ok=True)
     _compose("up", "--detach", "--wait", "--wait-timeout", "180", "spark")
     _wait_for_silver_row(order_id, timeout=120)
     parity = _wait_for_source_parity(timeout=60)

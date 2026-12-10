@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -219,13 +220,17 @@ def _gold_test_event_schema() -> Any:
     )
 
 
-def _wait_if_paused(state_dir: Path, batch_id: int) -> None:
+def _wait_if_paused(state_dir: Path, batch_id: int, contains_order: Callable[[str], bool]) -> None:
     pause = state_dir / "control" / "pause_after_sink"
-    if not pause.exists():
+    try:
+        target = pause.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return
+    if not target or not contains_order(target):
         return
     _write_json(
         state_dir / "control" / "sink_applied.json",
-        {"batch_id": int(batch_id), "applied_at": datetime.now(UTC).isoformat()},
+        {"batch_id": int(batch_id), "order_id": target, "applied_at": datetime.now(UTC).isoformat()},
     )
     LOGGER.warning("Test pause after sink commit for Spark batch %s", batch_id)
     while pause.exists():
@@ -628,7 +633,11 @@ def run_streaming_app() -> None:
                 order_prefix=latency_prefix,
                 receipt_path=latency_receipt,
             )
-        _wait_if_paused(state_dir, int(batch_id))
+        _wait_if_paused(
+            state_dir,
+            int(batch_id),
+            lambda target: not batch_df.filter(batch_df["order_id"] == target).limit(1).rdd.isEmpty(),
+        )
 
     def apply_gold_batch(batch_df: Any, _batch_id: int) -> None:
         merge_gold_revenue_batch(
