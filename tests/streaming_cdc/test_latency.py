@@ -9,6 +9,7 @@ from labs.streaming_cdc.late_data import (
 )
 from labs.streaming_cdc.latency import (
     calculate_consumer_lag,
+    normalize_trigger_interval,
     parse_spark_end_offsets,
     percentile_nearest_rank,
     summarize_lag_samples,
@@ -38,6 +39,13 @@ def test_nearest_rank_percentiles_and_latency_window_are_deterministic():
         },
     }
     assert percentile_nearest_rank([5, 1, 3], 0.5) == 3.0
+
+
+def test_compact_trigger_tokens_expand_to_spark_intervals():
+    assert normalize_trigger_interval("1s") == "1 second"
+    assert normalize_trigger_interval("3s") == "3 seconds"
+    with pytest.raises(ValueError, match="trigger interval"):
+        normalize_trigger_interval("garbage")
 
 
 def test_latency_summary_rejects_empty_or_negative_samples():

@@ -1,11 +1,11 @@
 # M7.2 resume state
 
 batch: RUN_M7
-current: M7.2 / Step 1 / substep 1.1 (commit and ship startup fix, then rerun control)
+current: M7.2 / Step 1 / substep 1.1 (commit trigger-token fix, refresh VM bundle, retry control)
 attempt: 1/3
-last: PASS — VM Docker/Compose is installed; IAP SSH and project-key hash are verified. Fixture suite passed (63 passed, 2 opt-in skips, 0 failed). Control attempt 3 failed before workload: cold Docker pulls (including the pinned Kafka base image) exceeded the default 180s Compose wait; cleanup removed the partial stack and no workload rows/receipt exist. Startup fixes now pre-pull/build images and allow a bounded 600s component wait under the 900s total budget.
+last: PASS — fixture suite passed and startup budget/prebuild fixes are in place. Control attempt 4 rejected Spark interval token `1s`, then safely tore down; no workload rows or receipt. Added a helper mapping compact tokens to `1 second`/`3 seconds` plus tests. Current source has not yet reached the VM.
 parked: none
-next: commit the startup fix, refresh the bundle/VM checkout, install the fresh host venv, rerun fixture gate, then start a new control. O7 GitHub push/PR remains parked.
+next: commit and ship the tested interval-token fix, verify no prior receipt/process, then run the control with a new unique run ID. Keep GitHub push/PR parked per O7.
 
 PR: not created; base will be `main`
 cloud: `m7-stream-20261210` running since 10:23 ICT; two approved firewall rules remain; cumulative use about 1.46/12 VM-hours; VM budget 2/4.

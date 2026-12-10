@@ -22,7 +22,6 @@ if [[ ! "$max_offsets" =~ ^[0-9]+$ || "$max_offsets" -le 0 ]]; then
   echo "max offsets must be a positive integer" >&2
   exit 2
 fi
-
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 if [[ -n "${PYTHON:-}" ]]; then
@@ -32,6 +31,7 @@ elif [[ -x "$HOME/.venvs/dataforge-m7-py311/bin/python" ]]; then
 else
   python_bin="python3"
 fi
+trigger_interval="$("$python_bin" -c 'import sys; from labs.streaming_cdc.latency import normalize_trigger_interval; print(normalize_trigger_interval(sys.argv[1]))' "$trigger_interval")"
 
 prefix="m7-${run_id}"
 visibility_file="labs/streaming_cdc/_state/${run_id}-visibility.jsonl"

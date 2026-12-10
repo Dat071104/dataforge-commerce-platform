@@ -33,6 +33,14 @@ def percentile_nearest_rank(values: Iterable[float], percentile: float) -> float
     return ordered[rank - 1]
 
 
+def normalize_trigger_interval(value: str) -> str:
+    """Map compact CLI tokens to Spark's documented human-readable intervals."""
+    normalized = {"1s": "1 second", "3s": "3 seconds"}.get(value, value)
+    if normalized not in {"1 second", "3 seconds"}:
+        raise ValueError("trigger interval must be 1 second or 3 seconds")
+    return normalized
+
+
 def summarize_latency_samples(
     samples: Iterable[Mapping[str, Any]], *, start_ms: int, end_ms: int
 ) -> dict[str, Any]:
