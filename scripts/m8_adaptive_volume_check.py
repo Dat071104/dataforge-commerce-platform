@@ -88,6 +88,7 @@ def run_live_check() -> dict[str, object]:
             mappings,
             domain=domain,
             tested_date=tested_date + timedelta(days=1),
+            as_of_utc=now,
             window_days=1,
         ).get(tested_date)
         if tested_observation is None:
@@ -103,6 +104,7 @@ def run_live_check() -> dict[str, object]:
                 domain=domain,
                 tested_date=tested_date,
                 observed_value=tested_observation,
+                as_of_utc=now,
                 window_days=window_days,
                 min_observations=7,
                 k=3.5,

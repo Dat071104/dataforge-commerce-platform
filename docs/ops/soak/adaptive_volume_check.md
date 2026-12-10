@@ -6,6 +6,8 @@ The check is advisory and is not deployed into the live M5 DAG or any gate. For 
 
 The default baseline is the 28 elapsed dates before the tested date. Missing days are listed and are not imputed as zero. At least seven valid, distinct prior dates are required; otherwise the result is `INSUFFICIENT_BASELINE`. The tested date is always excluded from its own baseline. Metrics are `commerce_orders` for commerce and `weather_rows` for weather.
 
+Both baseline and tested-day selection use the same fixed, timezone-aware execution cutoff. A row whose completion time is after that cutoff is excluded before duplicate selection. Retrospective fixtures supply their own explicit cutoff.
+
 For a sufficient baseline, the advisory band is `median ± 3.5 × max(MAD, 1.0)`, clipped at zero on the lower bound. MAD is the raw median absolute deviation. The scale floor handles constant or zero-MAD histories without division by zero. A tested value outside the band yields `OUTSIDE_RANGE`; it does not fail a run, page an operator, promote a gate, or change configuration.
 
 ## Pre-run expectation

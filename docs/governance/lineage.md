@@ -25,6 +25,8 @@ Every fixture dataset uses the namespace `urn:dataforge:m8:ci_fixture`. A custom
 
 Airflow's `dags test` starts the DAG run in the running state and emits a DAG COMPLETE event but no DAG START in this fixture. The verifier requires that DAG COMPLETE and both lifecycle events for every task; it does not manufacture a DAG START.
 
+The verifier binds each task facet to its expected OpenLineage job namespace and name, requires a unique run ID per task, and compares the DAG run ID against the CI fixture database. The committed capture predates this verifier-only strengthening; the events and image were not replaced.
+
 ## Isolated image and workflow
 
 The separate CI image uses the reviewed Airflow 3.4.0 / Python 3.11 base digest. The OpenLineage provider lock pins provider 2.21.0 and the versions aligned to the Airflow 3.4.0 Python 3.11 constraints. The image runs `pip check` and import/runtime assertions. It does not modify or deploy the M5 image.

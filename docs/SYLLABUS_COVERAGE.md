@@ -1,6 +1,6 @@
 # Canonical syllabus coverage · Weeks 1–9
 
-This matrix records the canonical W1-W9 coverage rows. The 18/11 report counts 56 IDs; W8-05 was added as NOT_RUN on 2026-12-01, bringing this table to 57 rows. Snapshot updated 2026-12-10. M8.1 evidence is present on the local branch but is not yet integrated; the trusted GitHub PR/CI gate is pending network restoration.
+This matrix records the canonical W1-W9 coverage rows. The 18/11 report counts 56 IDs; W8-05 was added as NOT_RUN on 2026-12-01, bringing this table to 57 rows. Snapshot updated 2026-12-10. M8.1 and M8.2 evidence is under review and has not yet been integrated into main.
 
 ## Status definitions and count
 

@@ -106,3 +106,91 @@ def test_storage_byte_parser_keeps_physical_bytes_separate_when_available() -> N
 
     table_without_physical = SimpleNamespace(to_api_repr=lambda: {"numBytes": "1083"})
     assert _table_storage_bytes(table_without_physical) == (1083, None)
+
+
+def test_shared_ledger_formats_and_unresolved_reservation(tmp_path, monkeypatch) -> None:
+    from scripts import m8_restore_drill as runner
+    ledger = tmp_path / "ledger.md"
+    monkeypatch.setattr(runner, "LEDGER_PATH", ledger)
+    monkeypatch.setattr(runner, "_assert_outside_p3", lambda: 600000)
+    ledger.write_text("# ledger\n| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n| --- | --- | ---: | ---: | --- | ---: |\n| old | m8-restore | 10 | 7 | DONE |\n| new | m8-restore | 20 | 12 | TERMINAL_SUCCESS | 0 |\n| pending | m8-restore | 50 | PENDING | TERMINAL_UNKNOWN | 50 |\n")
+    assert runner._current_ledger_bytes() == 69
+    with pytest.raises(Exception, match="unresolved"):
+        runner._new_job_config(SimpleNamespace(), purpose="m8-restore", dry_run=False, query_parameters=[])
+    ledger.write_text(ledger.read_text() + "| malformed | bad |\n")
+    with pytest.raises(Exception, match="malformed"):
+        runner._current_ledger_bytes()
+
+
+def test_unknown_job_blocks_next_query_and_reconciles_without_resubmission(tmp_path, monkeypatch) -> None:
+    from dataforge.privacy import bigquery_jobs
+    from scripts import m8_restore_drill as runner
+    ledger = tmp_path / "ledger.md"
+    ledger.write_text("# ledger\n| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n| --- | --- | ---: | ---: | --- | ---: |\n")
+    monkeypatch.setattr(runner, "LEDGER_PATH", ledger)
+    monkeypatch.setattr(runner, "RESTORE_RECEIPT_PATH", tmp_path / "receipt.json")
+    monkeypatch.setattr(runner, "_assert_outside_p3", lambda: 600000)
+    clock = SimpleNamespace(value=0.0)
+    def sleep(seconds):
+        clock.value += seconds
+    original = bigquery_jobs.settle_m8_query
+    monkeypatch.setattr(runner, "settle_m8_query", lambda *a, **kw: original(*a, **{**kw, "drain_timeout_seconds": 2, "sleep_fn": sleep, "monotonic_fn": lambda: clock.value}))
+    job = SimpleNamespace(job_id="", state="RUNNING", labels={"team": "dataforge", "phase": "m8", "purpose": "m8-restore-verify"}, created=None, started=None, ended=None, total_bytes_billed=None, error_result=None, total_bytes_processed=0)
+    def result(**kwargs):
+        raise TimeoutError()
+    job.result = result
+    class Client:
+        submissions = 0
+        def query(self, sql, **kwargs):
+            self.submissions += 1
+            job.job_id = kwargs["job_id"]
+            return job
+        def get_job(self, job_id, **kwargs):
+            assert job_id == job.job_id
+            return job
+        def cancel_job(self, *args, **kwargs):
+            return True
+    client = Client()
+    config = SimpleNamespace(maximum_bytes_billed=500, job_timeout_ms=100000)
+    with pytest.raises(runner.RestoreDrillError, match="not settled"):
+        runner._submit_settled(client, sql="SELECT 1", config=config, purpose="m8-restore-verify", location="us-central1", estimated=10)
+    assert client.submissions == 1 and runner._current_ledger_bytes() == 500
+    with pytest.raises(Exception, match="unresolved"):
+        runner._submit_settled(client, sql="SELECT 1", config=config, purpose="m8-restore-verify", location="us-central1", estimated=10)
+    job.state = "DONE"
+    job.total_bytes_billed = 3
+    runner._reconcile_restore_jobs(client, "us-central1")
+    assert client.submissions == 1 and runner._current_ledger_bytes() == 3
+
+
+def test_lost_submission_response_recovers_exact_job_id(tmp_path, monkeypatch) -> None:
+    from scripts import m8_restore_drill as runner
+    ledger = tmp_path / "ledger.md"
+    ledger.write_text("# ledger\n| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n| --- | --- | ---: | ---: | --- | ---: |\n")
+    monkeypatch.setattr(runner, "LEDGER_PATH", ledger)
+    monkeypatch.setattr(runner, "RESTORE_RECEIPT_PATH", tmp_path / "receipt.json")
+    monkeypatch.setattr(runner, "_assert_outside_p3", lambda: 600000)
+    class Client:
+        count = 0
+        job = None
+        def query(self, sql, **kwargs):
+            self.count += 1
+            self.job = SimpleNamespace(job_id=kwargs["job_id"], state="DONE", labels={"team": "dataforge", "phase": "m8", "purpose": "m8-restore-verify"}, created=None, started=None, ended=None, total_bytes_billed=20, total_bytes_processed=10, error_result=None, result=lambda **kw: [{"ok": True}])
+            raise TimeoutError("response lost")
+        def get_job(self, job_id, **kwargs):
+            assert job_id == self.job.job_id
+            return self.job
+    client = Client()
+    rows, job = runner._submit_settled(client, sql="SELECT 1", config=SimpleNamespace(maximum_bytes_billed=500, job_timeout_ms=100000), purpose="m8-restore-verify", location="us-central1", estimated=10)
+    assert rows == [{"ok": True}] and job is client.job and client.count == 1
+    assert runner._current_ledger_bytes() == 20
+
+
+def test_exhausted_shared_six_column_ledger_refuses_admission(tmp_path, monkeypatch) -> None:
+    from scripts import m8_restore_drill as runner
+    ledger = tmp_path / "ledger.md"
+    ledger.write_text(f"# ledger\n| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n| --- | --- | ---: | ---: | --- | ---: |\n| old | m8-restore | 10 | {runner.CUMULATIVE_BYTES} | DONE | 0 |\n")
+    monkeypatch.setattr(runner, "LEDGER_PATH", ledger)
+    monkeypatch.setattr(runner, "_assert_outside_p3", lambda: 600000)
+    with pytest.raises(runner.RestoreDrillError, match="exhausted"):
+        runner._new_job_config(SimpleNamespace(), purpose="m8-restore", dry_run=False, query_parameters=[])

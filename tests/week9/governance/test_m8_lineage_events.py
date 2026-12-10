@@ -45,14 +45,14 @@ def test_verifier_requires_all_daily_task_edges_and_matching_run_ids() -> None:
     events = [_event("COMPLETE")]
     for task_id in TASK_DATASETS:
         events.extend((_event("START", task_id), _event("COMPLETE", task_id)))
-    summary = _verify_events(events)
+    summary = _verify_events(events, expected_dag_run_id=DAG_RUN_ID)
     assert summary["dag_id"] == DAG_ID
     assert summary["dag_run_id"] == DAG_RUN_ID
     assert summary["task_count"] == len(TASK_DATASETS)
     assert summary["edge_count"] > 0
     assert summary["label"] == "CI_FIXTURE lineage"
     with pytest.raises(ValueError, match="DAG run lacks a COMPLETE"):
-        _verify_events(events[1:])
+        _verify_events(events[1:], expected_dag_run_id=DAG_RUN_ID)
 
 
 def test_sanitizer_drops_unapproved_facet_fields_and_keeps_fixture_ids() -> None:
@@ -76,4 +76,28 @@ def test_task_lifecycle_requires_the_same_openlineage_run_id() -> None:
         events.extend((_event("START", task_id), _event("COMPLETE", task_id)))
     events[2]["run"]["runId"] = "different-run"
     with pytest.raises(ValueError, match="tasks lack START/COMPLETE"):
-        _verify_events(events)
+        _verify_events(events, expected_dag_run_id=DAG_RUN_ID)
+
+@pytest.mark.parametrize("mutate", ["job_name", "namespace", "shared_run", "facet"])
+def test_verifier_rejects_mismatched_job_identities(mutate: str) -> None:
+    events = [_event("COMPLETE")]
+    for task_id in TASK_DATASETS:
+        events.extend((_event("START", task_id), _event("COMPLETE", task_id)))
+    if mutate == "job_name":
+        events[1]["job"]["name"] = "wrong"
+    elif mutate == "namespace":
+        events[1]["job"]["namespace"] = "wrong"
+    elif mutate == "shared_run":
+        events[3]["run"]["runId"] = events[1]["run"]["runId"]
+    else:
+        events[1]["run"]["facets"]["airflow"]["task"]["task_id"] = "wrong"
+    with pytest.raises(ValueError):
+        _verify_events(events, expected_dag_run_id=DAG_RUN_ID)
+
+
+def test_verifier_rejects_consistent_but_wrong_dag_run() -> None:
+    events = [_event("COMPLETE")]
+    for task_id in TASK_DATASETS:
+        events.extend((_event("START", task_id), _event("COMPLETE", task_id)))
+    with pytest.raises(ValueError, match="expected DAG run"):
+        _verify_events(events, expected_dag_run_id="different-actual-run")
