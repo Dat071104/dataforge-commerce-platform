@@ -1,0 +1,4352 @@
+{
+  "phase": "M6.2",
+  "created_at_utc": "2026-12-09T07:50:35.761446+00:00",
+  "dataset": {
+    "dataset_id": "m6_perf",
+    "location": "us-central1",
+    "labels": {
+      "team": "dataforge",
+      "phase": "m6",
+      "project": "dataforge",
+      "managed_by": "codex",
+      "purpose": "m6-perf",
+      "ttl": "2026-12-23"
+    },
+    "default_table_expiration_days": 14
+  },
+  "source": {
+    "dataset_id": "m3_dev",
+    "fact_table": "fct_order_line",
+    "row_count": 20202632,
+    "logical_bytes": 9726158758,
+    "manifest_source_schema": [
+      "order_item_id",
+      "order_id",
+      "order_date_key",
+      "order_date",
+      "customer_key",
+      "product_key",
+      "province_key",
+      "junk_flags_key",
+      "customer_id",
+      "product_id",
+      "province_id",
+      "order_status",
+      "is_deleted",
+      "quantity",
+      "unit_price",
+      "discount_pct",
+      "gross_item_value",
+      "discount_amount",
+      "net_order_value",
+      "fulfilled_sales_proxy",
+      "fulfilled_cogs_proxy",
+      "gross_margin_proxy"
+    ]
+  },
+  "protocol": {
+    "table_variants": {
+      "unpartitioned": "fct_order_line_unpartitioned",
+      "partitioned": "fct_order_line_part",
+      "partitioned_clustered": "fct_order_line_part_clust"
+    },
+    "query_repetitions": 3,
+    "use_query_cache": false,
+    "maximum_bytes_billed_per_query": 21474836480,
+    "cumulative_bytes_billed_cap": 214748364800,
+    "job_labels": {
+      "team": "dataforge",
+      "phase": "m6"
+    }
+  },
+  "ctas": {
+    "captured_at_utc": "2026-12-09T07:05:59.401429+00:00",
+    "source_row_count": 20202632,
+    "ctas_dry_run_total_bytes": 29178476274,
+    "variants": {
+      "unpartitioned": {
+        "table": "fct_order_line_unpartitioned",
+        "row_count": 20202632,
+        "logical_bytes": 9726158758,
+        "partition_field": null,
+        "cluster_fields": [],
+        "labels": {
+          "phase": "m6",
+          "managed_by": "codex",
+          "purpose": "m6-perf",
+          "project": "dataforge",
+          "team": "dataforge",
+          "ttl": "2026-12-23"
+        },
+        "job_id": "m6p2_ctas_unpartitioned_v1",
+        "dry_run_bytes": 9726158758
+      },
+      "partitioned": {
+        "table": "fct_order_line_part",
+        "row_count": 20202632,
+        "logical_bytes": 9726158758,
+        "partition_field": "order_date",
+        "cluster_fields": [],
+        "labels": {
+          "phase": "m6",
+          "managed_by": "codex",
+          "purpose": "m6-perf",
+          "project": "dataforge",
+          "team": "dataforge",
+          "ttl": "2026-12-23"
+        },
+        "job_id": "m6p2_ctas_partitioned_v1",
+        "dry_run_bytes": 9726158758
+      },
+      "partitioned_clustered": {
+        "table": "fct_order_line_part_clust",
+        "row_count": 20202632,
+        "logical_bytes": 9726158758,
+        "partition_field": "order_date",
+        "cluster_fields": [
+          "product_id",
+          "customer_id"
+        ],
+        "labels": {
+          "phase": "m6",
+          "managed_by": "codex",
+          "purpose": "m6-perf",
+          "project": "dataforge",
+          "team": "dataforge",
+          "ttl": "2026-12-23"
+        },
+        "job_id": "m6p2_ctas_partitioned_clustered_v1",
+        "dry_run_bytes": 9726158758
+      }
+    }
+  },
+  "sample_point_lookup": {
+    "job_id": "m6p2_sample_point_lookup_v1",
+    "dry_run_bytes": 9841832,
+    "result_row_count": 1,
+    "sample_parameters_redacted": true
+  },
+  "dry_run_plan": {
+    "captured_at_utc": "2026-12-09T07:07:11.130548+00:00",
+    "query_repetitions": 3,
+    "use_query_cache": false,
+    "maximum_bytes_billed_per_query": 21474836480,
+    "ctas_and_sample_billed_bytes_already_recorded": 29190258688,
+    "query_runs_planned_dry_run_bytes": 19625881044,
+    "dbt_full_refresh_dry_run_bytes": 4675500758,
+    "dbt_incremental_dry_run_bytes": 21359688,
+    "dbt_runs_planned_dry_run_bytes": 14090581338,
+    "safety_reserve_bytes": 2147483648,
+    "projected_total_after_planned_runs": 65054204718,
+    "cumulative_cap_bytes": 214748364800,
+    "variants": {
+      "unpartitioned": {
+        "q1_point_lookup": {
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "dry_run_bytes": 969726336
+        },
+        "q2_date_range": {
+          "description": "Seven-day date-range scan aggregated by province.",
+          "dry_run_bytes": 572951066
+        },
+        "q3_cluster_filter": {
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "dry_run_bytes": 666686856
+        },
+        "q4_monthly_aggregate": {
+          "description": "Thirty-day monthly/status aggregate.",
+          "dry_run_bytes": 708507516
+        },
+        "q5_dimension_join": {
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "dry_run_bytes": 3187859310
+        }
+      },
+      "partitioned": {
+        "q1_point_lookup": {
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "dry_run_bytes": 1180656
+        },
+        "q2_date_range": {
+          "description": "Seven-day date-range scan aggregated by province.",
+          "dry_run_bytes": 6343414
+        },
+        "q3_cluster_filter": {
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "dry_run_bytes": 81855576
+        },
+        "q4_monthly_aggregate": {
+          "description": "Thirty-day monthly/status aggregate.",
+          "dry_run_bytes": 29076168
+        },
+        "q5_dimension_join": {
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "dry_run_bytes": 99658818
+        }
+      },
+      "partitioned_clustered": {
+        "q1_point_lookup": {
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "dry_run_bytes": 1180656
+        },
+        "q2_date_range": {
+          "description": "Seven-day date-range scan aggregated by province.",
+          "dry_run_bytes": 6343414
+        },
+        "q3_cluster_filter": {
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "dry_run_bytes": 81855576
+        },
+        "q4_monthly_aggregate": {
+          "description": "Thirty-day monthly/status aggregate.",
+          "dry_run_bytes": 29076168
+        },
+        "q5_dimension_join": {
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "dry_run_bytes": 99658818
+        }
+      }
+    }
+  },
+  "queries": [
+    {
+      "variant": "unpartitioned",
+      "table": "fct_order_line_unpartitioned",
+      "query": "q1_point_lookup",
+      "dry_run_bytes": 969726336,
+      "n": 3,
+      "median_bytes_billed": 969932800,
+      "p95_bytes_billed": 969932800,
+      "median_slot_ms": 4129,
+      "p95_slot_ms": 4188,
+      "median_elapsed_ms": 706,
+      "p95_elapsed_ms": 771,
+      "runs": [
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 1,
+          "job_id": "m6p2_q1_point_lookup_unpartitioned_r1",
+          "dry_run_bytes": 969726336,
+          "api_total_bytes_billed": 969932800,
+          "api_total_slot_ms": 3294,
+          "api_elapsed_ms": 706,
+          "result_row_count": 1,
+          "total_bytes_processed": 969726336,
+          "total_bytes_billed": 969932800,
+          "total_slot_ms": 3294,
+          "elapsed_ms": 706,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 2,
+          "job_id": "m6p2_q1_point_lookup_unpartitioned_r2",
+          "dry_run_bytes": 969726336,
+          "api_total_bytes_billed": 969932800,
+          "api_total_slot_ms": 4129,
+          "api_elapsed_ms": 535,
+          "result_row_count": 1,
+          "total_bytes_processed": 969726336,
+          "total_bytes_billed": 969932800,
+          "total_slot_ms": 4129,
+          "elapsed_ms": 535,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 3,
+          "job_id": "m6p2_q1_point_lookup_unpartitioned_r3",
+          "dry_run_bytes": 969726336,
+          "api_total_bytes_billed": 969932800,
+          "api_total_slot_ms": 4188,
+          "api_elapsed_ms": 771,
+          "result_row_count": 1,
+          "total_bytes_processed": 969726336,
+          "total_bytes_billed": 969932800,
+          "total_slot_ms": 4188,
+          "elapsed_ms": 771,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "unpartitioned",
+      "table": "fct_order_line_unpartitioned",
+      "query": "q2_date_range",
+      "dry_run_bytes": 572951066,
+      "n": 3,
+      "median_bytes_billed": 573571072,
+      "p95_bytes_billed": 573571072,
+      "median_slot_ms": 2727,
+      "p95_slot_ms": 4023,
+      "median_elapsed_ms": 278,
+      "p95_elapsed_ms": 634,
+      "runs": [
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 1,
+          "job_id": "m6p2_q2_date_range_unpartitioned_r1",
+          "dry_run_bytes": 572951066,
+          "api_total_bytes_billed": 573571072,
+          "api_total_slot_ms": 2727,
+          "api_elapsed_ms": 278,
+          "result_row_count": 8,
+          "total_bytes_processed": 572951066,
+          "total_bytes_billed": 573571072,
+          "total_slot_ms": 2727,
+          "elapsed_ms": 278,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 2,
+          "job_id": "m6p2_q2_date_range_unpartitioned_r2",
+          "dry_run_bytes": 572951066,
+          "api_total_bytes_billed": 573571072,
+          "api_total_slot_ms": 2163,
+          "api_elapsed_ms": 634,
+          "result_row_count": 8,
+          "total_bytes_processed": 572951066,
+          "total_bytes_billed": 573571072,
+          "total_slot_ms": 2163,
+          "elapsed_ms": 634,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 3,
+          "job_id": "m6p2_q2_date_range_unpartitioned_r3",
+          "dry_run_bytes": 572951066,
+          "api_total_bytes_billed": 573571072,
+          "api_total_slot_ms": 4023,
+          "api_elapsed_ms": 249,
+          "result_row_count": 8,
+          "total_bytes_processed": 572951066,
+          "total_bytes_billed": 573571072,
+          "total_slot_ms": 4023,
+          "elapsed_ms": 249,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "unpartitioned",
+      "table": "fct_order_line_unpartitioned",
+      "query": "q3_cluster_filter",
+      "dry_run_bytes": 666686856,
+      "n": 3,
+      "median_bytes_billed": 666894336,
+      "p95_bytes_billed": 666894336,
+      "median_slot_ms": 3342,
+      "p95_slot_ms": 3652,
+      "median_elapsed_ms": 234,
+      "p95_elapsed_ms": 340,
+      "runs": [
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 1,
+          "job_id": "m6p2_q3_cluster_filter_unpartitioned_r1",
+          "dry_run_bytes": 666686856,
+          "api_total_bytes_billed": 666894336,
+          "api_total_slot_ms": 3652,
+          "api_elapsed_ms": 340,
+          "result_row_count": 1,
+          "total_bytes_processed": 666686856,
+          "total_bytes_billed": 666894336,
+          "total_slot_ms": 3652,
+          "elapsed_ms": 340,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 2,
+          "job_id": "m6p2_q3_cluster_filter_unpartitioned_r2",
+          "dry_run_bytes": 666686856,
+          "api_total_bytes_billed": 666894336,
+          "api_total_slot_ms": 1563,
+          "api_elapsed_ms": 234,
+          "result_row_count": 1,
+          "total_bytes_processed": 666686856,
+          "total_bytes_billed": 666894336,
+          "total_slot_ms": 1563,
+          "elapsed_ms": 234,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 3,
+          "job_id": "m6p2_q3_cluster_filter_unpartitioned_r3",
+          "dry_run_bytes": 666686856,
+          "api_total_bytes_billed": 666894336,
+          "api_total_slot_ms": 3342,
+          "api_elapsed_ms": 189,
+          "result_row_count": 1,
+          "total_bytes_processed": 666686856,
+          "total_bytes_billed": 666894336,
+          "total_slot_ms": 3342,
+          "elapsed_ms": 189,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "unpartitioned",
+      "table": "fct_order_line_unpartitioned",
+      "query": "q4_monthly_aggregate",
+      "dry_run_bytes": 708507516,
+      "n": 3,
+      "median_bytes_billed": 708837376,
+      "p95_bytes_billed": 708837376,
+      "median_slot_ms": 2299,
+      "p95_slot_ms": 2416,
+      "median_elapsed_ms": 263,
+      "p95_elapsed_ms": 290,
+      "runs": [
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 1,
+          "job_id": "m6p2_q4_monthly_aggregate_unpartitioned_r1",
+          "dry_run_bytes": 708507516,
+          "api_total_bytes_billed": 708837376,
+          "api_total_slot_ms": 2299,
+          "api_elapsed_ms": 290,
+          "result_row_count": 3,
+          "total_bytes_processed": 708507516,
+          "total_bytes_billed": 708837376,
+          "total_slot_ms": 2299,
+          "elapsed_ms": 290,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 2,
+          "job_id": "m6p2_q4_monthly_aggregate_unpartitioned_r2",
+          "dry_run_bytes": 708507516,
+          "api_total_bytes_billed": 708837376,
+          "api_total_slot_ms": 2201,
+          "api_elapsed_ms": 248,
+          "result_row_count": 3,
+          "total_bytes_processed": 708507516,
+          "total_bytes_billed": 708837376,
+          "total_slot_ms": 2201,
+          "elapsed_ms": 248,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 3,
+          "job_id": "m6p2_q4_monthly_aggregate_unpartitioned_r3",
+          "dry_run_bytes": 708507516,
+          "api_total_bytes_billed": 708837376,
+          "api_total_slot_ms": 2416,
+          "api_elapsed_ms": 263,
+          "result_row_count": 3,
+          "total_bytes_processed": 708507516,
+          "total_bytes_billed": 708837376,
+          "total_slot_ms": 2416,
+          "elapsed_ms": 263,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "unpartitioned",
+      "table": "fct_order_line_unpartitioned",
+      "query": "q5_dimension_join",
+      "dry_run_bytes": 3187859310,
+      "n": 3,
+      "median_bytes_billed": 3188719616,
+      "p95_bytes_billed": 3188719616,
+      "median_slot_ms": 49528,
+      "p95_slot_ms": 49733,
+      "median_elapsed_ms": 993,
+      "p95_elapsed_ms": 1073,
+      "runs": [
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 1,
+          "job_id": "m6p2_q5_dimension_join_unpartitioned_r1",
+          "dry_run_bytes": 3187859310,
+          "api_total_bytes_billed": 3188719616,
+          "api_total_slot_ms": 49733,
+          "api_elapsed_ms": 993,
+          "result_row_count": 12,
+          "total_bytes_processed": 3187859310,
+          "total_bytes_billed": 3188719616,
+          "total_slot_ms": 49733,
+          "elapsed_ms": 993,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 2,
+          "job_id": "m6p2_q5_dimension_join_unpartitioned_r2",
+          "dry_run_bytes": 3187859310,
+          "api_total_bytes_billed": 3188719616,
+          "api_total_slot_ms": 22711,
+          "api_elapsed_ms": 963,
+          "result_row_count": 12,
+          "total_bytes_processed": 3187859310,
+          "total_bytes_billed": 3188719616,
+          "total_slot_ms": 22711,
+          "elapsed_ms": 963,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "unpartitioned",
+          "table": "fct_order_line_unpartitioned",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 3,
+          "job_id": "m6p2_q5_dimension_join_unpartitioned_r3",
+          "dry_run_bytes": 3187859310,
+          "api_total_bytes_billed": 3188719616,
+          "api_total_slot_ms": 49528,
+          "api_elapsed_ms": 1073,
+          "result_row_count": 12,
+          "total_bytes_processed": 3187859310,
+          "total_bytes_billed": 3188719616,
+          "total_slot_ms": 49528,
+          "elapsed_ms": 1073,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned",
+      "table": "fct_order_line_part",
+      "query": "q1_point_lookup",
+      "dry_run_bytes": 1180656,
+      "n": 3,
+      "median_bytes_billed": 10485760,
+      "p95_bytes_billed": 10485760,
+      "median_slot_ms": 11,
+      "p95_slot_ms": 12,
+      "median_elapsed_ms": 116,
+      "p95_elapsed_ms": 141,
+      "runs": [
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 1,
+          "job_id": "m6p2_q1_point_lookup_partitioned_r1",
+          "dry_run_bytes": 1180656,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 11,
+          "api_elapsed_ms": 141,
+          "result_row_count": 1,
+          "total_bytes_processed": 1180656,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 11,
+          "elapsed_ms": 141,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 2,
+          "job_id": "m6p2_q1_point_lookup_partitioned_r2",
+          "dry_run_bytes": 1180656,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 11,
+          "api_elapsed_ms": 110,
+          "result_row_count": 1,
+          "total_bytes_processed": 1180656,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 11,
+          "elapsed_ms": 110,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 3,
+          "job_id": "m6p2_q1_point_lookup_partitioned_r3",
+          "dry_run_bytes": 1180656,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 12,
+          "api_elapsed_ms": 116,
+          "result_row_count": 1,
+          "total_bytes_processed": 1180656,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 12,
+          "elapsed_ms": 116,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned",
+      "table": "fct_order_line_part",
+      "query": "q2_date_range",
+      "dry_run_bytes": 6343414,
+      "n": 3,
+      "median_bytes_billed": 10485760,
+      "p95_bytes_billed": 10485760,
+      "median_slot_ms": 57,
+      "p95_slot_ms": 74,
+      "median_elapsed_ms": 167,
+      "p95_elapsed_ms": 187,
+      "runs": [
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 1,
+          "job_id": "m6p2_q2_date_range_partitioned_r1",
+          "dry_run_bytes": 6343414,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 74,
+          "api_elapsed_ms": 187,
+          "result_row_count": 8,
+          "total_bytes_processed": 6343414,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 74,
+          "elapsed_ms": 187,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 2,
+          "job_id": "m6p2_q2_date_range_partitioned_r2",
+          "dry_run_bytes": 6343414,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 56,
+          "api_elapsed_ms": 167,
+          "result_row_count": 8,
+          "total_bytes_processed": 6343414,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 56,
+          "elapsed_ms": 167,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 3,
+          "job_id": "m6p2_q2_date_range_partitioned_r3",
+          "dry_run_bytes": 6343414,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 57,
+          "api_elapsed_ms": 114,
+          "result_row_count": 8,
+          "total_bytes_processed": 6343414,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 57,
+          "elapsed_ms": 114,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned",
+      "table": "fct_order_line_part",
+      "query": "q3_cluster_filter",
+      "dry_run_bytes": 81855576,
+      "n": 3,
+      "median_bytes_billed": 82837504,
+      "p95_bytes_billed": 82837504,
+      "median_slot_ms": 759,
+      "p95_slot_ms": 1200,
+      "median_elapsed_ms": 342,
+      "p95_elapsed_ms": 1101,
+      "runs": [
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 1,
+          "job_id": "m6p2_q3_cluster_filter_partitioned_r1",
+          "dry_run_bytes": 81855576,
+          "api_total_bytes_billed": 82837504,
+          "api_total_slot_ms": 1200,
+          "api_elapsed_ms": 1101,
+          "result_row_count": 1,
+          "total_bytes_processed": 81855576,
+          "total_bytes_billed": 82837504,
+          "total_slot_ms": 1200,
+          "elapsed_ms": 1101,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 2,
+          "job_id": "m6p2_q3_cluster_filter_partitioned_r2",
+          "dry_run_bytes": 81855576,
+          "api_total_bytes_billed": 82837504,
+          "api_total_slot_ms": 759,
+          "api_elapsed_ms": 342,
+          "result_row_count": 1,
+          "total_bytes_processed": 81855576,
+          "total_bytes_billed": 82837504,
+          "total_slot_ms": 759,
+          "elapsed_ms": 342,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 3,
+          "job_id": "m6p2_q3_cluster_filter_partitioned_r3",
+          "dry_run_bytes": 81855576,
+          "api_total_bytes_billed": 82837504,
+          "api_total_slot_ms": 641,
+          "api_elapsed_ms": 258,
+          "result_row_count": 1,
+          "total_bytes_processed": 81855576,
+          "total_bytes_billed": 82837504,
+          "total_slot_ms": 641,
+          "elapsed_ms": 258,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned",
+      "table": "fct_order_line_part",
+      "query": "q4_monthly_aggregate",
+      "dry_run_bytes": 29076168,
+      "n": 3,
+      "median_bytes_billed": 29360128,
+      "p95_bytes_billed": 29360128,
+      "median_slot_ms": 255,
+      "p95_slot_ms": 324,
+      "median_elapsed_ms": 152,
+      "p95_elapsed_ms": 164,
+      "runs": [
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 1,
+          "job_id": "m6p2_q4_monthly_aggregate_partitioned_r1",
+          "dry_run_bytes": 29076168,
+          "api_total_bytes_billed": 29360128,
+          "api_total_slot_ms": 324,
+          "api_elapsed_ms": 119,
+          "result_row_count": 3,
+          "total_bytes_processed": 29076168,
+          "total_bytes_billed": 29360128,
+          "total_slot_ms": 324,
+          "elapsed_ms": 119,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 2,
+          "job_id": "m6p2_q4_monthly_aggregate_partitioned_r2",
+          "dry_run_bytes": 29076168,
+          "api_total_bytes_billed": 29360128,
+          "api_total_slot_ms": 237,
+          "api_elapsed_ms": 152,
+          "result_row_count": 3,
+          "total_bytes_processed": 29076168,
+          "total_bytes_billed": 29360128,
+          "total_slot_ms": 237,
+          "elapsed_ms": 152,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 3,
+          "job_id": "m6p2_q4_monthly_aggregate_partitioned_r3",
+          "dry_run_bytes": 29076168,
+          "api_total_bytes_billed": 29360128,
+          "api_total_slot_ms": 255,
+          "api_elapsed_ms": 164,
+          "result_row_count": 3,
+          "total_bytes_processed": 29076168,
+          "total_bytes_billed": 29360128,
+          "total_slot_ms": 255,
+          "elapsed_ms": 164,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned",
+      "table": "fct_order_line_part",
+      "query": "q5_dimension_join",
+      "dry_run_bytes": 99658818,
+      "n": 3,
+      "median_bytes_billed": 100663296,
+      "p95_bytes_billed": 100663296,
+      "median_slot_ms": 692,
+      "p95_slot_ms": 762,
+      "median_elapsed_ms": 258,
+      "p95_elapsed_ms": 284,
+      "runs": [
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 1,
+          "job_id": "m6p2_q5_dimension_join_partitioned_r1",
+          "dry_run_bytes": 99658818,
+          "api_total_bytes_billed": 100663296,
+          "api_total_slot_ms": 622,
+          "api_elapsed_ms": 235,
+          "result_row_count": 12,
+          "total_bytes_processed": 99658818,
+          "total_bytes_billed": 100663296,
+          "total_slot_ms": 622,
+          "elapsed_ms": 235,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 2,
+          "job_id": "m6p2_q5_dimension_join_partitioned_r2",
+          "dry_run_bytes": 99658818,
+          "api_total_bytes_billed": 100663296,
+          "api_total_slot_ms": 762,
+          "api_elapsed_ms": 258,
+          "result_row_count": 12,
+          "total_bytes_processed": 99658818,
+          "total_bytes_billed": 100663296,
+          "total_slot_ms": 762,
+          "elapsed_ms": 258,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned",
+          "table": "fct_order_line_part",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 3,
+          "job_id": "m6p2_q5_dimension_join_partitioned_r3",
+          "dry_run_bytes": 99658818,
+          "api_total_bytes_billed": 100663296,
+          "api_total_slot_ms": 692,
+          "api_elapsed_ms": 284,
+          "result_row_count": 12,
+          "total_bytes_processed": 99658818,
+          "total_bytes_billed": 100663296,
+          "total_slot_ms": 692,
+          "elapsed_ms": 284,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned_clustered",
+      "table": "fct_order_line_part_clust",
+      "query": "q1_point_lookup",
+      "dry_run_bytes": 1180656,
+      "n": 3,
+      "median_bytes_billed": 10485760,
+      "p95_bytes_billed": 10485760,
+      "median_slot_ms": 12,
+      "p95_slot_ms": 12,
+      "median_elapsed_ms": 111,
+      "p95_elapsed_ms": 153,
+      "runs": [
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 1,
+          "job_id": "m6p2_q1_point_lookup_partitioned_clustered_r1",
+          "dry_run_bytes": 1180656,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 11,
+          "api_elapsed_ms": 153,
+          "result_row_count": 1,
+          "total_bytes_processed": 1180656,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 11,
+          "elapsed_ms": 153,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 2,
+          "job_id": "m6p2_q1_point_lookup_partitioned_clustered_r2",
+          "dry_run_bytes": 1180656,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 12,
+          "api_elapsed_ms": 104,
+          "result_row_count": 1,
+          "total_bytes_processed": 1180656,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 12,
+          "elapsed_ms": 104,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q1_point_lookup",
+          "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+          "repetition": 3,
+          "job_id": "m6p2_q1_point_lookup_partitioned_clustered_r3",
+          "dry_run_bytes": 1180656,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 12,
+          "api_elapsed_ms": 111,
+          "result_row_count": 1,
+          "total_bytes_processed": 1180656,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 12,
+          "elapsed_ms": 111,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned_clustered",
+      "table": "fct_order_line_part_clust",
+      "query": "q2_date_range",
+      "dry_run_bytes": 6343414,
+      "n": 3,
+      "median_bytes_billed": 10485760,
+      "p95_bytes_billed": 10485760,
+      "median_slot_ms": 78,
+      "p95_slot_ms": 103,
+      "median_elapsed_ms": 148,
+      "p95_elapsed_ms": 158,
+      "runs": [
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 1,
+          "job_id": "m6p2_q2_date_range_partitioned_clustered_r1",
+          "dry_run_bytes": 6343414,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 78,
+          "api_elapsed_ms": 158,
+          "result_row_count": 8,
+          "total_bytes_processed": 6343414,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 78,
+          "elapsed_ms": 158,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 2,
+          "job_id": "m6p2_q2_date_range_partitioned_clustered_r2",
+          "dry_run_bytes": 6343414,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 73,
+          "api_elapsed_ms": 148,
+          "result_row_count": 8,
+          "total_bytes_processed": 6343414,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 73,
+          "elapsed_ms": 148,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q2_date_range",
+          "description": "Seven-day date-range scan aggregated by province.",
+          "repetition": 3,
+          "job_id": "m6p2_q2_date_range_partitioned_clustered_r3",
+          "dry_run_bytes": 6343414,
+          "api_total_bytes_billed": 10485760,
+          "api_total_slot_ms": 103,
+          "api_elapsed_ms": 148,
+          "result_row_count": 8,
+          "total_bytes_processed": 6343414,
+          "total_bytes_billed": 10485760,
+          "total_slot_ms": 103,
+          "elapsed_ms": 148,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned_clustered",
+      "table": "fct_order_line_part_clust",
+      "query": "q3_cluster_filter",
+      "dry_run_bytes": 81855576,
+      "n": 3,
+      "median_bytes_billed": 74448896,
+      "p95_bytes_billed": 74448896,
+      "median_slot_ms": 1203,
+      "p95_slot_ms": 1633,
+      "median_elapsed_ms": 341,
+      "p95_elapsed_ms": 394,
+      "runs": [
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 1,
+          "job_id": "m6p2_q3_cluster_filter_partitioned_clustered_r1",
+          "dry_run_bytes": 81855576,
+          "api_total_bytes_billed": 74448896,
+          "api_total_slot_ms": 1633,
+          "api_elapsed_ms": 341,
+          "result_row_count": 1,
+          "total_bytes_processed": 73598745,
+          "total_bytes_billed": 74448896,
+          "total_slot_ms": 1633,
+          "elapsed_ms": 341,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 2,
+          "job_id": "m6p2_q3_cluster_filter_partitioned_clustered_r2",
+          "dry_run_bytes": 81855576,
+          "api_total_bytes_billed": 74448896,
+          "api_total_slot_ms": 1203,
+          "api_elapsed_ms": 269,
+          "result_row_count": 1,
+          "total_bytes_processed": 73598745,
+          "total_bytes_billed": 74448896,
+          "total_slot_ms": 1203,
+          "elapsed_ms": 269,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q3_cluster_filter",
+          "description": "Ninety-day product-id filter with a date partition bound.",
+          "repetition": 3,
+          "job_id": "m6p2_q3_cluster_filter_partitioned_clustered_r3",
+          "dry_run_bytes": 81855576,
+          "api_total_bytes_billed": 74448896,
+          "api_total_slot_ms": 542,
+          "api_elapsed_ms": 394,
+          "result_row_count": 1,
+          "total_bytes_processed": 73598745,
+          "total_bytes_billed": 74448896,
+          "total_slot_ms": 542,
+          "elapsed_ms": 394,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned_clustered",
+      "table": "fct_order_line_part_clust",
+      "query": "q4_monthly_aggregate",
+      "dry_run_bytes": 29076168,
+      "n": 3,
+      "median_bytes_billed": 29360128,
+      "p95_bytes_billed": 29360128,
+      "median_slot_ms": 251,
+      "p95_slot_ms": 340,
+      "median_elapsed_ms": 178,
+      "p95_elapsed_ms": 183,
+      "runs": [
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 1,
+          "job_id": "m6p2_q4_monthly_aggregate_partitioned_clustered_r1",
+          "dry_run_bytes": 29076168,
+          "api_total_bytes_billed": 29360128,
+          "api_total_slot_ms": 251,
+          "api_elapsed_ms": 171,
+          "result_row_count": 3,
+          "total_bytes_processed": 29076168,
+          "total_bytes_billed": 29360128,
+          "total_slot_ms": 251,
+          "elapsed_ms": 171,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 2,
+          "job_id": "m6p2_q4_monthly_aggregate_partitioned_clustered_r2",
+          "dry_run_bytes": 29076168,
+          "api_total_bytes_billed": 29360128,
+          "api_total_slot_ms": 340,
+          "api_elapsed_ms": 178,
+          "result_row_count": 3,
+          "total_bytes_processed": 29076168,
+          "total_bytes_billed": 29360128,
+          "total_slot_ms": 340,
+          "elapsed_ms": 178,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q4_monthly_aggregate",
+          "description": "Thirty-day monthly/status aggregate.",
+          "repetition": 3,
+          "job_id": "m6p2_q4_monthly_aggregate_partitioned_clustered_r3",
+          "dry_run_bytes": 29076168,
+          "api_total_bytes_billed": 29360128,
+          "api_total_slot_ms": 226,
+          "api_elapsed_ms": 183,
+          "result_row_count": 3,
+          "total_bytes_processed": 29076168,
+          "total_bytes_billed": 29360128,
+          "total_slot_ms": 226,
+          "elapsed_ms": 183,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "partitioned_clustered",
+      "table": "fct_order_line_part_clust",
+      "query": "q5_dimension_join",
+      "dry_run_bytes": 99658818,
+      "n": 3,
+      "median_bytes_billed": 100663296,
+      "p95_bytes_billed": 100663296,
+      "median_slot_ms": 600,
+      "p95_slot_ms": 819,
+      "median_elapsed_ms": 334,
+      "p95_elapsed_ms": 400,
+      "runs": [
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 1,
+          "job_id": "m6p2_q5_dimension_join_partitioned_clustered_r1",
+          "dry_run_bytes": 99658818,
+          "api_total_bytes_billed": 100663296,
+          "api_total_slot_ms": 541,
+          "api_elapsed_ms": 334,
+          "result_row_count": 12,
+          "total_bytes_processed": 99658818,
+          "total_bytes_billed": 100663296,
+          "total_slot_ms": 541,
+          "elapsed_ms": 334,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 2,
+          "job_id": "m6p2_q5_dimension_join_partitioned_clustered_r2",
+          "dry_run_bytes": 99658818,
+          "api_total_bytes_billed": 100663296,
+          "api_total_slot_ms": 819,
+          "api_elapsed_ms": 400,
+          "result_row_count": 12,
+          "total_bytes_processed": 99658818,
+          "total_bytes_billed": 100663296,
+          "total_slot_ms": 819,
+          "elapsed_ms": 400,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        },
+        {
+          "variant": "partitioned_clustered",
+          "table": "fct_order_line_part_clust",
+          "query": "q5_dimension_join",
+          "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+          "repetition": 3,
+          "job_id": "m6p2_q5_dimension_join_partitioned_clustered_r3",
+          "dry_run_bytes": 99658818,
+          "api_total_bytes_billed": 100663296,
+          "api_total_slot_ms": 600,
+          "api_elapsed_ms": 305,
+          "result_row_count": 12,
+          "total_bytes_processed": 99658818,
+          "total_bytes_billed": 100663296,
+          "total_slot_ms": 600,
+          "elapsed_ms": 305,
+          "labels": [
+            {
+              "key": "phase",
+              "value": "m6"
+            },
+            {
+              "key": "purpose",
+              "value": "m6-2-query"
+            },
+            {
+              "key": "team",
+              "value": "dataforge"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "dbt": {
+    "runs": [
+      {
+        "run_type": "full_refresh",
+        "run_index": 1,
+        "started_at_utc": "2026-12-09T07:11:27.6961097Z",
+        "ended_at_utc": "2026-12-09T07:12:10.0000000Z",
+        "job_count": 1,
+        "total_bytes_billed": 4675600384,
+        "total_slot_ms": 871708,
+        "summed_job_elapsed_ms": 7049,
+        "jobs": [
+          {
+            "job_id": "d5dc7fa2-8946-44d3-ab2d-cb65292e52b5",
+            "parent_job_id": null,
+            "statement_type": "CREATE_TABLE_AS_SELECT",
+            "creation_time": "2026-12-09T07:11:56.473000+00:00",
+            "start_time": "2026-12-09T07:11:56.777000+00:00",
+            "end_time": "2026-12-09T07:12:03.826000+00:00",
+            "total_bytes_processed": 4675500758,
+            "total_bytes_billed": 4675600384,
+            "total_slot_ms": 871708,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "e90bb27f-c77f-4429-a19d-072b4cb3e45f"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 7049
+          }
+        ],
+        "metadata_query_job_id": "m6p2_dbtstats_full_refresh_1_071944790129",
+        "metadata_query_bytes_billed": 20971520,
+        "metadata_query_replays": [
+          {
+            "job_id": "m6p2_dbtstats_full_refresh_1_072152171119",
+            "bytes_billed": 20971520
+          }
+        ],
+        "invocation_wall_elapsed_ms": 42303
+      },
+      {
+        "run_type": "full_refresh",
+        "run_index": 2,
+        "started_at_utc": "2026-12-09T07:31:04.7946316Z",
+        "ended_at_utc": "2026-12-09T07:31:31.8173579Z",
+        "job_count": 1,
+        "total_bytes_billed": 4675600384,
+        "total_slot_ms": 710349,
+        "summed_job_elapsed_ms": 7801,
+        "jobs": [
+          {
+            "job_id": "07e93c9d-33db-4158-9901-c8e6d6de68dc",
+            "parent_job_id": null,
+            "statement_type": "CREATE_TABLE_AS_SELECT",
+            "creation_time": "2026-12-09T07:31:19.028000+00:00",
+            "start_time": "2026-12-09T07:31:19.283000+00:00",
+            "end_time": "2026-12-09T07:31:27.084000+00:00",
+            "total_bytes_processed": 4675500758,
+            "total_bytes_billed": 4675600384,
+            "total_slot_ms": 710349,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "7f9c7bb2-8606-4306-9549-b9b5f0089d2d"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 7801
+          }
+        ],
+        "metadata_query_job_id": "m6p2_dbtstats_full_refresh_2_073134022280",
+        "metadata_query_bytes_billed": 0,
+        "invocation_wall_elapsed_ms": 27022
+      },
+      {
+        "run_type": "full_refresh",
+        "run_index": 3,
+        "started_at_utc": "2026-12-09T07:32:10.5781069Z",
+        "ended_at_utc": "2026-12-09T07:32:30.3182960Z",
+        "job_count": 1,
+        "total_bytes_billed": 4675600384,
+        "total_slot_ms": 947153,
+        "summed_job_elapsed_ms": 7339,
+        "jobs": [
+          {
+            "job_id": "85b1dbbc-000b-4b81-bdb4-cc924e33dc31",
+            "parent_job_id": null,
+            "statement_type": "CREATE_TABLE_AS_SELECT",
+            "creation_time": "2026-12-09T07:32:19.230000+00:00",
+            "start_time": "2026-12-09T07:32:19.494000+00:00",
+            "end_time": "2026-12-09T07:32:26.833000+00:00",
+            "total_bytes_processed": 4675500758,
+            "total_bytes_billed": 4675600384,
+            "total_slot_ms": 947153,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "45f25398-b921-4377-b968-eff69a666b2c"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 7339
+          }
+        ],
+        "metadata_query_job_id": "m6p2_dbtstats_full_refresh_3_073232556812",
+        "metadata_query_bytes_billed": 0,
+        "invocation_wall_elapsed_ms": 19740
+      },
+      {
+        "run_type": "incremental",
+        "run_index": 1,
+        "started_at_utc": "2026-12-09T07:32:48.1316425Z",
+        "ended_at_utc": "2026-12-09T07:33:06.2297877Z",
+        "job_count": 4,
+        "total_bytes_billed": 75497472,
+        "total_slot_ms": 13183,
+        "summed_job_elapsed_ms": 2908,
+        "jobs": [
+          {
+            "job_id": "95be2ac7-e6fb-4897-983c-a752000ee617",
+            "parent_job_id": null,
+            "statement_type": "CREATE_TABLE_AS_SELECT",
+            "creation_time": "2026-12-09T07:32:57.027000+00:00",
+            "start_time": "2026-12-09T07:32:57.388000+00:00",
+            "end_time": "2026-12-09T07:32:58.399000+00:00",
+            "total_bytes_processed": 21359688,
+            "total_bytes_billed": 22020096,
+            "total_slot_ms": 5484,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "d5da3af0-0f7a-4121-95f1-64d7ef282938"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 1011
+          },
+          {
+            "job_id": "script_job_95dfdf27c4c9d0dd240499a22b137bb9_0",
+            "parent_job_id": "559220f2-e0a8-47e7-9bb5-f29107ff5ca4",
+            "statement_type": "SELECT",
+            "creation_time": "2026-12-09T07:33:00.449000+00:00",
+            "start_time": "2026-12-09T07:33:00.507000+00:00",
+            "end_time": "2026-12-09T07:33:00.734000+00:00",
+            "total_bytes_processed": 738360,
+            "total_bytes_billed": 10485760,
+            "total_slot_ms": 28,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "d5da3af0-0f7a-4121-95f1-64d7ef282938"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 227
+          },
+          {
+            "job_id": "script_job_7bf511fbf5a293da7a613d1edf368b14_1",
+            "parent_job_id": "559220f2-e0a8-47e7-9bb5-f29107ff5ca4",
+            "statement_type": "MERGE",
+            "creation_time": "2026-12-09T07:33:00.991000+00:00",
+            "start_time": "2026-12-09T07:33:01.400000+00:00",
+            "end_time": "2026-12-09T07:33:02.979000+00:00",
+            "total_bytes_processed": 42719376,
+            "total_bytes_billed": 42991616,
+            "total_slot_ms": 7671,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "d5da3af0-0f7a-4121-95f1-64d7ef282938"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 1579
+          },
+          {
+            "job_id": "script_job_041ecbbd3c33ce6f2d3bbd9ebe364032_2",
+            "parent_job_id": "559220f2-e0a8-47e7-9bb5-f29107ff5ca4",
+            "statement_type": "DROP_TABLE",
+            "creation_time": "2026-12-09T07:33:03.181000+00:00",
+            "start_time": "2026-12-09T07:33:03.263000+00:00",
+            "end_time": "2026-12-09T07:33:03.354000+00:00",
+            "total_bytes_processed": 0,
+            "total_bytes_billed": 0,
+            "total_slot_ms": null,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "d5da3af0-0f7a-4121-95f1-64d7ef282938"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 91
+          }
+        ],
+        "metadata_query_job_id": "m6p2_dbtstats_incremental_1_073308341450",
+        "metadata_query_bytes_billed": 0,
+        "invocation_wall_elapsed_ms": 18098
+      },
+      {
+        "run_type": "incremental",
+        "run_index": 2,
+        "started_at_utc": "2026-12-09T07:33:21.3656694Z",
+        "ended_at_utc": "2026-12-09T07:33:38.7657481Z",
+        "job_count": 4,
+        "total_bytes_billed": 75497472,
+        "total_slot_ms": 11965,
+        "summed_job_elapsed_ms": 2604,
+        "jobs": [
+          {
+            "job_id": "1d732725-bf4d-4631-954a-b8354bc86f22",
+            "parent_job_id": null,
+            "statement_type": "CREATE_TABLE_AS_SELECT",
+            "creation_time": "2026-12-09T07:33:30.017000+00:00",
+            "start_time": "2026-12-09T07:33:30.282000+00:00",
+            "end_time": "2026-12-09T07:33:31.287000+00:00",
+            "total_bytes_processed": 21359688,
+            "total_bytes_billed": 22020096,
+            "total_slot_ms": 4773,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "67934c90-d8d6-47b3-aae3-cc7d22106f16"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 1005
+          },
+          {
+            "job_id": "script_job_c55e097697e229c5fefc975ac377c50a_0",
+            "parent_job_id": "3bdea980-e3e3-4def-a1e9-17ab8e1eca10",
+            "statement_type": "SELECT",
+            "creation_time": "2026-12-09T07:33:33.665000+00:00",
+            "start_time": "2026-12-09T07:33:33.722000+00:00",
+            "end_time": "2026-12-09T07:33:33.868000+00:00",
+            "total_bytes_processed": 738360,
+            "total_bytes_billed": 10485760,
+            "total_slot_ms": 33,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "67934c90-d8d6-47b3-aae3-cc7d22106f16"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 146
+          },
+          {
+            "job_id": "script_job_a2e2b2cd8c4f69f229276b0d19558233_1",
+            "parent_job_id": "3bdea980-e3e3-4def-a1e9-17ab8e1eca10",
+            "statement_type": "MERGE",
+            "creation_time": "2026-12-09T07:33:34.106000+00:00",
+            "start_time": "2026-12-09T07:33:34.388000+00:00",
+            "end_time": "2026-12-09T07:33:35.768000+00:00",
+            "total_bytes_processed": 42719376,
+            "total_bytes_billed": 42991616,
+            "total_slot_ms": 7159,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "67934c90-d8d6-47b3-aae3-cc7d22106f16"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 1380
+          },
+          {
+            "job_id": "script_job_1da14eb673edd52541e221e9b0f605df_2",
+            "parent_job_id": "3bdea980-e3e3-4def-a1e9-17ab8e1eca10",
+            "statement_type": "DROP_TABLE",
+            "creation_time": "2026-12-09T07:33:35.944000+00:00",
+            "start_time": "2026-12-09T07:33:36.029000+00:00",
+            "end_time": "2026-12-09T07:33:36.102000+00:00",
+            "total_bytes_processed": 0,
+            "total_bytes_billed": 0,
+            "total_slot_ms": null,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "67934c90-d8d6-47b3-aae3-cc7d22106f16"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 73
+          }
+        ],
+        "metadata_query_job_id": "m6p2_dbtstats_incremental_2_073340929267",
+        "metadata_query_bytes_billed": 0,
+        "invocation_wall_elapsed_ms": 17400
+      },
+      {
+        "run_type": "incremental",
+        "run_index": 3,
+        "started_at_utc": "2026-12-09T07:33:53.9399344Z",
+        "ended_at_utc": "2026-12-09T07:34:10.3923196Z",
+        "job_count": 4,
+        "total_bytes_billed": 75497472,
+        "total_slot_ms": 11763,
+        "summed_job_elapsed_ms": 2809,
+        "jobs": [
+          {
+            "job_id": "d0702a26-d2f6-4a33-a1c7-f411f4698430",
+            "parent_job_id": null,
+            "statement_type": "CREATE_TABLE_AS_SELECT",
+            "creation_time": "2026-12-09T07:34:01.775000+00:00",
+            "start_time": "2026-12-09T07:34:02.027000+00:00",
+            "end_time": "2026-12-09T07:34:03.166000+00:00",
+            "total_bytes_processed": 21359688,
+            "total_bytes_billed": 22020096,
+            "total_slot_ms": 4472,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "058de104-ffc8-4297-a350-4e29554372dd"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 1139
+          },
+          {
+            "job_id": "script_job_eb42d1930d58eee8b316c905ef2da685_0",
+            "parent_job_id": "d8e4a775-81db-4002-82fd-1305abe41ba8",
+            "statement_type": "SELECT",
+            "creation_time": "2026-12-09T07:34:05.329000+00:00",
+            "start_time": "2026-12-09T07:34:05.383000+00:00",
+            "end_time": "2026-12-09T07:34:05.500000+00:00",
+            "total_bytes_processed": 738360,
+            "total_bytes_billed": 10485760,
+            "total_slot_ms": 25,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "058de104-ffc8-4297-a350-4e29554372dd"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 117
+          },
+          {
+            "job_id": "script_job_423b8d73696ff9465c5b62fc68f14bfb_1",
+            "parent_job_id": "d8e4a775-81db-4002-82fd-1305abe41ba8",
+            "statement_type": "MERGE",
+            "creation_time": "2026-12-09T07:34:05.646000+00:00",
+            "start_time": "2026-12-09T07:34:05.847000+00:00",
+            "end_time": "2026-12-09T07:34:07.318000+00:00",
+            "total_bytes_processed": 42719376,
+            "total_bytes_billed": 42991616,
+            "total_slot_ms": 7266,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "058de104-ffc8-4297-a350-4e29554372dd"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 1471
+          },
+          {
+            "job_id": "script_job_87562c7322971a378c41446aff0215da_2",
+            "parent_job_id": "d8e4a775-81db-4002-82fd-1305abe41ba8",
+            "statement_type": "DROP_TABLE",
+            "creation_time": "2026-12-09T07:34:07.482000+00:00",
+            "start_time": "2026-12-09T07:34:07.562000+00:00",
+            "end_time": "2026-12-09T07:34:07.644000+00:00",
+            "total_bytes_processed": 0,
+            "total_bytes_billed": 0,
+            "total_slot_ms": null,
+            "labels": [
+              {
+                "key": "phase",
+                "value": "m6"
+              },
+              {
+                "key": "purpose",
+                "value": "m6-2-dbt"
+              },
+              {
+                "key": "dbt_invocation_id",
+                "value": "058de104-ffc8-4297-a350-4e29554372dd"
+              },
+              {
+                "key": "team",
+                "value": "dataforge"
+              }
+            ],
+            "elapsed_ms": 82
+          }
+        ],
+        "metadata_query_job_id": "m6p2_dbtstats_incremental_3_073412538559",
+        "metadata_query_bytes_billed": 0,
+        "invocation_wall_elapsed_ms": 16452
+      }
+    ],
+    "summary": {
+      "incremental": {
+        "n": 3,
+        "median_bytes_billed": 75497472,
+        "p95_bytes_billed": 75497472,
+        "median_slot_ms": 11965,
+        "p95_slot_ms": 13183,
+        "median_summed_job_elapsed_ms": 2809,
+        "p95_summed_job_elapsed_ms": 2908,
+        "median_invocation_wall_elapsed_ms": 17400,
+        "p95_invocation_wall_elapsed_ms": 18098
+      },
+      "full_refresh": {
+        "n": 3,
+        "median_bytes_billed": 4675600384,
+        "p95_bytes_billed": 4675600384,
+        "median_slot_ms": 871708,
+        "p95_slot_ms": 947153,
+        "median_summed_job_elapsed_ms": 7339,
+        "p95_summed_job_elapsed_ms": 7801,
+        "median_invocation_wall_elapsed_ms": 27022,
+        "p95_invocation_wall_elapsed_ms": 42303
+      }
+    }
+  },
+  "job_metrics_source": "region-us-central1.INFORMATION_SCHEMA.JOBS_BY_PROJECT filtered by phase=m6 labels",
+  "job_stats": [
+    {
+      "job_id": "m6p2_ctas_unpartitioned_v1",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:01:17.345000+00:00",
+      "start_time": "2026-12-09T07:01:17.724000+00:00",
+      "end_time": "2026-12-09T07:01:21+00:00",
+      "total_bytes_processed": 9726158758,
+      "total_bytes_billed": 9726590976,
+      "total_slot_ms": 837802,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-ctas"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 3276
+    },
+    {
+      "job_id": "m6p2_ctas_partitioned_v1",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:05:41.475000+00:00",
+      "start_time": "2026-12-09T07:05:41.689000+00:00",
+      "end_time": "2026-12-09T07:05:48.245000+00:00",
+      "total_bytes_processed": 9726158758,
+      "total_bytes_billed": 9726590976,
+      "total_slot_ms": 823607,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-ctas"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 6556
+    },
+    {
+      "job_id": "m6p2_ctas_partitioned_clustered_v1",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:05:49.978000+00:00",
+      "start_time": "2026-12-09T07:05:50.179000+00:00",
+      "end_time": "2026-12-09T07:05:58.210000+00:00",
+      "total_bytes_processed": 9726158758,
+      "total_bytes_billed": 9726590976,
+      "total_slot_ms": 1187216,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-ctas"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 8031
+    },
+    {
+      "job_id": "m6p2_sample_point_lookup_v1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:06:26.872000+00:00",
+      "start_time": "2026-12-09T07:06:26.926000+00:00",
+      "end_time": "2026-12-09T07:06:27.073000+00:00",
+      "total_bytes_processed": 9841832,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 129,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-sample"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 147
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_unpartitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:07:50.559000+00:00",
+      "start_time": "2026-12-09T07:07:50.622000+00:00",
+      "end_time": "2026-12-09T07:07:51.328000+00:00",
+      "total_bytes_processed": 969726336,
+      "total_bytes_billed": 969932800,
+      "total_slot_ms": 3294,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 706
+    },
+    {
+      "job_id": "m6p2_q2_date_range_unpartitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:07:52.601000+00:00",
+      "start_time": "2026-12-09T07:07:52.653000+00:00",
+      "end_time": "2026-12-09T07:07:52.931000+00:00",
+      "total_bytes_processed": 572951066,
+      "total_bytes_billed": 573571072,
+      "total_slot_ms": 2727,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 278
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_unpartitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:07:54.236000+00:00",
+      "start_time": "2026-12-09T07:07:54.296000+00:00",
+      "end_time": "2026-12-09T07:07:54.636000+00:00",
+      "total_bytes_processed": 666686856,
+      "total_bytes_billed": 666894336,
+      "total_slot_ms": 3652,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 340
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_unpartitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:07:55.960000+00:00",
+      "start_time": "2026-12-09T07:07:56.019000+00:00",
+      "end_time": "2026-12-09T07:07:56.309000+00:00",
+      "total_bytes_processed": 708507516,
+      "total_bytes_billed": 708837376,
+      "total_slot_ms": 2299,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 290
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_unpartitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:07:57.561000+00:00",
+      "start_time": "2026-12-09T07:07:57.638000+00:00",
+      "end_time": "2026-12-09T07:07:58.631000+00:00",
+      "total_bytes_processed": 3187859310,
+      "total_bytes_billed": 3188719616,
+      "total_slot_ms": 49733,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 993
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_partitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:07:59.994000+00:00",
+      "start_time": "2026-12-09T07:08:00.056000+00:00",
+      "end_time": "2026-12-09T07:08:00.197000+00:00",
+      "total_bytes_processed": 1180656,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 11,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 141
+    },
+    {
+      "job_id": "m6p2_q2_date_range_partitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:01.466000+00:00",
+      "start_time": "2026-12-09T07:08:01.503000+00:00",
+      "end_time": "2026-12-09T07:08:01.690000+00:00",
+      "total_bytes_processed": 6343414,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 74,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 187
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_partitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:02.888000+00:00",
+      "start_time": "2026-12-09T07:08:03.010000+00:00",
+      "end_time": "2026-12-09T07:08:04.111000+00:00",
+      "total_bytes_processed": 81855576,
+      "total_bytes_billed": 82837504,
+      "total_slot_ms": 1200,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 1101
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_partitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:05.291000+00:00",
+      "start_time": "2026-12-09T07:08:05.338000+00:00",
+      "end_time": "2026-12-09T07:08:05.457000+00:00",
+      "total_bytes_processed": 29076168,
+      "total_bytes_billed": 29360128,
+      "total_slot_ms": 324,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 119
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_partitioned_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:06.693000+00:00",
+      "start_time": "2026-12-09T07:08:06.737000+00:00",
+      "end_time": "2026-12-09T07:08:06.972000+00:00",
+      "total_bytes_processed": 99658818,
+      "total_bytes_billed": 100663296,
+      "total_slot_ms": 622,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 235
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_partitioned_clustered_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:08.258000+00:00",
+      "start_time": "2026-12-09T07:08:08.332000+00:00",
+      "end_time": "2026-12-09T07:08:08.485000+00:00",
+      "total_bytes_processed": 1180656,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 11,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 153
+    },
+    {
+      "job_id": "m6p2_q2_date_range_partitioned_clustered_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:09.772000+00:00",
+      "start_time": "2026-12-09T07:08:09.848000+00:00",
+      "end_time": "2026-12-09T07:08:10.006000+00:00",
+      "total_bytes_processed": 6343414,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 78,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 158
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_partitioned_clustered_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:11.170000+00:00",
+      "start_time": "2026-12-09T07:08:11.224000+00:00",
+      "end_time": "2026-12-09T07:08:11.565000+00:00",
+      "total_bytes_processed": 73598745,
+      "total_bytes_billed": 74448896,
+      "total_slot_ms": 1633,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 341
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_partitioned_clustered_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:12.881000+00:00",
+      "start_time": "2026-12-09T07:08:12.921000+00:00",
+      "end_time": "2026-12-09T07:08:13.092000+00:00",
+      "total_bytes_processed": 29076168,
+      "total_bytes_billed": 29360128,
+      "total_slot_ms": 251,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 171
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_partitioned_clustered_r1",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:14.216000+00:00",
+      "start_time": "2026-12-09T07:08:14.258000+00:00",
+      "end_time": "2026-12-09T07:08:14.592000+00:00",
+      "total_bytes_processed": 99658818,
+      "total_bytes_billed": 100663296,
+      "total_slot_ms": 541,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 334
+    },
+    {
+      "job_id": "m6p2_q2_date_range_partitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:15.709000+00:00",
+      "start_time": "2026-12-09T07:08:15.756000+00:00",
+      "end_time": "2026-12-09T07:08:15.923000+00:00",
+      "total_bytes_processed": 6343414,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 56,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 167
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_partitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:17.065000+00:00",
+      "start_time": "2026-12-09T07:08:17.118000+00:00",
+      "end_time": "2026-12-09T07:08:17.460000+00:00",
+      "total_bytes_processed": 81855576,
+      "total_bytes_billed": 82837504,
+      "total_slot_ms": 759,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 342
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_partitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:18.652000+00:00",
+      "start_time": "2026-12-09T07:08:18.695000+00:00",
+      "end_time": "2026-12-09T07:08:18.847000+00:00",
+      "total_bytes_processed": 29076168,
+      "total_bytes_billed": 29360128,
+      "total_slot_ms": 237,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 152
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_partitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:19.967000+00:00",
+      "start_time": "2026-12-09T07:08:20.101000+00:00",
+      "end_time": "2026-12-09T07:08:20.359000+00:00",
+      "total_bytes_processed": 99658818,
+      "total_bytes_billed": 100663296,
+      "total_slot_ms": 762,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 258
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_partitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:21.583000+00:00",
+      "start_time": "2026-12-09T07:08:21.621000+00:00",
+      "end_time": "2026-12-09T07:08:21.731000+00:00",
+      "total_bytes_processed": 1180656,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 11,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 110
+    },
+    {
+      "job_id": "m6p2_q2_date_range_partitioned_clustered_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:22.863000+00:00",
+      "start_time": "2026-12-09T07:08:22.907000+00:00",
+      "end_time": "2026-12-09T07:08:23.055000+00:00",
+      "total_bytes_processed": 6343414,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 73,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 148
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_partitioned_clustered_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:24.241000+00:00",
+      "start_time": "2026-12-09T07:08:24.337000+00:00",
+      "end_time": "2026-12-09T07:08:24.606000+00:00",
+      "total_bytes_processed": 73598745,
+      "total_bytes_billed": 74448896,
+      "total_slot_ms": 1203,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 269
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_partitioned_clustered_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:25.840000+00:00",
+      "start_time": "2026-12-09T07:08:25.891000+00:00",
+      "end_time": "2026-12-09T07:08:26.069000+00:00",
+      "total_bytes_processed": 29076168,
+      "total_bytes_billed": 29360128,
+      "total_slot_ms": 340,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 178
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_partitioned_clustered_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:27.299000+00:00",
+      "start_time": "2026-12-09T07:08:27.349000+00:00",
+      "end_time": "2026-12-09T07:08:27.749000+00:00",
+      "total_bytes_processed": 99658818,
+      "total_bytes_billed": 100663296,
+      "total_slot_ms": 819,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 400
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_partitioned_clustered_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:29.001000+00:00",
+      "start_time": "2026-12-09T07:08:29.063000+00:00",
+      "end_time": "2026-12-09T07:08:29.167000+00:00",
+      "total_bytes_processed": 1180656,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 12,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 104
+    },
+    {
+      "job_id": "m6p2_q2_date_range_unpartitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:30.347000+00:00",
+      "start_time": "2026-12-09T07:08:30.387000+00:00",
+      "end_time": "2026-12-09T07:08:31.021000+00:00",
+      "total_bytes_processed": 572951066,
+      "total_bytes_billed": 573571072,
+      "total_slot_ms": 2163,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 634
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_unpartitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:32.153000+00:00",
+      "start_time": "2026-12-09T07:08:32.201000+00:00",
+      "end_time": "2026-12-09T07:08:32.435000+00:00",
+      "total_bytes_processed": 666686856,
+      "total_bytes_billed": 666894336,
+      "total_slot_ms": 1563,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 234
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_unpartitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:33.584000+00:00",
+      "start_time": "2026-12-09T07:08:33.621000+00:00",
+      "end_time": "2026-12-09T07:08:33.869000+00:00",
+      "total_bytes_processed": 708507516,
+      "total_bytes_billed": 708837376,
+      "total_slot_ms": 2201,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 248
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_unpartitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:35.009000+00:00",
+      "start_time": "2026-12-09T07:08:35.053000+00:00",
+      "end_time": "2026-12-09T07:08:36.016000+00:00",
+      "total_bytes_processed": 3187859310,
+      "total_bytes_billed": 3188719616,
+      "total_slot_ms": 22711,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 963
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_unpartitioned_r2",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:37.277000+00:00",
+      "start_time": "2026-12-09T07:08:37.347000+00:00",
+      "end_time": "2026-12-09T07:08:37.882000+00:00",
+      "total_bytes_processed": 969726336,
+      "total_bytes_billed": 969932800,
+      "total_slot_ms": 4129,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 535
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_partitioned_clustered_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:38.943000+00:00",
+      "start_time": "2026-12-09T07:08:38.972000+00:00",
+      "end_time": "2026-12-09T07:08:39.366000+00:00",
+      "total_bytes_processed": 73598745,
+      "total_bytes_billed": 74448896,
+      "total_slot_ms": 542,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 394
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_partitioned_clustered_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:40.509000+00:00",
+      "start_time": "2026-12-09T07:08:40.544000+00:00",
+      "end_time": "2026-12-09T07:08:40.727000+00:00",
+      "total_bytes_processed": 29076168,
+      "total_bytes_billed": 29360128,
+      "total_slot_ms": 226,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 183
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_partitioned_clustered_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:41.817000+00:00",
+      "start_time": "2026-12-09T07:08:41.859000+00:00",
+      "end_time": "2026-12-09T07:08:42.164000+00:00",
+      "total_bytes_processed": 99658818,
+      "total_bytes_billed": 100663296,
+      "total_slot_ms": 600,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 305
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_partitioned_clustered_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:43.437000+00:00",
+      "start_time": "2026-12-09T07:08:43.491000+00:00",
+      "end_time": "2026-12-09T07:08:43.602000+00:00",
+      "total_bytes_processed": 1180656,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 12,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 111
+    },
+    {
+      "job_id": "m6p2_q2_date_range_partitioned_clustered_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:44.815000+00:00",
+      "start_time": "2026-12-09T07:08:45.026000+00:00",
+      "end_time": "2026-12-09T07:08:45.174000+00:00",
+      "total_bytes_processed": 6343414,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 103,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 148
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_unpartitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:46.319000+00:00",
+      "start_time": "2026-12-09T07:08:46.362000+00:00",
+      "end_time": "2026-12-09T07:08:46.551000+00:00",
+      "total_bytes_processed": 666686856,
+      "total_bytes_billed": 666894336,
+      "total_slot_ms": 3342,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 189
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_unpartitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:47.700000+00:00",
+      "start_time": "2026-12-09T07:08:47.751000+00:00",
+      "end_time": "2026-12-09T07:08:48.014000+00:00",
+      "total_bytes_processed": 708507516,
+      "total_bytes_billed": 708837376,
+      "total_slot_ms": 2416,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 263
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_unpartitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:49.168000+00:00",
+      "start_time": "2026-12-09T07:08:49.206000+00:00",
+      "end_time": "2026-12-09T07:08:50.279000+00:00",
+      "total_bytes_processed": 3187859310,
+      "total_bytes_billed": 3188719616,
+      "total_slot_ms": 49528,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 1073
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_unpartitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:51.411000+00:00",
+      "start_time": "2026-12-09T07:08:51.460000+00:00",
+      "end_time": "2026-12-09T07:08:52.231000+00:00",
+      "total_bytes_processed": 969726336,
+      "total_bytes_billed": 969932800,
+      "total_slot_ms": 4188,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 771
+    },
+    {
+      "job_id": "m6p2_q2_date_range_unpartitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:53.538000+00:00",
+      "start_time": "2026-12-09T07:08:53.577000+00:00",
+      "end_time": "2026-12-09T07:08:53.826000+00:00",
+      "total_bytes_processed": 572951066,
+      "total_bytes_billed": 573571072,
+      "total_slot_ms": 4023,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 249
+    },
+    {
+      "job_id": "m6p2_q3_cluster_filter_partitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:55.005000+00:00",
+      "start_time": "2026-12-09T07:08:55.046000+00:00",
+      "end_time": "2026-12-09T07:08:55.304000+00:00",
+      "total_bytes_processed": 81855576,
+      "total_bytes_billed": 82837504,
+      "total_slot_ms": 641,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 258
+    },
+    {
+      "job_id": "m6p2_q4_monthly_aggregate_partitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:56.461000+00:00",
+      "start_time": "2026-12-09T07:08:56.510000+00:00",
+      "end_time": "2026-12-09T07:08:56.674000+00:00",
+      "total_bytes_processed": 29076168,
+      "total_bytes_billed": 29360128,
+      "total_slot_ms": 255,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 164
+    },
+    {
+      "job_id": "m6p2_q5_dimension_join_partitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:57.857000+00:00",
+      "start_time": "2026-12-09T07:08:57.909000+00:00",
+      "end_time": "2026-12-09T07:08:58.193000+00:00",
+      "total_bytes_processed": 99658818,
+      "total_bytes_billed": 100663296,
+      "total_slot_ms": 692,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 284
+    },
+    {
+      "job_id": "m6p2_q1_point_lookup_partitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:08:59.513000+00:00",
+      "start_time": "2026-12-09T07:08:59.556000+00:00",
+      "end_time": "2026-12-09T07:08:59.672000+00:00",
+      "total_bytes_processed": 1180656,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 12,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 116
+    },
+    {
+      "job_id": "m6p2_q2_date_range_partitioned_r3",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:09:00.835000+00:00",
+      "start_time": "2026-12-09T07:09:00.883000+00:00",
+      "end_time": "2026-12-09T07:09:00.997000+00:00",
+      "total_bytes_processed": 6343414,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 57,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-query"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 114
+    },
+    {
+      "job_id": "d5dc7fa2-8946-44d3-ab2d-cb65292e52b5",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:11:56.473000+00:00",
+      "start_time": "2026-12-09T07:11:56.777000+00:00",
+      "end_time": "2026-12-09T07:12:03.826000+00:00",
+      "total_bytes_processed": 4675500758,
+      "total_bytes_billed": 4675600384,
+      "total_slot_ms": 871708,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "e90bb27f-c77f-4429-a19d-072b4cb3e45f"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 7049
+    },
+    {
+      "job_id": "m6p2_dbtstats_full_refresh_1_071944790129",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:19:45.898000+00:00",
+      "start_time": "2026-12-09T07:19:46.006000+00:00",
+      "end_time": "2026-12-09T07:19:46.516000+00:00",
+      "total_bytes_processed": 1097,
+      "total_bytes_billed": 20971520,
+      "total_slot_ms": 432,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-jobstats"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 510
+    },
+    {
+      "job_id": "m6p2_dbtstats_full_refresh_1_072152171119",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:21:53.245000+00:00",
+      "start_time": "2026-12-09T07:21:53.348000+00:00",
+      "end_time": "2026-12-09T07:21:53.852000+00:00",
+      "total_bytes_processed": 1097,
+      "total_bytes_billed": 20971520,
+      "total_slot_ms": 484,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-jobstats"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 504
+    },
+    {
+      "job_id": "07e93c9d-33db-4158-9901-c8e6d6de68dc",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:31:19.028000+00:00",
+      "start_time": "2026-12-09T07:31:19.283000+00:00",
+      "end_time": "2026-12-09T07:31:27.084000+00:00",
+      "total_bytes_processed": 4675500758,
+      "total_bytes_billed": 4675600384,
+      "total_slot_ms": 710349,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "7f9c7bb2-8606-4306-9549-b9b5f0089d2d"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 7801
+    },
+    {
+      "job_id": "m6p2_dbtstats_full_refresh_2_073134022280",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:31:35.145000+00:00",
+      "start_time": "2026-12-09T07:31:35.246000+00:00",
+      "end_time": "2026-12-09T07:31:35.893000+00:00",
+      "total_bytes_processed": 0,
+      "total_bytes_billed": 0,
+      "total_slot_ms": 528,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-jobstats"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 647
+    },
+    {
+      "job_id": "85b1dbbc-000b-4b81-bdb4-cc924e33dc31",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:32:19.230000+00:00",
+      "start_time": "2026-12-09T07:32:19.494000+00:00",
+      "end_time": "2026-12-09T07:32:26.833000+00:00",
+      "total_bytes_processed": 4675500758,
+      "total_bytes_billed": 4675600384,
+      "total_slot_ms": 947153,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "45f25398-b921-4377-b968-eff69a666b2c"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 7339
+    },
+    {
+      "job_id": "m6p2_dbtstats_full_refresh_3_073232556812",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:32:33.616000+00:00",
+      "start_time": "2026-12-09T07:32:33.692000+00:00",
+      "end_time": "2026-12-09T07:32:34.166000+00:00",
+      "total_bytes_processed": 0,
+      "total_bytes_billed": 0,
+      "total_slot_ms": 469,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-jobstats"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 474
+    },
+    {
+      "job_id": "95be2ac7-e6fb-4897-983c-a752000ee617",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:32:57.027000+00:00",
+      "start_time": "2026-12-09T07:32:57.388000+00:00",
+      "end_time": "2026-12-09T07:32:58.399000+00:00",
+      "total_bytes_processed": 21359688,
+      "total_bytes_billed": 22020096,
+      "total_slot_ms": 5484,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "d5da3af0-0f7a-4121-95f1-64d7ef282938"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 1011
+    },
+    {
+      "job_id": "script_job_95dfdf27c4c9d0dd240499a22b137bb9_0",
+      "parent_job_id": "559220f2-e0a8-47e7-9bb5-f29107ff5ca4",
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:33:00.449000+00:00",
+      "start_time": "2026-12-09T07:33:00.507000+00:00",
+      "end_time": "2026-12-09T07:33:00.734000+00:00",
+      "total_bytes_processed": 738360,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 28,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "d5da3af0-0f7a-4121-95f1-64d7ef282938"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 227
+    },
+    {
+      "job_id": "script_job_7bf511fbf5a293da7a613d1edf368b14_1",
+      "parent_job_id": "559220f2-e0a8-47e7-9bb5-f29107ff5ca4",
+      "statement_type": "MERGE",
+      "creation_time": "2026-12-09T07:33:00.991000+00:00",
+      "start_time": "2026-12-09T07:33:01.400000+00:00",
+      "end_time": "2026-12-09T07:33:02.979000+00:00",
+      "total_bytes_processed": 42719376,
+      "total_bytes_billed": 42991616,
+      "total_slot_ms": 7671,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "d5da3af0-0f7a-4121-95f1-64d7ef282938"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 1579
+    },
+    {
+      "job_id": "script_job_041ecbbd3c33ce6f2d3bbd9ebe364032_2",
+      "parent_job_id": "559220f2-e0a8-47e7-9bb5-f29107ff5ca4",
+      "statement_type": "DROP_TABLE",
+      "creation_time": "2026-12-09T07:33:03.181000+00:00",
+      "start_time": "2026-12-09T07:33:03.263000+00:00",
+      "end_time": "2026-12-09T07:33:03.354000+00:00",
+      "total_bytes_processed": 0,
+      "total_bytes_billed": 0,
+      "total_slot_ms": null,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "d5da3af0-0f7a-4121-95f1-64d7ef282938"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 91
+    },
+    {
+      "job_id": "m6p2_dbtstats_incremental_1_073308341450",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:33:09.445000+00:00",
+      "start_time": "2026-12-09T07:33:09.553000+00:00",
+      "end_time": "2026-12-09T07:33:10.113000+00:00",
+      "total_bytes_processed": 0,
+      "total_bytes_billed": 0,
+      "total_slot_ms": 399,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-jobstats"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 560
+    },
+    {
+      "job_id": "1d732725-bf4d-4631-954a-b8354bc86f22",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:33:30.017000+00:00",
+      "start_time": "2026-12-09T07:33:30.282000+00:00",
+      "end_time": "2026-12-09T07:33:31.287000+00:00",
+      "total_bytes_processed": 21359688,
+      "total_bytes_billed": 22020096,
+      "total_slot_ms": 4773,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "67934c90-d8d6-47b3-aae3-cc7d22106f16"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 1005
+    },
+    {
+      "job_id": "script_job_c55e097697e229c5fefc975ac377c50a_0",
+      "parent_job_id": "3bdea980-e3e3-4def-a1e9-17ab8e1eca10",
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:33:33.665000+00:00",
+      "start_time": "2026-12-09T07:33:33.722000+00:00",
+      "end_time": "2026-12-09T07:33:33.868000+00:00",
+      "total_bytes_processed": 738360,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 33,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "67934c90-d8d6-47b3-aae3-cc7d22106f16"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 146
+    },
+    {
+      "job_id": "script_job_a2e2b2cd8c4f69f229276b0d19558233_1",
+      "parent_job_id": "3bdea980-e3e3-4def-a1e9-17ab8e1eca10",
+      "statement_type": "MERGE",
+      "creation_time": "2026-12-09T07:33:34.106000+00:00",
+      "start_time": "2026-12-09T07:33:34.388000+00:00",
+      "end_time": "2026-12-09T07:33:35.768000+00:00",
+      "total_bytes_processed": 42719376,
+      "total_bytes_billed": 42991616,
+      "total_slot_ms": 7159,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "67934c90-d8d6-47b3-aae3-cc7d22106f16"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 1380
+    },
+    {
+      "job_id": "script_job_1da14eb673edd52541e221e9b0f605df_2",
+      "parent_job_id": "3bdea980-e3e3-4def-a1e9-17ab8e1eca10",
+      "statement_type": "DROP_TABLE",
+      "creation_time": "2026-12-09T07:33:35.944000+00:00",
+      "start_time": "2026-12-09T07:33:36.029000+00:00",
+      "end_time": "2026-12-09T07:33:36.102000+00:00",
+      "total_bytes_processed": 0,
+      "total_bytes_billed": 0,
+      "total_slot_ms": null,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "67934c90-d8d6-47b3-aae3-cc7d22106f16"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 73
+    },
+    {
+      "job_id": "m6p2_dbtstats_incremental_2_073340929267",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:33:41.988000+00:00",
+      "start_time": "2026-12-09T07:33:42.051000+00:00",
+      "end_time": "2026-12-09T07:33:42.563000+00:00",
+      "total_bytes_processed": 0,
+      "total_bytes_billed": 0,
+      "total_slot_ms": 402,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-jobstats"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 512
+    },
+    {
+      "job_id": "d0702a26-d2f6-4a33-a1c7-f411f4698430",
+      "parent_job_id": null,
+      "statement_type": "CREATE_TABLE_AS_SELECT",
+      "creation_time": "2026-12-09T07:34:01.775000+00:00",
+      "start_time": "2026-12-09T07:34:02.027000+00:00",
+      "end_time": "2026-12-09T07:34:03.166000+00:00",
+      "total_bytes_processed": 21359688,
+      "total_bytes_billed": 22020096,
+      "total_slot_ms": 4472,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "058de104-ffc8-4297-a350-4e29554372dd"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 1139
+    },
+    {
+      "job_id": "script_job_eb42d1930d58eee8b316c905ef2da685_0",
+      "parent_job_id": "d8e4a775-81db-4002-82fd-1305abe41ba8",
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:34:05.329000+00:00",
+      "start_time": "2026-12-09T07:34:05.383000+00:00",
+      "end_time": "2026-12-09T07:34:05.500000+00:00",
+      "total_bytes_processed": 738360,
+      "total_bytes_billed": 10485760,
+      "total_slot_ms": 25,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "058de104-ffc8-4297-a350-4e29554372dd"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 117
+    },
+    {
+      "job_id": "script_job_423b8d73696ff9465c5b62fc68f14bfb_1",
+      "parent_job_id": "d8e4a775-81db-4002-82fd-1305abe41ba8",
+      "statement_type": "MERGE",
+      "creation_time": "2026-12-09T07:34:05.646000+00:00",
+      "start_time": "2026-12-09T07:34:05.847000+00:00",
+      "end_time": "2026-12-09T07:34:07.318000+00:00",
+      "total_bytes_processed": 42719376,
+      "total_bytes_billed": 42991616,
+      "total_slot_ms": 7266,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "058de104-ffc8-4297-a350-4e29554372dd"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 1471
+    },
+    {
+      "job_id": "script_job_87562c7322971a378c41446aff0215da_2",
+      "parent_job_id": "d8e4a775-81db-4002-82fd-1305abe41ba8",
+      "statement_type": "DROP_TABLE",
+      "creation_time": "2026-12-09T07:34:07.482000+00:00",
+      "start_time": "2026-12-09T07:34:07.562000+00:00",
+      "end_time": "2026-12-09T07:34:07.644000+00:00",
+      "total_bytes_processed": 0,
+      "total_bytes_billed": 0,
+      "total_slot_ms": null,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-dbt"
+        },
+        {
+          "key": "dbt_invocation_id",
+          "value": "058de104-ffc8-4297-a350-4e29554372dd"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 82
+    },
+    {
+      "job_id": "m6p2_dbtstats_incremental_3_073412538559",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:34:13.584000+00:00",
+      "start_time": "2026-12-09T07:34:13.661000+00:00",
+      "end_time": "2026-12-09T07:34:14.114000+00:00",
+      "total_bytes_processed": 0,
+      "total_bytes_billed": 0,
+      "total_slot_ms": 313,
+      "labels": [
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-jobstats"
+        },
+        {
+          "key": "team",
+          "value": "dataforge"
+        }
+      ],
+      "elapsed_ms": 453
+    },
+    {
+      "job_id": "m6p2_jobstats_20261209_073435",
+      "parent_job_id": null,
+      "statement_type": "SELECT",
+      "creation_time": "2026-12-09T07:34:37.011000+00:00",
+      "start_time": "2026-12-09T07:34:37.088000+00:00",
+      "end_time": "2026-12-09T07:34:37.636000+00:00",
+      "total_bytes_processed": 23040,
+      "total_bytes_billed": 20971520,
+      "total_slot_ms": 432,
+      "elapsed_ms": 548,
+      "labels": [
+        {
+          "key": "team",
+          "value": "dataforge"
+        },
+        {
+          "key": "phase",
+          "value": "m6"
+        },
+        {
+          "key": "purpose",
+          "value": "m6-2-jobstats"
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "total_bytes_billed": 63208161280,
+    "cumulative_cap_bytes": 214748364800,
+    "total_slot_ms": 5588460,
+    "bigquery_job_count": 72,
+    "bytes_ledger_entry_count": 73,
+    "bytes_ledger_only_entry_count": 1,
+    "bytes_ledger_only_billed_bytes": 0
+  },
+  "estimate_only": true
+}
