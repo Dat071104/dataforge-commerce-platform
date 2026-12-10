@@ -76,7 +76,7 @@ class M8ErasureApplyError(ErasureDrillError):
         self.cancellation_confirmed = cancellation_confirmed
 
 
-def _validate_m8_identifier(value: str, kind: str) -> str:
+def _validate_m8_identifier(value: object, kind: str) -> str:
     patterns = {
         "project": r"[a-z][a-z0-9-]{4,28}[a-z0-9]",
         "dataset": r"[A-Za-z_][A-Za-z0-9_]{0,1023}",
