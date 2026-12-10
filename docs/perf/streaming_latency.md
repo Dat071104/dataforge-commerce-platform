@@ -22,7 +22,7 @@ Each run has a one-minute warm-up and a five-minute measurement window. It recor
 | Selected settings, 200/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
 | Selected settings, 1,000/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
 
-The exact source rates, realized event counts, and measurements will be linked to JSON receipts in `docs/evidence/m7/`. A short unit smoke in the Week 8 CI job checks percentile and lag calculations; CI is not used for primary performance numbers.
+The exact source rates, realized event counts, and measurements will be linked to JSON receipts in `docs/evidence/m7/`. The Week 8 CI unit job includes an explicit short smoke for the latency/lag helpers and the sweep configuration; CI is not used for primary performance numbers.
 
 ## Cost plan
 
@@ -34,4 +34,4 @@ The deterministic fixture first advances event time with an anchor, then submits
 
 ## Results and hardware
 
-Pending the approved M7 VM runs. Hardware and software versions, measured tables, and charts will be added with the real receipts. No result is inferred from the hypotheses above.
+Pending the next approved M7 VM run. The first M7 VM created on 2026-12-09 was deleted idle before code transfer; it produced no measurements. Hardware and software versions, measured tables, and charts will be added with real receipts. No result is inferred from the hypotheses above.

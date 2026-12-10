@@ -1,0 +1,43 @@
+{
+  "checked_at_utc": "2026-12-09T16:26:52Z",
+  "cloud_writes_performed": 0,
+  "quota": {
+    "metric": "CPUS_ALL_REGIONS",
+    "limit_vcpu": 48,
+    "used_vcpu": 16,
+    "headroom_vcpu": 32,
+    "m7_vm_requirement_vcpu": 4,
+    "sufficient_headroom": true
+  },
+  "project_ssh_metadata_hash_matches_expected": true,
+  "project_os_login_enabled": false,
+  "existing_m7_purpose_resources": {
+    "instances": 0,
+    "disks": 0,
+    "buckets": 0,
+    "artifact_repositories": 0,
+    "cloud_run_jobs": 0,
+    "cloud_run_services": 0
+  },
+  "required_firewall_rule_names_free": true,
+  "default_vpc_present": true,
+  "primary_and_fallback_zones_up": true,
+  "read_only_inventory": {
+    "compute_instances": "readable",
+    "compute_disks": "readable",
+    "firewall_rules": "readable",
+    "buckets": "readable",
+    "bigquery_dataset_count": 23,
+    "artifact_registry_repositories": "readable",
+    "cloud_run_jobs": "readable",
+    "cloud_run_services": "readable",
+    "compute_resource_policies": "readable",
+    "cloud_scheduler_jobs": "readable",
+    "monitoring_policies": "readable",
+    "log_metrics": "readable",
+    "enabled_service_count": 45,
+    "billing_budget_inventory": "not_readable"
+  },
+  "m5_m6_resources_changed": false,
+  "soak_window_check": "outside 08:55-10:15 ICT"
+}
