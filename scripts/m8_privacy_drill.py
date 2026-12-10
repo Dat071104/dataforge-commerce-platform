@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from dataforge.privacy.bigquery_jobs import (
+    BILLING_SUBMISSION_REJECTED,
     TERMINAL_ERROR,
     TERMINAL_SUCCESS,
     TERMINAL_UNKNOWN,
@@ -52,7 +53,6 @@ M8_SOAK_WINDOW_END_UTC = time(3, 15)
 M8_DRAIN_MARGIN_SECONDS = 60
 M5_READ_ONLY_DATASETS = ("m_soak_dq", "m_soak_marts")
 M8_PRIVACY_TABLES_CREATE_ORDER = tuple(reversed(M8_PRIVACY_TARGETS))
-M8_M5_RETENTION_CAP_UTC = datetime(2026, 12, 31, tzinfo=timezone.utc)
 
 
 class M8CloudGuardError(RuntimeError):
@@ -185,6 +185,7 @@ def _append_job_status_event(
     cancel_error_class: str | None,
     submit_error_class: str | None,
     query_error_class: str | None,
+    billing_basis: str | None = None,
 ) -> None:
     """Append a non-sensitive state transition so later settlement does not erase history."""
     path = ledger_path.parent / "job_status_events.json"
@@ -210,6 +211,7 @@ def _append_job_status_event(
             "cancel_error_class": cancel_error_class,
             "submit_error_class": submit_error_class,
             "query_error_class": query_error_class,
+            **({"billing_basis": billing_basis} if billing_basis else {}),
         }
     )
     _write_json(path, document)
@@ -269,6 +271,7 @@ def _make_delete_job_recorder(manifest_path: Path, checkpoint: dict[str, Any]):
         cancellation_attempted: bool = False,
         submit_error_class: str | None = None,
         query_error_class: str | None = None,
+        billing_basis: str | None = None,
     ) -> None:
         job_id = str(getattr(job, "job_id", None) or job_id)
         _append_job_status_event(
@@ -283,8 +286,9 @@ def _make_delete_job_recorder(manifest_path: Path, checkpoint: dict[str, Any]):
             cancel_error_class=cancel_error_class,
             submit_error_class=submit_error_class,
             query_error_class=query_error_class,
+            billing_basis=billing_basis,
         )
-        if status in {TERMINAL_SUCCESS, TERMINAL_ERROR}:
+        if status in {TERMINAL_SUCCESS, TERMINAL_ERROR} and billing_basis != BILLING_SUBMISSION_REJECTED:
             if job is None or dict(getattr(job, "labels", None) or {}) != _job_labels("m8-erasure-delete"):
                 raise M8CloudGuardError("terminal M8 DELETE metadata labels differ from the recorded purpose")
         _upsert_ledger_job(
@@ -315,6 +319,7 @@ def _make_delete_job_recorder(manifest_path: Path, checkpoint: dict[str, Any]):
                 "cancel_error_class": cancel_error_class or item.get("cancel_error_class"),
                 "submit_error_class": submit_error_class or item.get("submit_error_class"),
                 "query_error_class": query_error_class or item.get("query_error_class"),
+                **({"billing_basis": billing_basis} if billing_basis else {}),
                 "submitted_at_utc": _datetime_utc(getattr(job, "created", None)),
                 "started_at_utc": _datetime_utc(getattr(job, "started", None)),
                 "ended_at_utc": _datetime_utc(getattr(job, "ended", None)),
@@ -595,6 +600,7 @@ def _reconcile_pending_jobs(
                     cancel_error_class=record.get("cancel_error_class"),
                     submit_error_class=record.get("submit_error_class"),
                     query_error_class=record.get("query_error_class"),
+                    billing_basis=record.get("billing_basis"),
                 )
             if delete_recorder is not None and purpose == "m8-erasure-delete":
                 if manifest_path is None:
@@ -625,6 +631,7 @@ def _reconcile_pending_jobs(
                     cancellation_attempted=bool(record.get("cancellation_attempted", False)),
                     submit_error_class=record.get("submit_error_class"),
                     query_error_class=record.get("query_error_class"),
+                    billing_basis=record.get("billing_basis"),
                 )
 
         settlement = reconcile_m8_job(
@@ -705,7 +712,9 @@ def _run_query(
     job_id = f"m8_{purpose.replace('-', '_')}_{uuid.uuid4().hex}"
     def persist_status(**record: Any) -> None:
         job = record.get("job")
-        if record["status"] in {TERMINAL_SUCCESS, TERMINAL_ERROR}:
+        if record["status"] in {TERMINAL_SUCCESS, TERMINAL_ERROR} and (
+            record.get("billing_basis") != BILLING_SUBMISSION_REJECTED
+        ):
             if job is None or dict(getattr(job, "labels", None) or {}) != labels:
                 raise M8CloudGuardError("M8 terminal job labels differ from the submitted exact purpose")
         _append_job_status_event(
@@ -720,6 +729,7 @@ def _run_query(
             cancel_error_class=record.get("cancel_error_class"),
             submit_error_class=record.get("submit_error_class"),
             query_error_class=record.get("query_error_class"),
+            billing_basis=record.get("billing_basis"),
         )
         _upsert_ledger_job(
             ledger_path,

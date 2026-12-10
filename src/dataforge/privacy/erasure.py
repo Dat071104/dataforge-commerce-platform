@@ -93,7 +93,8 @@ class M8ErasureApplyError(ErasureDrillError):
 
     @property
     def cancellation_confirmed(self) -> bool | None:
-        """Compatibility shim: only terminal metadata can confirm a job is settled."""
+        """Compatibility shim: True means the job reached a settled terminal state (it does not imply
+        that a cancellation was issued); None means the state is unproven; use `job_status` instead."""
         if self.job_status in {TERMINAL_SUCCESS, TERMINAL_ERROR}:
             return True
         if self.job_status == TERMINAL_UNKNOWN:
