@@ -29,6 +29,7 @@ from dataforge.soak.adapters import (
     emit_soak_structured_log,
     require_authorized_live_boundaries,
 )
+from dataforge.soak.m8_fixture import CIFixtureSoakBoundaries, ci_fixture_mode_enabled
 from dataforge.soak.platform import (
     DOMAINS,
     SOAK_WINDOW_DAYS,
@@ -105,6 +106,10 @@ def _resolve_soak_start_date(raw_value: str | None = None) -> Any:
 
 
 def _get_boundaries(payload: dict[str, Any]) -> Any:
+    if ci_fixture_mode_enabled(os.environ):
+        if not payload.get("dry_run", True):
+            raise RuntimeError("M8 CI fixture mode requires dry_run=true")
+        return CIFixtureSoakBoundaries()
     if not payload.get("dry_run", True):
         return require_authorized_live_boundaries()
     return MockSoakBoundaries()
