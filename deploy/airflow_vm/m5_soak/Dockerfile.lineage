@@ -18,3 +18,6 @@ ENV DATAFORGE_SOAK_LIVE_SCHEDULE=disabled
 
 RUN python -m pip check \
     && python -c "from importlib.metadata import version; import airflow; from dataforge.soak.openlineage_extractor import M8SoakLineageExtractor; assert airflow.__version__ == '3.4.0'; assert version('apache-airflow-providers-openlineage') == '2.21.0'; assert version('openlineage-python') == '1.55.0'; assert version('psycopg') == '3.3.6'; assert M8SoakLineageExtractor.get_operator_classnames()"
+
+RUN AIRFLOW__OPENLINEAGE__EXTRACTORS=dataforge.soak.openlineage_extractor.M8SoakLineageExtractor \
+    python -c "from types import SimpleNamespace; from airflow.providers.openlineage.extractors.manager import ExtractorManager; from dataforge.soak.openlineage_extractor import M8SoakLineageExtractor; task = SimpleNamespace(task_type='_PythonDecoratedOperator', task_id='dbt_candidate_build'); assert ExtractorManager().get_extractor_class(task) is M8SoakLineageExtractor; edges = M8SoakLineageExtractor(task).extract(); assert {x.name for x in edges.inputs} == {'bronze_orders', 'weather_daily'}; assert {x.name for x in edges.outputs} == {'candidate_daily'}"
