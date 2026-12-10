@@ -256,3 +256,27 @@ def test_cold_resume_running_and_delayed_billing_blocks_new_work(tmp_path, monke
     job.total_bytes_billed = 12
     runner._reconcile_restore_jobs(client, "us-central1")
     assert runner._current_ledger_bytes() == 12
+
+
+def test_terminal_validation_error_settles_zero_in_restore_entrypoint(tmp_path, monkeypatch) -> None:
+    from scripts import m8_restore_drill as runner
+    ledger = tmp_path / "ledger.md"
+    ledger.write_text("# ledger\n| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n| --- | --- | ---: | ---: | --- | ---: |\n")
+    monkeypatch.setattr(runner, "LEDGER_PATH", ledger)
+    monkeypatch.setattr(runner, "RESTORE_RECEIPT_PATH", tmp_path / "receipt.json")
+    monkeypatch.setattr(runner, "_assert_outside_p3", lambda: 600000)
+    job = SimpleNamespace(job_id="", state="DONE", labels={"team": "dataforge", "phase": "m8", "purpose": "m8-restore"}, created=None, started=None, ended=None, total_bytes_billed=None, total_bytes_processed=None, error_result={"reason": "invalidQuery"})
+    def result(**kwargs):
+        raise ValueError("invalid query")
+    job.result = result
+    class Client:
+        def query(self, sql, **kwargs):
+            job.job_id = kwargs["job_id"]
+            return job
+        def get_job(self, job_id, **kwargs):
+            return job
+    with pytest.raises(runner.RestoreDrillError, match="not settled"):
+        runner._submit_settled(Client(), sql="bad sql", config=SimpleNamespace(maximum_bytes_billed=500, job_timeout_ms=100000), purpose="m8-restore", location="us-central1", estimated=10, clone=True)
+    assert runner._current_ledger_bytes() == 0
+    assert runner._ledger_entries(ledger)[0]["status"] == "TERMINAL_ERROR"
+    assert runner._read_json(runner.RESTORE_RECEIPT_PATH)["clone_job_id"] == job.job_id
