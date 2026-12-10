@@ -22,6 +22,8 @@ jobs:
     name: Unit tests (local Spark)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      REQUIRE_SCD2_SPARK_PARITY: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -51,7 +53,7 @@ jobs:
           python -c "import xml.etree.ElementTree as ET; cases=ET.parse('week8-unit-results.xml').findall('.//testcase'); skipped=sum(case.find('skipped') is not None for case in cases); passed=len(cases)-skipped; assert passed > 0, f'Week 8 unit job ran no passing tests: {len(cases)} collected, {skipped} skipped'"
 
   integration:
-    name: Compose integration (T1-T7)
+    name: Compose integration (T1-T11)
     if: github.event_name == 'pull_request'
     needs: unit
     runs-on: ubuntu-latest
@@ -76,10 +78,10 @@ jobs:
       - name: Start the pinned Compose stack
         run: python -m labs.streaming_cdc.cli up
 
-      - name: Run integration tests T1-T7
+      - name: Run integration tests T1-T11
         run: |
           python -m pytest -q tests/streaming_cdc/integration --junitxml=week8-integration-results.xml
-          python -c "import xml.etree.ElementTree as ET; cases=ET.parse('week8-integration-results.xml').findall('.//testcase'); skipped=sum(case.find('skipped') is not None for case in cases); assert len(cases)==7 and skipped==0, f'T1-T7 must all execute: {len(cases)} collected, {skipped} skipped'"
+          python -c "import xml.etree.ElementTree as ET; cases=ET.parse('week8-integration-results.xml').findall('.//testcase'); skipped=sum(case.find('skipped') is not None for case in cases); assert len(cases)==11 and skipped==0, f'T1-T11 must all execute: {len(cases)} collected, {skipped} skipped'"
 
       - name: Capture Compose logs
         if: always()
