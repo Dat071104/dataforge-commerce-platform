@@ -270,13 +270,7 @@ def _transaction_probe(brokers: str, topic: str, run_id: str) -> dict[str, Any]:
     from kafka import KafkaConsumer, KafkaProducer, TopicPartition
 
     transactional_id = f"m7-transaction-{run_id}"
-    producer = KafkaProducer(
-        bootstrap_servers=[brokers],
-        transactional_id=transactional_id,
-        enable_idempotence=True,
-        acks="all",
-        max_in_flight_requests_per_connection=5,
-    )
+    producer = KafkaProducer(**_transactional_producer_options(brokers, transactional_id))
     producer.init_transactions()
     producer.begin_transaction()
     producer.send(topic, key=b"transaction", value=b"committed-record").get(timeout=20)
@@ -319,6 +313,17 @@ def _transaction_probe(brokers: str, topic: str, run_id: str) -> dict[str, Any]:
         "read_uncommitted": uncommitted,
         "aborted_record_visible_only_to_read_uncommitted": "aborted-record" not in committed
         and "aborted-record" in uncommitted,
+    }
+
+
+def _transactional_producer_options(brokers: str, transactional_id: str) -> dict[str, Any]:
+    """Return Kafka-Python settings compatible with idempotent transactions."""
+    return {
+        "bootstrap_servers": [brokers],
+        "transactional_id": transactional_id,
+        "enable_idempotence": True,
+        "acks": "all",
+        "max_in_flight_requests_per_connection": 1,
     }
 
 
