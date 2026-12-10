@@ -17,7 +17,9 @@ async function main() {
     await page.goto(lineageUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
     const graph = await (await graphResponse).json();
     if (!Array.isArray(graph.graph) || graph.graph.length < 2) throw new Error("Marquez returned an empty lineage graph");
-    await page.locator("svg").first().waitFor({ state: "visible", timeout: 45000 });
+    await page.locator("svg text").filter({ hasText: "bronze_orders" }).first().waitFor({ state: "visible", timeout: 45000 });
+    await page.locator("svg text").filter({ hasText: "candidate_daily" }).first().waitFor({ state: "visible", timeout: 45000 });
+    await page.waitForTimeout(1000); // Let the graph's fit-to-content animation finish.
     const title = await page.title();
     if (!/Marquez/i.test(title)) throw new Error(`Expected the Marquez UI, received title ${title}`);
     await page.evaluate(() => {
