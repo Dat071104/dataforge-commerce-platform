@@ -1,0 +1,55 @@
+# Streaming semantics labs
+
+These are local lab exercises. Receipts are saved under `docs/evidence/m7/m73/`; generated keys, topics, and subscriptions are temporary emulator data.
+
+## Kafka semantics
+
+Run after the Week 8 local Compose stack is healthy:
+
+```sh
+python -m labs.streaming_cdc.kafka_semantics --receipt docs/evidence/m7/m73/kafka_semantics.json
+```
+
+The lab checks that repeated messages with one key land on one partition in offset order, records the assignment before and after a consumer joins and leaves a group, and demonstrates the offset boundary around processing and commit. The auto-commit probe shows the loss window when a fetched record is committed before processing. The manual-commit probe simulates a crash after processing but before commit and shows the duplicate on restart. An idempotent transactional producer writes one committed and one aborted record; `read_committed` must see only the committed record while `read_uncommitted` sees both.
+
+## Protobuf compatibility
+
+Run against the local Schema Registry after the Week 8 stack is healthy:
+
+```sh
+python -m labs.streaming_cdc.protobuf_lab --receipt docs/evidence/m7/m73/protobuf_compatibility.json
+```
+
+The harness creates a uniquely named local subject, sets `BACKWARD`, registers a base Protobuf message, adds an optional field, then changes an existing field's wire type. It requires the compatible registration to succeed and the incompatible registration to return HTTP 409. Each request body and response status/body is retained in the receipt. The subject is local to this disposable Schema Registry; the receipt labels the environment as local emulator.
+
+## Pub/Sub emulator
+
+Run the Pub/Sub emulator lab on the M7 VM; it starts only the separate `pubsub-emulator.compose.yaml` service and always tears that service down:
+
+```sh
+python -m labs.streaming_cdc.pubsub_emulator --receipt docs/evidence/m7/m73/pubsub_emulator.json
+```
+
+The lab checks ordering for one synthetic ordering key, waits past a 10-second acknowledgment deadline and verifies redelivery, then nacks a poison message until the configured dead-letter policy forwards it. The receipt records the observed attempt count and marks the entire environment `Pub/Sub emulator`. The Kafka mapping table uses the same label on every row.
+
+The official [Pub/Sub emulator documentation](https://cloud.google.com/pubsub/docs/emulator) lists ordering and dead-letter forwarding as supported features, and documents that emulator IAM is not supported. The emulator also does not support Protobuf schema registration; therefore, the Protobuf compatibility lab uses the local Schema Registry and does not claim Pub/Sub Protobuf support.
+
+The RUN_M7 acceptance list covers ordering keys, acknowledgment-deadline redelivery, a dead-letter topic, and the Kafka mapping table. The repository references the mentor workbook's sheet-07 P1-P4 checks but does not contain that workbook; the lab implements the four acceptance elements listed in RUN_M7 and does not infer additional worksheet requirements.
+
+| Environment label | Kafka concept | Pub/Sub emulator concept | Mapping note |
+|---|---|---|---|
+| Pub/Sub emulator | Topic | Topic | Named publish destination. |
+| Pub/Sub emulator | Partition key | Ordering key | Kafka maps a key to one partition; Pub/Sub emulator orders messages sharing a key when ordering is enabled. |
+| Pub/Sub emulator | Consumer group and committed offset | Subscription and acknowledgment | Kafka stores a group offset; Pub/Sub emulator tracks acknowledgments per subscription message. |
+| Pub/Sub emulator | Offset replay | Nack, expired acknowledgment deadline, or seek/replay | Both can redeliver; consumers need idempotent processing. |
+| Pub/Sub emulator | Dead-letter topic and consumer group | Dead-letter topic and subscription policy | Pub/Sub emulator forwarding is best-effort; its IAM behavior is not emulated. |
+
+## Laptop receipt
+
+When the owner laptop is free, run:
+
+```sh
+python -m labs.streaming_cdc.cli laptop-receipt
+```
+
+The command requires at least 6,144 MiB of host RAM available and the full 5,376 MiB Docker Compose cap. It does not start containers when either preflight fails or when a Week 8 stack is already active. On success it starts the stack, runs T1 and the Kafka per-key ordering lab (T4), writes a timestamped sanitized receipt, and removes the stack and its volumes. If the command has not run successfully, W8-01 remains PARTIAL with the receipt's concrete reason; VM evidence does not count as an owner-laptop receipt.
