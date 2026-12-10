@@ -6,6 +6,11 @@ if [[ "$(. /etc/os-release && printf '%s' "$ID:$VERSION_ID")" != "debian:12" ]];
   exit 2
 fi
 
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -m venv --help >/dev/null 2>&1; then
+  apt-get update
+  apt-get install -y python3 python3-venv python3-pip
+fi
+
 if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   docker --version
   docker compose version
