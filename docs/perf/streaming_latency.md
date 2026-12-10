@@ -46,7 +46,11 @@ The planned 2,000 events/s offset sweep and 200 events/s trigger/partition sweep
 
 ## Cost plan
 
-The approved M7 ceiling is 12 VM-hours total across M7.2 and M7.3, with an eight-hour hard TTL per VM and teardown after receipts are copied. Rates checked on 2026-12-09: the [E2 standard machine table](https://cloud.google.com/products/compute/pricing/general-purpose) lists E2 standard 4 at $0.13402284/hour in Iowa; [balanced persistent disk pricing](https://cloud.google.com/compute/disks-image-pricing) is $0.000136986/GiB-hour; and [in-use external IPv4 pricing](https://cloud.google.com/vpc/network-pricing) is $0.005/hour. A conservative 12-hour ceiling forecast is $1.7505 for 12 hours of compute, a 50-GiB balanced boot disk, and one in-use IPv4 address. This excludes network transfer, taxes, discounts, and credits; actual usage and estimate will be recorded after teardown.
+The approved M7 ceiling is 12 VM-hours total across M7.2 and M7.3, with an eight-hour hard TTL per VM and teardown after receipts are copied. Rates checked on 2026-12-09: the [E2 standard machine table](https://cloud.google.com/products/compute/pricing/general-purpose) lists E2 standard 4 at $0.13402284/hour in Iowa; [balanced persistent disk pricing](https://cloud.google.com/compute/disks-image-pricing) is $0.000136986/GiB-hour; and [in-use external IPv4 pricing](https://cloud.google.com/vpc/network-pricing) is $0.005/hour. A conservative 12-hour ceiling forecast is $1.7505 for 12 hours of compute, a 50-GiB balanced boot disk, and one in-use IPv4 address. This excludes network transfer, taxes, discounts, and credits; the final combined M7 estimate will be updated after teardown.
+
+### Cost recorded at M7.2 readiness
+
+At 15:00 ICT on 2026-12-10, the current VM had run for 4.62 hours. Including the prior idle VM's 0.13 hours, cumulative M7 use was 4.75 VM-hours and the price-page estimate was $0.69 (compute, 50-GiB balanced disk, and one in-use IPv4). The current VM remains active for the approved M7.3 labs; final combined M7 cost and teardown proof will be recorded after that phase.
 
 ## Late-data watermark sweep
 
