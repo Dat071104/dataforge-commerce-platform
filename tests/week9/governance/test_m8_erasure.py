@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
@@ -48,6 +48,7 @@ def _metadata(target: M8ErasureTarget) -> Any:
         clone_definition=None,
         snapshot_definition=None,
         labels=dict(target.labels),
+        created=datetime(2026, 12, 10, 5, 21, tzinfo=timezone.utc),
         expires=datetime.fromisoformat(target.expires_at.replace("Z", "+00:00")),
     )
 
@@ -58,16 +59,31 @@ class _FakeJob:
         self.num_dml_affected_rows = 1
         self.fail = fail
         self.pending_on_error = pending_on_error
-        self._done = False
+        self.state = "RUNNING"
+        self.error_result = None
+        self.total_bytes_billed = None
+        self.labels = {"team": "dataforge", "phase": "m8", "purpose": "m8-erasure-delete"}
+        self.created = datetime(2026, 12, 10, 6, 0, tzinfo=timezone.utc)
+        self.started = self.created
+        self.ended = None
+        self.query = "DELETE FROM `dataforge-test-1234.m8_privacy.fixture` WHERE customer_token=@subject_token"
 
     def result(self, timeout: int) -> None:
         assert timeout == 480
-        self._done = not (self.fail and self.pending_on_error)
         if self.fail:
+            if not self.pending_on_error:
+                self.state = "DONE"
+                self.error_result = {"reason": "invalidQuery"}
+                self.total_bytes_billed = 10 * 1024**2
+                self.ended = self.created
             raise TimeoutError("offline fake timeout")
+        self.state = "DONE"
+        self.total_bytes_billed = 10 * 1024**2
+        self.ended = self.created
+        return []
 
     def done(self) -> bool:
-        return self._done
+        return self.state == "DONE"
 
 
 class _FakeClient:
@@ -83,24 +99,44 @@ class _FakeClient:
         self.metadata_reads: list[str] = []
         self.queries: list[tuple[str, Any, str]] = []
         self.cancellations: list[str] = []
+        self.jobs: dict[str, _FakeJob] = {}
 
     def get_table(self, resource: str) -> Any:
         self.metadata_reads.append(resource)
         target = next(target for target in self.targets if target.resource_id == resource)
         return _metadata(target)
 
-    def query(self, query: str, *, job_config: Any, job_id: str, job_retry: Any) -> _FakeJob:
+    def query(
+        self,
+        query: str,
+        *,
+        job_config: Any,
+        job_id: str,
+        job_retry: Any,
+        location: str | None = None,
+    ) -> _FakeJob:
         assert job_retry is None
         self.queries.append((query, job_config, job_id))
         index = len(self.queries)
-        return _FakeJob(
+        job = _FakeJob(
             job_id,
             fail=index == self.fail_at,
             pending_on_error=index == self.pending_at,
         )
+        job.query = query
+        self.jobs[job_id] = job
+        return job
+
+    def get_job(self, job_id: str, *, location: str) -> _FakeJob:
+        return self.jobs[job_id]
 
     def cancel_job(self, job_id: str, **kwargs: Any) -> bool:
         self.cancellations.append(job_id)
+        job = self.jobs[job_id]
+        job.state = "DONE"
+        job.error_result = {"reason": "stopped"}
+        job.total_bytes_billed = 10 * 1024**2
+        job.ended = job.created
         return True
 
 
@@ -161,6 +197,23 @@ def test_manifest_refuses_duplicates_and_omissions() -> None:
         plan_m8_erasure(targets[:-1], TOKEN, project_id=PROJECT)
 
 
+def test_manifest_rejects_expiry_beyond_the_independent_m3_source_cap() -> None:
+    targets = list(_targets())
+    targets[0] = M8ErasureTarget(**{**targets[0].__dict__, "expires_at": "2099-12-24T00:00:00Z"})
+    with pytest.raises(ErasureDrillError, match="source retention cap"):
+        plan_m8_erasure(targets, TOKEN, project_id=PROJECT)
+
+
+def test_apply_rejects_expiry_after_creation_plus_fourteen_days_before_any_delete() -> None:
+    targets = list(_targets())
+    too_late = M8ErasureTarget(**{**targets[0].__dict__, "expires_at": "2026-12-25T00:00:00Z"})
+    targets[0] = too_late
+    client = _FakeClient(tuple(targets))
+    with pytest.raises(ErasureDrillError, match="creation plus 14 days"):
+        apply_m8_cloud_erasure(client, targets, TOKEN, project_id=PROJECT, apply=True)
+    assert client.queries == []
+
+
 def test_dry_run_is_default_and_sql_has_parameter_without_subject_value() -> None:
     targets = _targets()
     client = _FakeClient(targets)
@@ -205,9 +258,15 @@ def test_apply_uses_reverse_dependency_order_and_partial_failure_is_retryable() 
     ]
     assert failure.value.failed_layer == "gold"
     assert failure.value.completed == (
-        {"layer": "scd2_snapshot", "job_id": client.queries[0][2], "deleted_rows": 1},
+        {
+            "layer": "scd2_snapshot",
+            "job_id": client.queries[0][2],
+            "deleted_rows": 1,
+            "billed_bytes": 10 * 1024**2,
+        },
     )
     assert failure.value.pending_job_id == client.queries[1][2]
+    assert failure.value.job_status == "TERMINAL_ERROR"
     assert failure.value.cancellation_confirmed is True
     assert client.cancellations == []
     assert all(TOKEN not in query for query, _, _ in client.queries)
@@ -228,6 +287,7 @@ def test_pending_failed_delete_is_cancelled_by_its_exact_job_id() -> None:
         apply_m8_cloud_erasure(client, targets, TOKEN, project_id=PROJECT, apply=True)
 
     assert failure.value.pending_job_id == client.queries[1][2]
+    assert failure.value.job_status == "TERMINAL_ERROR"
     assert failure.value.cancellation_confirmed is True
     assert client.cancellations == [client.queries[1][2]]
 
@@ -237,11 +297,12 @@ def test_before_job_guard_stops_without_retrying_or_losing_completed_job_ids() -
     client = _FakeClient(targets)
     calls = 0
 
-    def stop_before_second() -> None:
+    def stop_before_second() -> int:
         nonlocal calls
         calls += 1
         if calls == 2:
             raise RuntimeError("window guard")
+        return 5 * 1024**3
 
     with pytest.raises(M8ErasureApplyError) as failure:
         apply_m8_cloud_erasure(
@@ -250,3 +311,56 @@ def test_before_job_guard_stops_without_retrying_or_losing_completed_job_ids() -
     assert failure.value.failed_layer == "gold"
     assert len(failure.value.completed) == 1
     assert len(client.queries) == 1
+
+
+@pytest.mark.parametrize("completed_prefix", range(len(M8_PRIVACY_TARGETS) + 1))
+def test_cold_resume_skips_only_exact_terminal_success_deletes(completed_prefix: int) -> None:
+    targets = _targets()
+    client = _FakeClient(targets)
+    completed: list[dict[str, Any]] = []
+    for index, target in enumerate(targets[:completed_prefix]):
+        job_id = f"prior-delete-{index}"
+        proof = _FakeJob(job_id)
+        proof.state = "DONE"
+        proof.total_bytes_billed = 10 * 1024**2
+        proof.ended = proof.created
+        proof.query = f"DELETE FROM `{target.resource_id}` WHERE customer_token = @subject_token"
+        proof.num_dml_affected_rows = 1
+        client.jobs[job_id] = proof
+        completed.append({"layer": target.layer, "job_id": job_id, "deleted_rows": 1})
+
+    result = apply_m8_cloud_erasure(
+        client,
+        targets,
+        TOKEN,
+        project_id=PROJECT,
+        apply=True,
+        skip_completed=completed,
+    )
+    assert len(client.queries) == len(M8_PRIVACY_TARGETS) - completed_prefix
+    assert len(result["completed"]) == len(M8_PRIVACY_TARGETS)
+    assert [item["layer"] for item in result["completed"][:completed_prefix]] == [
+        item["layer"] for item in completed
+    ]
+
+
+def test_cold_resume_refuses_checkpoint_job_for_wrong_target_before_new_delete() -> None:
+    targets = _targets()
+    client = _FakeClient(targets)
+    target = targets[0]
+    proof = _FakeJob("wrong-target-job")
+    proof.state = "DONE"
+    proof.total_bytes_billed = 10 * 1024**2
+    proof.ended = proof.created
+    proof.query = f"DELETE FROM `{targets[1].resource_id}` WHERE customer_token=@subject_token"
+    client.jobs[proof.job_id] = proof
+    with pytest.raises(ErasureDrillError, match="exact successful DELETE"):
+        apply_m8_cloud_erasure(
+            client,
+            targets,
+            TOKEN,
+            project_id=PROJECT,
+            apply=True,
+            skip_completed=[{"layer": target.layer, "job_id": proof.job_id}],
+        )
+    assert client.queries == []

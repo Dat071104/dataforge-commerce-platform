@@ -14,6 +14,13 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from dataforge.privacy.bigquery_jobs import (
+    TERMINAL_ERROR,
+    TERMINAL_SUCCESS,
+    TERMINAL_UNKNOWN,
+    reconcile_m8_job,
+    settle_m8_query,
+)
 from dataforge.privacy.erasure import (
     M8_MAXIMUM_BYTES_BILLED,
     M8_PRIVACY_LABELS,
@@ -22,6 +29,7 @@ from dataforge.privacy.erasure import (
     ErasureDrillError,
     M8ErasureApplyError,
     M8ErasureTarget,
+    _validate_observed_table,
     apply_m8_cloud_erasure,
     m8_targets_from_manifest,
 )
@@ -36,11 +44,15 @@ M8_RESTORE_LABELS = {
 }
 M8_CUMULATIVE_BYTES_CAP = 50 * 1024**3
 M8_MINIMUM_BILLED_BYTES = 10 * 1024**2
+M8_MAX_TABLE_RETENTION_DAYS = 14
+M8_M3_M4_RETENTION_CAP_UTC = datetime(2027, 1, 2, tzinfo=timezone.utc)
+M8_M5_RETENTION_CAP_UTC = datetime(2026, 12, 31, tzinfo=timezone.utc)
 M8_SOAK_WINDOW_START_UTC = time(1, 55)
 M8_SOAK_WINDOW_END_UTC = time(3, 15)
 M8_DRAIN_MARGIN_SECONDS = 60
 M5_READ_ONLY_DATASETS = ("m_soak_dq", "m_soak_marts")
 M8_PRIVACY_TABLES_CREATE_ORDER = tuple(reversed(M8_PRIVACY_TARGETS))
+M8_M5_RETENTION_CAP_UTC = datetime(2026, 12, 31, tzinfo=timezone.utc)
 
 
 class M8CloudGuardError(RuntimeError):
@@ -77,6 +89,63 @@ def _manifest_hash(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _source_retention_cap_utc(
+    table_id: str,
+    table_entries: Mapping[str, Mapping[str, Any]],
+    seen: set[str] | None = None,
+) -> datetime:
+    """Derive the policy cap from trusted source provenance, not the expiry field."""
+    visited = set(seen or ())
+    if table_id in visited:
+        raise M8CloudGuardError("M8 source-provenance cycle prevents retention validation")
+    visited.add(table_id)
+    entry = table_entries.get(table_id)
+    source = entry.get("source") if isinstance(entry, Mapping) else None
+    if not isinstance(source, str) or not source.strip():
+        raise M8CloudGuardError(f"M8 source provenance is missing for {table_id}")
+    source_lower = source.lower()
+    if "m_soak_" in source_lower or "m5 " in source_lower:
+        return M8_M5_RETENTION_CAP_UTC
+    if re.search(r"\bm[34]_[a-z0-9_]+\.", source_lower):
+        return M8_M3_M4_RETENTION_CAP_UTC
+    refs = re.findall(r"m8_privacy\.([a-z_][a-z0-9_]*)", source_lower)
+    if refs:
+        next_entry = refs[0]
+        if next_entry not in table_entries:
+            raise M8CloudGuardError(f"M8 source provenance references unmanifested table {next_entry}")
+        return _source_retention_cap_utc(next_entry, table_entries, visited)
+    raise M8CloudGuardError(f"M8 source provenance has no approved M3/M4/M5 retention cap: {table_id}")
+
+
+def _validate_table_expiry_policy(
+    table_entries: Mapping[str, Mapping[str, Any]], *, now: datetime | None = None
+) -> dict[str, str]:
+    """Enforce source and 14-day retention ceilings before any M8 CREATE statement."""
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        raise M8CloudGuardError("M8 expiry policy requires an aware UTC clock")
+    current = current.astimezone(timezone.utc)
+    validated_caps: dict[str, str] = {}
+    for table_id, entry in table_entries.items():
+        raw_expiry = entry.get("table_expiration_utc")
+        if not isinstance(raw_expiry, str):
+            raise M8CloudGuardError(f"M8 absolute table expiry is missing for {table_id}")
+        try:
+            expiry = datetime.fromisoformat(raw_expiry.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise M8CloudGuardError(f"M8 absolute table expiry is malformed for {table_id}") from exc
+        if expiry.tzinfo is None:
+            raise M8CloudGuardError(f"M8 table expiry must include a UTC offset for {table_id}")
+        expiry = expiry.astimezone(timezone.utc)
+        source_cap = _source_retention_cap_utc(table_id, table_entries)
+        if expiry <= current or expiry > current + timedelta(days=M8_MAX_TABLE_RETENTION_DAYS):
+            raise M8CloudGuardError(f"M8 expiry for {table_id} exceeds the independent 14-day policy")
+        if expiry > source_cap:
+            raise M8CloudGuardError(f"M8 expiry for {table_id} exceeds its source retention cap")
+        validated_caps[table_id] = source_cap.isoformat().replace("+00:00", "Z")
+    return validated_caps
+
+
 def _read_manifest(path: Path) -> dict[str, Any]:
     try:
         manifest = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -98,7 +167,165 @@ def _private_receipt_path(manifest_path: Path, filename: str) -> Path:
 
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def _append_job_status_event(
+    ledger_path: Path,
+    *,
+    job_id: str,
+    purpose: str,
+    status: str,
+    billed_bytes: int | None,
+    reserved_bytes: int,
+    cancellation_requested: bool,
+    cancellation_attempted: bool,
+    cancel_error_class: str | None,
+    submit_error_class: str | None,
+    query_error_class: str | None,
+) -> None:
+    """Append a non-sensitive state transition so later settlement does not erase history."""
+    path = ledger_path.parent / "job_status_events.json"
+    if path.exists():
+        try:
+            document = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise M8CloudGuardError("M8 private job-status event journal is malformed") from exc
+        if not isinstance(document, dict) or not isinstance(document.get("events"), list):
+            raise M8CloudGuardError("M8 private job-status event journal has an invalid shape")
+    else:
+        document = {"events": []}
+    document["events"].append(
+        {
+            "at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "job_id": job_id,
+            "purpose": purpose,
+            "status": status,
+            "billed_bytes": billed_bytes,
+            "reserved_bytes": reserved_bytes,
+            "cancellation_requested": cancellation_requested,
+            "cancellation_attempted": cancellation_attempted,
+            "cancel_error_class": cancel_error_class,
+            "submit_error_class": submit_error_class,
+            "query_error_class": query_error_class,
+        }
+    )
+    _write_json(path, document)
+
+
+def _erasure_checkpoint_path(manifest_path: Path) -> Path:
+    return _private_receipt_path(manifest_path, "erasure_attempts.json")
+
+
+def _read_erasure_checkpoint(manifest_path: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
+    path = _erasure_checkpoint_path(manifest_path)
+    try:
+        checkpoint = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise M8CloudGuardError("M8 erasure checkpoint is missing or malformed") from exc
+    if not isinstance(checkpoint, dict) or checkpoint.get("manifest_sha256") != _manifest_hash(manifest_path):
+        raise M8CloudGuardError("M8 erasure checkpoint does not match the frozen manifest")
+    allowed_phases = {
+        "ERASURE_FIRST_PASS",
+        "ERASURE_IDEMPOTENCY_PASS",
+        "VERIFYING",
+        "COMPLETE",
+    }
+    if checkpoint.get("phase") not in allowed_phases:
+        raise M8CloudGuardError("M8 erasure checkpoint has an unsupported phase")
+    if checkpoint.get("subject_token_persisted") is not False or checkpoint.get("hmac_key_persisted") is not False:
+        raise M8CloudGuardError("M8 checkpoint must not persist a subject token or HMAC key")
+    return checkpoint
+
+
+def _resume_checkpoint_steps(phase: str) -> tuple[bool, bool]:
+    """Return whether a cold resume must finish first-pass and idempotency DELETEs."""
+    steps = {
+        "ERASURE_FIRST_PASS": (True, True),
+        "ERASURE_IDEMPOTENCY_PASS": (False, True),
+        "VERIFYING": (False, False),
+    }
+    if phase not in steps:
+        raise M8CloudGuardError("M8 erasure checkpoint cannot resume from this phase")
+    return steps[phase]
+
+
+def _make_delete_job_recorder(manifest_path: Path, checkpoint: dict[str, Any]):
+    """Persist non-sensitive delete phases and final billing atomically."""
+    ledger_path = _private_receipt_path(manifest_path, "bytes_ledger.md")
+
+    def record(
+        *,
+        job: Any,
+        target: M8ErasureTarget,
+        status: str,
+        job_id: str,
+        billed_bytes: int | None = None,
+        reserved_bytes: int = 0,
+        cancellation_requested: bool = False,
+        cancel_error_class: str | None = None,
+        cancellation_attempted: bool = False,
+        submit_error_class: str | None = None,
+        query_error_class: str | None = None,
+    ) -> None:
+        job_id = str(getattr(job, "job_id", None) or job_id)
+        _append_job_status_event(
+            ledger_path,
+            job_id=job_id,
+            purpose="m8-erasure-delete",
+            status=status,
+            billed_bytes=billed_bytes,
+            reserved_bytes=reserved_bytes,
+            cancellation_requested=cancellation_requested,
+            cancellation_attempted=cancellation_attempted,
+            cancel_error_class=cancel_error_class,
+            submit_error_class=submit_error_class,
+            query_error_class=query_error_class,
+        )
+        if status in {TERMINAL_SUCCESS, TERMINAL_ERROR}:
+            if job is None or dict(getattr(job, "labels", None) or {}) != _job_labels("m8-erasure-delete"):
+                raise M8CloudGuardError("terminal M8 DELETE metadata labels differ from the recorded purpose")
+        _upsert_ledger_job(
+            ledger_path,
+            job_id=job_id,
+            purpose="m8-erasure-delete",
+            estimated_bytes=M8_MINIMUM_BILLED_BYTES,
+            billed_bytes=billed_bytes,
+            status=status,
+            reserved_bytes=reserved_bytes,
+        )
+        attempts = checkpoint.setdefault("delete_jobs", [])
+        item = next((row for row in attempts if row.get("job_id") == job_id), None)
+        if item is None:
+            item = {"job_id": job_id, "layer": target.layer}
+            attempts.append(item)
+        if item.get("layer") != target.layer:
+            raise M8CloudGuardError("M8 delete job checkpoint layer changed for an exact job ID")
+        item.update(
+            {
+                "status": status,
+                "pass": checkpoint.get("phase"),
+                "billed_bytes": billed_bytes,
+                "reserved_bytes": reserved_bytes,
+                "deleted_rows": getattr(job, "num_dml_affected_rows", None),
+                "cancellation_requested": cancellation_requested or bool(item.get("cancellation_requested")),
+                "cancellation_attempted": cancellation_attempted or bool(item.get("cancellation_attempted")),
+                "cancel_error_class": cancel_error_class or item.get("cancel_error_class"),
+                "submit_error_class": submit_error_class or item.get("submit_error_class"),
+                "query_error_class": query_error_class or item.get("query_error_class"),
+                "submitted_at_utc": _datetime_utc(getattr(job, "created", None)),
+                "started_at_utc": _datetime_utc(getattr(job, "started", None)),
+                "ended_at_utc": _datetime_utc(getattr(job, "ended", None)),
+            }
+        )
+        if checkpoint.get("phase") == "ERASURE_FIRST_PASS" and status == TERMINAL_SUCCESS:
+            checkpoint.setdefault("completed_layers", {})[target.layer] = job_id
+        checkpoint["updated_at_utc"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
+
+    return record
 
 
 def _datetime_utc(value: Any) -> str | None:
@@ -107,81 +334,315 @@ def _datetime_utc(value: Any) -> str | None:
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def _read_ledger(ledger_path: Path) -> tuple[int, set[str]]:
-    if not ledger_path.exists():
-        ledger_path.parent.mkdir(parents=True, exist_ok=True)
-        ledger_path.write_text(
-            "# M8.1 + M8.2 BigQuery billed-bytes ledger\n\n"
-            "| job_id | purpose | estimated_bytes | billed_bytes | status |\n"
-            "| --- | --- | ---: | ---: | --- |\n"
-            "| m8_daily_soak_check_20261210_1047z | m8-daily-soak-check | 500 | 20971520 | DONE |\n",
-            encoding="utf-8",
-        )
-    total = 0
-    job_ids: set[str] = set()
-    for line in ledger_path.read_text(encoding="utf-8").splitlines():
-        if not line.startswith("|") or line.startswith("| ---") or line.startswith("| job_id"):
-            continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) != 5:
-            raise M8CloudGuardError("M8 billed-bytes ledger has a malformed row")
-        job_id, _, _, billed, _ = cells
-        try:
-            billed_bytes = int(billed)
-        except ValueError as exc:
-            raise M8CloudGuardError("M8 billed-bytes ledger has a non-integer byte count") from exc
-        if job_id in job_ids:
-            raise M8CloudGuardError("M8 billed-bytes ledger contains a duplicate job ID")
-        job_ids.add(job_id)
-        total += billed_bytes
-    return total, job_ids
+_LEDGER_PENDING_STATUSES = {
+    "SUBMISSION_PENDING",
+    "JOB_RUNNING",
+    "CANCEL_REQUESTED",
+    "CANCEL_FAILED",
+    "BILLING_PENDING",
+    "TERMINAL_UNKNOWN",
+}
+_LEDGER_TERMINAL_STATUSES = {
+    "DONE",
+    "FAILED",
+    "TERMINAL_SUCCESS",
+    "TERMINAL_ERROR",
+    "DRY_RUN_FAILED",
+    "DRY_RUN_FORBIDDEN",
+}
+_LEDGER_HEADER = (
+    "# M8.1 + M8.2 BigQuery billed-bytes ledger\n\n"
+    "| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n"
+    "| --- | --- | ---: | ---: | --- | ---: |\n"
+)
 
 
 def _ledger_entries(ledger_path: Path) -> list[dict[str, Any]]:
     if not ledger_path.exists():
-        raise M8CloudGuardError("M8 resume requires the private billed-bytes ledger")
+        raise M8CloudGuardError("M8 billed-bytes ledger is missing; resume/new writes are refused")
     entries: list[dict[str, Any]] = []
-    for line in ledger_path.read_text(encoding="utf-8").splitlines():
+    job_ids: set[str] = set()
+    for line in ledger_path.read_text(encoding="utf-8-sig").splitlines():
         if not line.startswith("|") or line.startswith("| ---") or line.startswith("| job_id"):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) != 5:
+        if len(cells) not in {5, 6}:
             raise M8CloudGuardError("M8 billed-bytes ledger has a malformed row")
+        job_id, purpose, estimated_text, billed_text, status = cells[:5]
+        status = status.upper()
+        if not job_id or job_id in job_ids:
+            raise M8CloudGuardError("M8 billed-bytes ledger has an empty or duplicate job ID")
         try:
-            estimated_bytes, billed_bytes = int(cells[2]), int(cells[3])
+            estimated_bytes = int(estimated_text)
+            reserved_bytes = int(cells[5]) if len(cells) == 6 and cells[5] else 0
         except ValueError as exc:
-            raise M8CloudGuardError("M8 billed-bytes ledger contains invalid byte counts") from exc
-        entries.append(
-            {
-                "job_id": cells[0],
-                "purpose": cells[1],
-                "estimated_bytes": estimated_bytes,
-                "billed_bytes": billed_bytes,
-                "status": cells[4],
-            }
-        )
+            raise M8CloudGuardError("M8 billed-bytes ledger has invalid estimated/reserved bytes") from exc
+        if estimated_bytes < 0 or reserved_bytes < 0:
+            raise M8CloudGuardError("M8 billed-bytes ledger byte values cannot be negative")
+        if status in _LEDGER_PENDING_STATUSES:
+            if len(cells) == 5:
+                reserved_bytes = max(reserved_bytes, estimated_bytes)
+            entries.append(
+                {
+                    "job_id": job_id,
+                    "purpose": purpose,
+                    "estimated_bytes": estimated_bytes,
+                    "billed_bytes": None,
+                    "status": status,
+                    "reserved_bytes": reserved_bytes,
+                }
+            )
+        elif status in _LEDGER_TERMINAL_STATUSES:
+            try:
+                billed_bytes = int(billed_text)
+            except ValueError as exc:
+                raise M8CloudGuardError(
+                    "M8 terminal job is missing final billed bytes; zero cannot be inferred"
+                ) from exc
+            if billed_bytes < 0:
+                raise M8CloudGuardError("M8 billed bytes cannot be negative")
+            entries.append(
+                {
+                    "job_id": job_id,
+                    "purpose": purpose,
+                    "estimated_bytes": estimated_bytes,
+                    "billed_bytes": billed_bytes,
+                    "status": status,
+                    "reserved_bytes": 0,
+                }
+            )
+        else:
+            raise M8CloudGuardError(f"M8 billed-bytes ledger has an unknown status: {status}")
+        job_ids.add(job_id)
     return entries
 
 
-def _append_ledger(
+def _ledger_total(entries: Sequence[Mapping[str, Any]]) -> int:
+    total = 0
+    for entry in entries:
+        billed = entry.get("billed_bytes")
+        if billed is not None:
+            total += int(billed)
+        else:
+            total += int(entry.get("reserved_bytes", 0))
+    return total
+
+
+def _read_ledger(ledger_path: Path) -> tuple[int, set[str]]:
+    entries = _ledger_entries(ledger_path)
+    return _ledger_total(entries), {str(entry["job_id"]) for entry in entries}
+
+
+def _write_ledger(ledger_path: Path, entries: Sequence[Mapping[str, Any]]) -> None:
+    lines = [_LEDGER_HEADER.rstrip("\n")]
+    for entry in entries:
+        billed = entry.get("billed_bytes")
+        billed_text = "PENDING" if billed is None else str(int(billed))
+        reserved = int(entry.get("reserved_bytes", 0)) if billed is None else 0
+        lines.append(
+            "| {} | {} | {} | {} | {} | {} |".format(
+                entry["job_id"],
+                entry["purpose"],
+                int(entry["estimated_bytes"]),
+                billed_text,
+                str(entry["status"]),
+                reserved,
+            )
+        )
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = ledger_path.with_name(ledger_path.name + ".tmp")
+    temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    temporary.replace(ledger_path)
+
+
+def _initialize_new_batch_ledger(ledger_path: Path, preflight: Mapping[str, Any]) -> None:
+    """Create an empty ledger only after a fresh X1 proves this is a new batch."""
+    if ledger_path.exists():
+        _read_ledger(ledger_path)
+        _require_no_pending_jobs(ledger_path)
+        return
+    if (
+        preflight.get("m8_datasets_absent") is not True
+        or preflight.get("bq_phase_m8_resource_count") != 0
+        or any(int(value) != 0 for value in preflight.get("compute_phase_m8_resource_counts", {}).values())
+    ):
+        raise M8CloudGuardError("missing M8 ledger with existing resources; new-batch initialization refused")
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    ledger_path.write_text(_LEDGER_HEADER, encoding="utf-8")
+
+
+def _assert_new_execution_scope(ledger_path: Path, manifest_path: Path) -> None:
+    if _private_receipt_path(manifest_path, "erasure_attempts.json").exists():
+        raise M8CloudGuardError(
+            "M8.1 erasure has already started; --execute cannot restart or recreate its tables"
+        )
+    entries = _ledger_entries(ledger_path) if ledger_path.exists() else []
+    prior_m8_jobs = [
+        entry
+        for entry in entries
+        if str(entry["purpose"]).startswith("m8-")
+        and entry["purpose"] not in {"m8-daily-soak-check", "m8-review-94"}
+    ]
+    if prior_m8_jobs:
+        raise M8CloudGuardError("M8.1 has prior M8 jobs; use the supported resume mode or operator recovery")
+
+
+def _pending_ledger_entries(ledger_path: Path) -> list[dict[str, Any]]:
+    return [entry for entry in _ledger_entries(ledger_path) if entry["billed_bytes"] is None]
+
+
+def _require_no_pending_jobs(ledger_path: Path) -> None:
+    pending = _pending_ledger_entries(ledger_path)
+    if pending:
+        raise M8CloudGuardError(
+            "M8 has unresolved recorded jobs with byte reservations; reconcile exact job IDs before new work"
+        )
+
+
+def _upsert_ledger_job(
     ledger_path: Path,
     *,
     job_id: str,
     purpose: str,
     estimated_bytes: int,
-    billed_bytes: int,
+    billed_bytes: int | None,
     status: str,
+    reserved_bytes: int = 0,
 ) -> int:
-    total, job_ids = _read_ledger(ledger_path)
-    if not job_id or job_id in job_ids:
-        raise M8CloudGuardError("M8 job ID is missing or already present in the billed-bytes ledger")
-    if billed_bytes < 0 or estimated_bytes < 0:
-        raise M8CloudGuardError("M8 billed-byte counts cannot be negative")
-    with ledger_path.open("a", encoding="utf-8", newline="\n") as stream:
-        stream.write(
-            f"| {job_id} | {purpose} | {estimated_bytes} | {billed_bytes} | {status} |\n"
+    if not job_id or estimated_bytes < 0 or reserved_bytes < 0:
+        raise M8CloudGuardError("M8 ledger update requires an exact job ID and nonnegative bytes")
+    status = status.upper()
+    if status in _LEDGER_PENDING_STATUSES:
+        billed_bytes = None
+        if reserved_bytes <= 0:
+            raise M8CloudGuardError("M8 pending job must retain a positive byte reservation")
+    elif status in _LEDGER_TERMINAL_STATUSES:
+        if billed_bytes is None:
+            raise M8CloudGuardError("M8 terminal job metadata omitted final billed bytes")
+        reserved_bytes = 0
+    else:
+        raise M8CloudGuardError(f"M8 ledger update has an unknown job status: {status}")
+    entries = _ledger_entries(ledger_path)
+    update = {
+        "job_id": job_id,
+        "purpose": purpose,
+        "estimated_bytes": estimated_bytes,
+        "billed_bytes": billed_bytes,
+        "status": status,
+        "reserved_bytes": reserved_bytes,
+    }
+    for index, entry in enumerate(entries):
+        if entry["job_id"] == job_id:
+            entries[index] = update
+            break
+    else:
+        entries.append(update)
+    _write_ledger(ledger_path, entries)
+    return _ledger_total(entries)
+
+
+def _assert_cli_resume_scope(ledger_path: Path, manifest_path: Path) -> None:
+    """Allow only the initial raw-CTAS recovery or a checkpointed erasure phase."""
+    checkpoint_path = _erasure_checkpoint_path(manifest_path)
+    if checkpoint_path.exists():
+        _read_erasure_checkpoint(manifest_path, _read_manifest(manifest_path))
+        return
+    entries = _ledger_entries(ledger_path)
+    if any(entry["purpose"] == "m8-erasure-delete" for entry in entries):
+        raise M8CloudGuardError(
+            "M8 CLI cold resume after the first DELETE is unsupported; follow the documented operator recovery procedure"
         )
-    return total + billed_bytes
+
+
+def _reconcile_pending_jobs(
+    client: Any,
+    ledger_path: Path,
+    location: str,
+    *,
+    manifest_path: Path | None = None,
+    delete_recorder: Any | None = None,
+    delete_targets: Sequence[M8ErasureTarget] = (),
+) -> None:
+    pending = _pending_ledger_entries(ledger_path)
+    for entry in pending:
+        purpose = str(entry["purpose"])
+        expected_labels = _job_labels(purpose)
+
+        def persist(**record: Any) -> None:
+            job = record.get("job")
+            if record["status"] in {TERMINAL_SUCCESS, TERMINAL_ERROR}:
+                if job is None or dict(getattr(job, "labels", None) or {}) != expected_labels:
+                    raise M8CloudGuardError("M8 pending job labels differ from the exact recorded purpose")
+            _upsert_ledger_job(
+                ledger_path,
+                job_id=str(record["job_id"]),
+                purpose=purpose,
+                estimated_bytes=int(entry["estimated_bytes"]),
+                billed_bytes=record.get("billed_bytes"),
+                status=str(record["status"]),
+                reserved_bytes=int(record.get("reserved_bytes", entry["reserved_bytes"]) or 0),
+            )
+            if purpose != "m8-erasure-delete":
+                _append_job_status_event(
+                    ledger_path,
+                    job_id=str(record["job_id"]),
+                    purpose=purpose,
+                    status=str(record["status"]),
+                    billed_bytes=record.get("billed_bytes"),
+                    reserved_bytes=int(record.get("reserved_bytes", 0) or 0),
+                    cancellation_requested=bool(record.get("cancellation_requested", False)),
+                    cancellation_attempted=bool(record.get("cancellation_attempted", False)),
+                    cancel_error_class=record.get("cancel_error_class"),
+                    submit_error_class=record.get("submit_error_class"),
+                    query_error_class=record.get("query_error_class"),
+                )
+            if delete_recorder is not None and purpose == "m8-erasure-delete":
+                if manifest_path is None:
+                    raise M8CloudGuardError("M8 erasure job reconciliation requires its frozen manifest")
+                checkpoint = _read_erasure_checkpoint(manifest_path, _read_manifest(manifest_path))
+                layer = next(
+                    (
+                        item.get("layer")
+                        for item in checkpoint.get("delete_jobs", [])
+                        if item.get("job_id") == str(record["job_id"])
+                    ),
+                    None,
+                )
+                if not layer:
+                    raise M8CloudGuardError("pending M8 erasure job is missing its checkpoint layer")
+                target = next((target for target in delete_targets if target.layer == layer), None)
+                if target is None:
+                    raise M8CloudGuardError("pending M8 erasure job layer is outside the exact target allowlist")
+                delete_recorder(
+                    job=record.get("job"),
+                    target=target,
+                    status=record["status"],
+                    job_id=str(record["job_id"]),
+                    billed_bytes=record.get("billed_bytes"),
+                    reserved_bytes=int(record.get("reserved_bytes", 0) or 0),
+                    cancellation_requested=bool(record.get("cancellation_requested", False)),
+                    cancel_error_class=record.get("cancel_error_class"),
+                    cancellation_attempted=bool(record.get("cancellation_attempted", False)),
+                    submit_error_class=record.get("submit_error_class"),
+                    query_error_class=record.get("query_error_class"),
+                )
+
+        settlement = reconcile_m8_job(
+            client,
+            job_id=str(entry["job_id"]),
+            location=location,
+            reserved_bytes=int(entry["reserved_bytes"]),
+            cancellation_requested=entry["status"] == "CANCEL_REQUESTED",
+            on_status=persist,
+        )
+        if settlement.status == TERMINAL_UNKNOWN:
+            raise M8CloudGuardError(
+                f"M8 job {entry['job_id']} remains terminal-unknown with its byte reservation; stop and reconcile later"
+            )
+        if settlement.status == TERMINAL_ERROR:
+            raise M8CloudGuardError(
+                f"M8 job {entry['job_id']} is terminal-error; billing is settled but operator review is required"
+            )
 
 
 def _run_query(
@@ -200,6 +661,7 @@ def _run_query(
     labels = _job_labels(purpose)
     query_parameters = list(parameters)
     if dry_run:
+        _require_no_pending_jobs(ledger_path)
         assert_m8_job_window(datetime.now(timezone.utc))
         prior, _ = _read_ledger(ledger_path)
         remaining = M8_CUMULATIVE_BYTES_CAP - prior
@@ -222,6 +684,7 @@ def _run_query(
         return job, []
 
     assert_m8_job_window(datetime.now(timezone.utc))
+    _require_no_pending_jobs(ledger_path)
     estimate = max(int(estimate_bytes or 0), M8_MINIMUM_BILLED_BYTES)
     prior, _ = _read_ledger(ledger_path)
     remaining = M8_CUMULATIVE_BYTES_CAP - prior
@@ -234,47 +697,67 @@ def _run_query(
         dry_run=False,
         use_query_cache=False,
         maximum_bytes_billed=job_byte_limit,
+        job_timeout_ms=M8_QUERY_TIMEOUT_SECONDS * 1000,
         query_parameters=query_parameters,
         labels=labels,
         use_legacy_sql=False,
     )
-    job = None
     job_id = f"m8_{purpose.replace('-', '_')}_{uuid.uuid4().hex}"
-    try:
-        job = client.query(sql, job_config=config, job_id=job_id, location=location, job_retry=None)
-        rows = list(job.result(timeout=M8_QUERY_TIMEOUT_SECONDS))
-    except Exception:
-        ledger_job_id = getattr(job, "job_id", None) if job is not None else job_id
-        if ledger_job_id:
-            billed = int(getattr(job, "total_bytes_billed", 0) or 0)
-            cumulative = _append_ledger(
-                ledger_path,
-                job_id=ledger_job_id,
-                purpose=purpose,
-                estimated_bytes=estimate,
-                billed_bytes=billed,
-                status="FAILED",
-            )
-            try:
-                if job is None or not job.done():
-                    client.cancel_job(ledger_job_id, location=location)
-            except Exception as cancel_error:
-                if cancel_error.__class__.__name__ not in {"NotFound", "NotFoundError"}:
-                    raise M8CloudGuardError(
-                        "M8 job failed and its exact job ID could not be confirmed cancelled"
-                    ) from cancel_error
-            if cumulative > M8_CUMULATIVE_BYTES_CAP:
-                raise M8CloudGuardError("M8 cumulative billed bytes exceeded the frozen 50-GiB limit")
-        raise
-    billed = int(getattr(job, "total_bytes_billed", 0) or 0)
-    cumulative = _append_ledger(
-        ledger_path,
-        job_id=getattr(job, "job_id", job_id),
-        purpose=purpose,
-        estimated_bytes=estimate,
-        billed_bytes=billed,
-        status="DONE",
+    def persist_status(**record: Any) -> None:
+        job = record.get("job")
+        if record["status"] in {TERMINAL_SUCCESS, TERMINAL_ERROR}:
+            if job is None or dict(getattr(job, "labels", None) or {}) != labels:
+                raise M8CloudGuardError("M8 terminal job labels differ from the submitted exact purpose")
+        _append_job_status_event(
+            ledger_path,
+            job_id=str(record["job_id"]),
+            purpose=purpose,
+            status=str(record["status"]),
+            billed_bytes=record.get("billed_bytes"),
+            reserved_bytes=int(record.get("reserved_bytes", 0) or 0),
+            cancellation_requested=bool(record.get("cancellation_requested", False)),
+            cancellation_attempted=bool(record.get("cancellation_attempted", False)),
+            cancel_error_class=record.get("cancel_error_class"),
+            submit_error_class=record.get("submit_error_class"),
+            query_error_class=record.get("query_error_class"),
+        )
+        _upsert_ledger_job(
+            ledger_path,
+            job_id=str(record["job_id"]),
+            purpose=purpose,
+            estimated_bytes=estimate,
+            billed_bytes=record.get("billed_bytes"),
+            status=str(record["status"]),
+            reserved_bytes=int(record.get("reserved_bytes", 0) or 0),
+        )
+
+    settlement = settle_m8_query(
+        client,
+        sql=sql,
+        job_config=config,
+        job_id=job_id,
+        location=location,
+        result_timeout_seconds=M8_QUERY_TIMEOUT_SECONDS,
+        reserved_bytes=job_byte_limit,
+        on_status=persist_status,
     )
+    if settlement.status == TERMINAL_UNKNOWN:
+        raise M8CloudGuardError(
+            f"M8 job {settlement.job_id} is terminal-unknown; byte reservation remains and work is stopped"
+        )
+    if settlement.status == TERMINAL_ERROR:
+        raise M8CloudGuardError(
+            f"M8 job {settlement.job_id} reached terminal-error; final billing is settled and work is stopped"
+        )
+    if settlement.status != TERMINAL_SUCCESS or settlement.billed_bytes is None:
+        raise M8CloudGuardError(f"M8 job {settlement.job_id} did not reach settled terminal success")
+    job = settlement.job
+    rows = list(settlement.rows)
+    if settlement.query_error_class and sql.lstrip().upper().startswith(("SELECT", "WITH")) and not rows:
+        raise M8CloudGuardError(
+            f"M8 read job {settlement.job_id} is terminal-success with final billing, but result rows were not recovered"
+        )
+    cumulative, _ = _read_ledger(ledger_path)
     if cumulative > M8_CUMULATIVE_BYTES_CAP:
         raise M8CloudGuardError("M8 cumulative billed bytes exceeded the frozen 50-GiB limit")
     return job, rows
@@ -398,6 +881,16 @@ def run_x1_preflight(client: Any, manifest: Mapping[str, Any], manifest_path: Pa
     if any(compute_resources.values()):
         raise M8CloudGuardError("X1 found a pre-existing Compute Engine resource matching M8 filters")
 
+    ledger_path = _private_receipt_path(manifest_path, "bytes_ledger.md")
+    _initialize_new_batch_ledger(
+        ledger_path,
+        {
+            "m8_datasets_absent": True,
+            "bq_phase_m8_resource_count": 0,
+            "compute_phase_m8_resource_counts": {name: len(items) for name, items in compute_resources.items()},
+        },
+    )
+
     soak = {dataset_id: _dataset_snapshot(client, project_id, dataset_id) for dataset_id in M5_READ_ONLY_DATASETS}
     for snapshot in soak.values():
         if snapshot["location"] != manifest["location"]:
@@ -410,7 +903,6 @@ def run_x1_preflight(client: Any, manifest: Mapping[str, Any], manifest_path: Pa
     source_select = _base_source_select(
         project_id, source_ingested_at.isoformat().replace("+00:00", "Z")
     )
-    ledger_path = _private_receipt_path(manifest_path, "bytes_ledger.md")
     source_dryrun, _ = _run_query(
         client,
         sql=source_select,
@@ -473,20 +965,21 @@ def _verify_m8_resume(client: Any, manifest: Mapping[str, Any], manifest_path: P
     entries = [
         entry
         for entry in _ledger_entries(ledger_path)
-        if entry["purpose"].startswith("m8-") and entry["purpose"] != "m8-daily-soak-check"
+        if entry["purpose"].startswith("m8-")
+        and entry["purpose"] not in {"m8-daily-soak-check", "m8-review-94"}
     ]
-    expected: dict[str, str] = {
-        "m8-m8-privacy-schema": "DONE",
-        "m8-m8-restore-schema": "DONE",
-        "m8-privacy-raw-ctas": "FAILED",
+    expected: dict[str, set[str]] = {
+        "m8-m8-privacy-schema": {"DONE", "TERMINAL_SUCCESS"},
+        "m8-m8-restore-schema": {"DONE", "TERMINAL_SUCCESS"},
+        "m8-privacy-raw-ctas": {"FAILED", "TERMINAL_ERROR"},
     }
     purposes = [entry["purpose"] for entry in entries]
     if len(entries) != 3 or sorted(purposes) != sorted(expected):
         raise M8CloudGuardError("M8 resume ledger does not prove the exact schema/raw-CTAS partial state")
     for entry in entries:
-        if entry["status"] != expected[entry["purpose"]]:
+        if entry["status"] not in expected[entry["purpose"]]:
             raise M8CloudGuardError("M8 resume ledger contains an unexpected job status")
-        if entry["billed_bytes"] != 0 and entry["purpose"] == "m8-privacy-raw-ctas":
+        if entry["billed_bytes"] not in {0, None} and entry["purpose"] == "m8-privacy-raw-ctas":
             raise M8CloudGuardError("failed raw CTAS billed bytes; M8 resume is refused")
 
     job_summaries: list[dict[str, Any]] = []
@@ -499,9 +992,9 @@ def _verify_m8_resume(client: Any, manifest: Mapping[str, Any], manifest_path: P
         expected_job_labels = {"team": "dataforge", "phase": "m8", "purpose": entry["purpose"]}
         if dict(getattr(job, "labels", None) or {}) != expected_job_labels:
             raise M8CloudGuardError("M8 resume job labels differ from the recorded M8 purpose")
-        if entry["status"] == "DONE" and error_result:
+        if entry["status"] in {"DONE", "TERMINAL_SUCCESS"} and error_result:
             raise M8CloudGuardError("M8 schema job recorded DONE but BigQuery reports an error")
-        if entry["status"] == "FAILED":
+        if entry["purpose"] == "m8-privacy-raw-ctas":
             reason = error_result.get("reason") if isinstance(error_result, Mapping) else None
             message = error_result.get("message", "") if isinstance(error_result, Mapping) else ""
             if (
@@ -681,6 +1174,394 @@ def _count_query(
     }
 
 
+def _recover_fixture_tokens_at_checkpoint(
+    client: Any,
+    *,
+    project_id: str,
+    location: str,
+    ledger_path: Path,
+    timestamp: datetime,
+) -> tuple[str, str]:
+    """Recover only the two process-memory fixture tokens from owned raw-table history."""
+    sql = f"""
+    SELECT fixture_role, customer_token
+    FROM `{project_id}.m8_privacy.raw_customer_profiles`
+    FOR SYSTEM_TIME AS OF @checkpoint_timestamp
+    WHERE fixture_role IN ('subject', 'control')
+    """
+    rows = _bq_params([("checkpoint_timestamp", "TIMESTAMP", timestamp)])
+    dryrun, _ = _run_query(
+        client,
+        sql=sql,
+        purpose="m8-privacy-recovery-token-dryrun",
+        location=location,
+        ledger_path=ledger_path,
+        parameters=rows,
+        dry_run=True,
+    )
+    _, result = _run_query(
+        client,
+        sql=sql,
+        purpose="m8-privacy-recovery-token-read",
+        location=location,
+        ledger_path=ledger_path,
+        parameters=rows,
+        estimate_bytes=int(getattr(dryrun, "total_bytes_processed", 0) or 0),
+    )
+    tokens: dict[str, str] = {}
+    for row in result:
+        role = str(row["fixture_role"])
+        token = str(row["customer_token"])
+        if role not in {"subject", "control"} or role in tokens:
+            raise M8CloudGuardError("M8 historical fixture role is duplicated or outside the exact allowlist")
+        if not re.fullmatch(r"[0-9a-f]{64}", token):
+            raise M8CloudGuardError("M8 historical fixture token is malformed")
+        tokens[role] = token
+    if set(tokens) != {"subject", "control"}:
+        raise M8CloudGuardError("M8 checkpoint timestamp cannot recover both exact synthetic fixture roles")
+    return tokens["subject"], tokens["control"]
+
+
+def _completed_delete_layers(
+    client: Any,
+    *,
+    ledger_path: Path,
+    checkpoint: Mapping[str, Any],
+    targets: Sequence[M8ErasureTarget],
+    location: str,
+) -> list[dict[str, Any]]:
+    ledger_by_id = {str(item["job_id"]): item for item in _ledger_entries(ledger_path)}
+    target_by_layer = {item.layer: item for item in targets}
+    completed_map = checkpoint.get("completed_layers")
+    if not isinstance(completed_map, Mapping):
+        raise M8CloudGuardError("M8 checkpoint completed_layers is malformed")
+    completed: list[dict[str, Any]] = []
+    for layer, raw_job_id in completed_map.items():
+        target = target_by_layer.get(str(layer))
+        job_id = str(raw_job_id)
+        entry = ledger_by_id.get(job_id)
+        if target is None or entry is None:
+            raise M8CloudGuardError("M8 checkpoint references an unowned or unledgered completed DELETE")
+        if entry["purpose"] != "m8-erasure-delete" or entry["status"] not in {"TERMINAL_SUCCESS", "DONE"}:
+            raise M8CloudGuardError("M8 checkpoint completed DELETE lacks terminal-success billing evidence")
+        if entry["billed_bytes"] is None or entry["reserved_bytes"] != 0:
+            raise M8CloudGuardError("M8 checkpoint completed DELETE retains an unsettled reservation")
+        try:
+            job = client.get_job(job_id, location=location)
+        except Exception as exc:
+            raise M8CloudGuardError("M8 checkpoint DELETE job could not be reloaded by exact job ID") from exc
+        if (
+            getattr(job, "state", None) != "DONE"
+            or getattr(job, "error_result", None)
+            or dict(getattr(job, "labels", None) or {})
+            != _job_labels("m8-erasure-delete")
+            or f"{target.project_id}.{target.dataset_id}.{target.table_id}" not in str(getattr(job, "query", ""))
+            or "@subject_token" not in str(getattr(job, "query", ""))
+            or _final_int(getattr(job, "total_bytes_billed", None)) != entry["billed_bytes"]
+        ):
+            raise M8CloudGuardError("M8 checkpoint DELETE terminal job metadata failed exact target validation")
+        completed.append(
+            {
+                "layer": str(layer),
+                "job_id": job_id,
+                "deleted_rows": getattr(job, "num_dml_affected_rows", None),
+                "billed_bytes": entry["billed_bytes"],
+            }
+        )
+    return completed
+
+
+def _final_int(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _verify_erasure_checkpoint_and_write_receipt(
+    client: Any,
+    *,
+    manifest: Mapping[str, Any],
+    manifest_path: Path,
+    checkpoint: dict[str, Any],
+    targets: Sequence[M8ErasureTarget],
+    expected_before: Mapping[str, Mapping[str, int]],
+    target_token: str,
+    control_token: str,
+    repeated: Mapping[str, Any],
+    resume: bool,
+) -> dict[str, Any]:
+    project_id = str(manifest["project_id"])
+    location = str(manifest["location"])
+    ledger_path = _private_receipt_path(manifest_path, "bytes_ledger.md")
+    pre_delete_timestamp = datetime.fromisoformat(
+        str(checkpoint["pre_delete_timestamp_utc"]).replace("Z", "+00:00")
+    )
+    if pre_delete_timestamp.tzinfo is None:
+        raise M8CloudGuardError("M8 erasure checkpoint timestamp is not timezone aware")
+    created_times = dict(checkpoint["table_created_at_utc"])
+    after_counts: dict[str, dict[str, int]] = {}
+    historical_subject_counts: dict[str, int] = {}
+    for _, table_id in M8_PRIVACY_TARGETS:
+        after_counts[table_id] = _count_rows(
+            client,
+            project_id=project_id,
+            location=location,
+            table_id=table_id,
+            target_token=target_token,
+            control_token=control_token,
+            ledger_path=ledger_path,
+        )
+        if after_counts[table_id]["subject_rows"] != 0:
+            raise M8CloudGuardError("M8 current subject rows remain after erasure")
+        if after_counts[table_id]["control_rows"] != int(expected_before[table_id]["control_rows"]):
+            raise M8CloudGuardError("M8 unrelated control count changed during erasure")
+        historical_sql = (
+            f"SELECT COUNT(*) AS subject_rows FROM `{project_id}.m8_privacy.{table_id}` "
+            "FOR SYSTEM_TIME AS OF @as_of WHERE customer_token=@subject_token"
+        )
+        historical_params = _bq_params(
+            [
+                ("as_of", "TIMESTAMP", pre_delete_timestamp),
+                ("subject_token", "STRING", target_token),
+            ]
+        )
+        dryrun, _ = _run_query(
+            client,
+            sql=historical_sql,
+            purpose="m8-privacy-time-travel-check",
+            location=location,
+            ledger_path=ledger_path,
+            parameters=historical_params,
+            dry_run=True,
+        )
+        _, rows_at_time = _run_query(
+            client,
+            sql=historical_sql,
+            purpose="m8-privacy-time-travel-check",
+            location=location,
+            ledger_path=ledger_path,
+            parameters=historical_params,
+            estimate_bytes=int(getattr(dryrun, "total_bytes_processed", 0) or 0),
+        )
+        historical_count = int(rows_at_time[0]["subject_rows"])
+        if historical_count != int(expected_before[table_id]["subject_rows"]):
+            raise M8CloudGuardError("M8 fixed pre-delete timestamp does not preserve its positive counts")
+        historical_subject_counts[table_id] = historical_count
+
+    privacy_dataset = client.get_dataset(f"{project_id}.m8_privacy")
+    if int(getattr(privacy_dataset, "max_time_travel_hours", 0) or 0) != 48:
+        raise M8CloudGuardError("m8_privacy max_time_travel_hours differs from the approved 48-hour setting")
+    table_retention: dict[str, Any] = {}
+    for target in targets:
+        table = client.get_table(target.resource_id)
+        _validate_observed_table(target, table)
+        time_partitioning = getattr(table, "time_partitioning", None)
+        expiration_ms = getattr(time_partitioning, "expiration_ms", None)
+        expires = getattr(table, "expires", None)
+        if expiration_ms != M8_MAX_TABLE_RETENTION_DAYS * 24 * 60 * 60 * 1000:
+            raise M8CloudGuardError(f"M8 partition retention is not 14 days for {target.layer}")
+        if expires is None:
+            raise M8CloudGuardError(f"M8 absolute expiry is missing for {target.layer}")
+        table_retention[target.table_id] = {
+            "created_at_utc": created_times[target.table_id],
+            "expires_at_utc": expires.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "partition_expiration_days": expiration_ms // (24 * 60 * 60 * 1000),
+            "num_bytes": int(getattr(table, "num_bytes", 0) or 0),
+            "labels": dict(table.labels or {}),
+        }
+
+    total_bytes, _ = _read_ledger(ledger_path)
+    receipt = {
+        "status": "LOGICAL_PURGE_CONFIRMED",
+        "resumed_from_owned_partial_state": resume,
+        "manifest_sha256": _manifest_hash(manifest_path),
+        "preflight_checked_at_utc": checkpoint["preflight_checked_at_utc"],
+        "source_base_query_job_id": checkpoint.get("source_base_query_job_id"),
+        "pre_delete_timestamp_utc": pre_delete_timestamp.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "table_created_at_utc": created_times,
+        "before_counts": dict(expected_before),
+        "after_counts": after_counts,
+        "historical_subject_counts_at_fixed_timestamp": historical_subject_counts,
+        "erasure_jobs": list(checkpoint.get("delete_jobs", [])),
+        "rerun_deleted_rows": [item.get("deleted_rows") for item in repeated.get("completed", [])],
+        "time_travel_hours": 48,
+        "time_travel_evidence": "CONFIG_VERIFIED plus fixed pre-delete timestamp query; shorter-window expiry is not observed",
+        "fail_safe_days_after_time_travel": 7,
+        "physical_erasure_claimed": False,
+        "timed_expiry": "PENDING until observed",
+        "table_retention": table_retention,
+        "cumulative_billed_bytes": total_bytes,
+        "cumulative_billed_cost_usd_estimate": round(total_bytes / 1024**4 * 6.25, 6),
+        "query_job_labels": "team=dataforge,phase=m8,purpose=m8-<step>",
+    }
+    _write_json(_private_receipt_path(manifest_path, "execution_receipt.json"), receipt)
+    checkpoint["phase"] = "COMPLETE"
+    checkpoint["verified_at_utc"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
+    return receipt
+
+
+def _resume_erasure_checkpoint(
+    client: Any, manifest: Mapping[str, Any], manifest_path: Path
+) -> dict[str, Any]:
+    project_id = str(manifest["project_id"])
+    location = str(manifest["location"])
+    ledger_path = _private_receipt_path(manifest_path, "bytes_ledger.md")
+    checkpoint = _read_erasure_checkpoint(manifest_path, manifest)
+    _require_no_pending_jobs(ledger_path) if checkpoint.get("phase") == "COMPLETE" else None
+    try:
+        preflight = json.loads(
+            _private_receipt_path(manifest_path, "x1_preflight.json").read_text(encoding="utf-8-sig")
+        )
+    except (OSError, json.JSONDecodeError) as exc:
+        raise M8CloudGuardError("M8 checkpoint resume requires the original X1 preflight receipt") from exc
+    if preflight.get("manifest_sha256") != _manifest_hash(manifest_path):
+        raise M8CloudGuardError("M8 checkpoint resume X1 receipt differs from the frozen manifest")
+    if (
+        preflight.get("m8_datasets_absent") is not True
+        or preflight.get("bq_phase_m8_resource_count") != 0
+        or not all(preflight.get("m8_dataset_not_found", {}).values())
+    ):
+        raise M8CloudGuardError("M8 checkpoint resume X1 receipt does not prove the original clean preflight")
+    if checkpoint.get("phase") == "COMPLETE":
+        receipt_path = _private_receipt_path(manifest_path, "execution_receipt.json")
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise M8CloudGuardError("completed M8 checkpoint has no matching final receipt") from exc
+        if receipt.get("manifest_sha256") != _manifest_hash(manifest_path):
+            raise M8CloudGuardError("completed M8 erasure receipt differs from its freeze")
+        return receipt
+
+    table_entries = {item["table"]: item for item in manifest["table_manifest"]}
+    _validate_table_expiry_policy(table_entries)
+    targets = m8_targets_from_manifest(manifest)
+    recorder = _make_delete_job_recorder(manifest_path, checkpoint)
+    _reconcile_pending_jobs(
+        client,
+        ledger_path,
+        location,
+        manifest_path=manifest_path,
+        delete_recorder=recorder,
+        delete_targets=targets,
+    )
+    _require_no_pending_jobs(ledger_path)
+    marker = datetime.fromisoformat(str(checkpoint["pre_delete_timestamp_utc"]).replace("Z", "+00:00"))
+    if marker.tzinfo is None:
+        raise M8CloudGuardError("M8 checkpoint timestamp lacks timezone information")
+    marker = marker.astimezone(timezone.utc)
+    if datetime.now(timezone.utc) - marker > timedelta(hours=48):
+        raise M8CloudGuardError(
+            "M8 erasure checkpoint is outside the configured 48-hour historical verification window"
+        )
+    created_times = dict(checkpoint["table_created_at_utc"])
+    if set(created_times) != {target.table_id for target in targets}:
+        raise M8CloudGuardError("M8 checkpoint table creation set differs from the exact frozen targets")
+    for target in targets:
+        table = client.get_table(target.resource_id)
+        _validate_observed_table(target, table)
+        created_at = table.created
+        expected_created = datetime.fromisoformat(created_times[target.table_id].replace("Z", "+00:00"))
+        if created_at is None or created_at.astimezone(timezone.utc) != expected_created.astimezone(timezone.utc):
+            raise M8CloudGuardError("M8 checkpoint table creation time differs from live metadata")
+        if created_at.astimezone(timezone.utc) > marker:
+            raise M8CloudGuardError("M8 checkpoint marker precedes a target table creation")
+
+    target_token, control_token = _recover_fixture_tokens_at_checkpoint(
+        client,
+        project_id=project_id,
+        location=location,
+        ledger_path=ledger_path,
+        timestamp=marker,
+    )
+    completed = _completed_delete_layers(
+        client,
+        ledger_path=ledger_path,
+        checkpoint=checkpoint,
+        targets=targets,
+        location=location,
+    )
+    do_first_pass, do_idempotency_pass = _resume_checkpoint_steps(str(checkpoint["phase"]))
+    if do_first_pass:
+        def before_job() -> int:
+            assert_m8_job_window(datetime.now(timezone.utc))
+            total, _ = _read_ledger(ledger_path)
+            remaining = M8_CUMULATIVE_BYTES_CAP - total
+            if remaining < M8_MINIMUM_BILLED_BYTES:
+                raise M8CloudGuardError("M8 deletion would exceed the remaining cumulative byte reserve")
+            return remaining
+
+        apply_m8_cloud_erasure(
+            client,
+            targets,
+            target_token,
+            project_id=project_id,
+            apply=True,
+            before_job=before_job,
+            job_labels=_job_labels("m8-erasure-delete"),
+            on_job=recorder,
+            skip_completed=completed,
+        )
+        checkpoint["phase"] = "ERASURE_IDEMPOTENCY_PASS"
+        checkpoint["first_pass_completed_at_utc"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
+    else:
+        def before_job() -> int:
+            assert_m8_job_window(datetime.now(timezone.utc))
+            total, _ = _read_ledger(ledger_path)
+            remaining = M8_CUMULATIVE_BYTES_CAP - total
+            if remaining < M8_MINIMUM_BILLED_BYTES:
+                raise M8CloudGuardError("M8 deletion would exceed the remaining cumulative byte reserve")
+            return remaining
+
+    if not do_idempotency_pass:
+        repeated = {
+            "completed": [
+                {
+                    "layer": item["layer"],
+                    "job_id": item["job_id"],
+                    "deleted_rows": item.get("deleted_rows"),
+                }
+                for item in checkpoint.get("delete_jobs", [])
+                if item.get("pass") == "ERASURE_IDEMPOTENCY_PASS"
+                and item.get("status") == TERMINAL_SUCCESS
+            ]
+        }
+    else:
+        checkpoint["phase"] = "ERASURE_IDEMPOTENCY_PASS"
+        _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
+        repeated = apply_m8_cloud_erasure(
+            client,
+            targets,
+            target_token,
+            project_id=project_id,
+            apply=True,
+            before_job=before_job,
+            job_labels=_job_labels("m8-erasure-delete"),
+            on_job=recorder,
+        )
+        _require_no_pending_jobs(ledger_path)
+        checkpoint["phase"] = "VERIFYING"
+        _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
+    receipt = _verify_erasure_checkpoint_and_write_receipt(
+        client,
+        manifest=manifest,
+        manifest_path=manifest_path,
+        checkpoint=checkpoint,
+        targets=targets,
+        expected_before=checkpoint["before_counts"],
+        target_token=target_token,
+        control_token=control_token,
+        repeated=repeated,
+        resume=True,
+    )
+    return receipt
+
+
 def _run_m8_1(
     client: Any,
     manifest: Mapping[str, Any],
@@ -688,21 +1569,27 @@ def _run_m8_1(
     *,
     resume: bool = False,
 ) -> dict[str, Any]:
-    preflight = (
-        _verify_m8_resume(client, manifest, manifest_path)
-        if resume
-        else _require_fresh_preflight(manifest_path)
-    )
     project_id = str(manifest["project_id"])
     location = str(manifest["location"])
     table_entries = {item["table"]: item for item in manifest["table_manifest"]}
     ledger_path = _private_receipt_path(manifest_path, "bytes_ledger.md")
+    if resume:
+        _assert_cli_resume_scope(ledger_path, manifest_path)
+        if _erasure_checkpoint_path(manifest_path).exists():
+            return _resume_erasure_checkpoint(client, manifest, manifest_path)
+        _reconcile_pending_jobs(client, ledger_path, location)
+        preflight = _verify_m8_resume(client, manifest, manifest_path)
+    else:
+        preflight = _require_fresh_preflight(manifest_path)
+        _assert_new_execution_scope(ledger_path, manifest_path)
+        _initialize_new_batch_ledger(ledger_path, preflight)
     partition_date = date.fromisoformat(manifest["retention"]["partition_date_utc"])
     if partition_date != datetime.now(timezone.utc).date():
         raise M8CloudGuardError("frozen M8 ingestion partition is no longer today's UTC date")
     ingested_at_timestamp = datetime.now(timezone.utc)
     ingested_at = ingested_at_timestamp.isoformat().replace("+00:00", "Z")
     expiry = str(manifest["retention"]["table_expiration_utc"])
+    source_caps = _validate_table_expiry_policy(table_entries)
     retention_plan = {
         "recorded_before_create": True,
         "partition_column": "DATE(ingested_at)",
@@ -711,6 +1598,7 @@ def _run_m8_1(
         "partition_expiration_days": 14,
         "predicted_partition_expiry_utc": manifest["retention"]["table_expiration_utc"],
         "table_expiration_utc": expiry,
+        "source_retention_cap_utc_by_table": source_caps,
         "predicted_rows_by_table": {
             table: int(table_entries[table]["predicted_rows"])
             for _, table in M8_PRIVACY_TABLES_CREATE_ORDER
@@ -898,7 +1786,24 @@ def _run_m8_1(
             raise M8CloudGuardError("M8 pre-delete timestamp is not after every table creation")
         created_times[target.table_id] = created_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
-    erasure_job_records: list[dict[str, Any]] = []
+    checkpoint = {
+        "checkpoint_version": 1,
+        "manifest_sha256": _manifest_hash(manifest_path),
+        "phase": "ERASURE_FIRST_PASS",
+        "prepared_before_first_delete": True,
+        "subject_token_persisted": False,
+        "hmac_key_persisted": False,
+        "preflight_checked_at_utc": preflight["checked_at_utc"],
+        "source_base_query_job_id": getattr(base_dryrun, "job_id", None),
+        "pre_delete_timestamp_utc": pre_delete_timestamp.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "table_created_at_utc": created_times,
+        "before_counts": expected_before,
+        "delete_jobs": [],
+        "completed_layers": {},
+        "created_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
+    delete_recorder = _make_delete_job_recorder(manifest_path, checkpoint)
 
     def before_delete_job() -> int:
         assert_m8_job_window(datetime.now(timezone.utc))
@@ -907,36 +1812,6 @@ def _run_m8_1(
         if remaining < M8_MINIMUM_BILLED_BYTES:
             raise M8CloudGuardError("M8 deletion would exceed the remaining cumulative byte reserve")
         return remaining
-
-    def record_delete_job(
-        *, job: Any, target: M8ErasureTarget, status: str, job_id: str | None
-    ) -> None:
-        job_id = (getattr(job, "job_id", None) if job is not None else None) or job_id
-        billed = int(getattr(job, "total_bytes_billed", 0) or 0) if job is not None else 0
-        estimated = M8_MINIMUM_BILLED_BYTES
-        if job_id:
-            cumulative = _append_ledger(
-                ledger_path,
-                job_id=job_id,
-                purpose="m8-erasure-delete",
-                estimated_bytes=estimated,
-                billed_bytes=billed,
-                status=status,
-            )
-        else:
-            cumulative, _ = _read_ledger(ledger_path)
-        erasure_job_records.append(
-            {
-                "layer": target.layer,
-                "job_id": job_id,
-                "status": status,
-                "billed_bytes": billed,
-                "cumulative_billed_bytes": cumulative,
-                "submitted_at_utc": _datetime_utc(getattr(job, "created", None)),
-                "started_at_utc": _datetime_utc(getattr(job, "started", None)),
-                "ended_at_utc": _datetime_utc(getattr(job, "ended", None)),
-            }
-        )
 
     try:
         apply_m8_cloud_erasure(
@@ -947,14 +1822,18 @@ def _run_m8_1(
             apply=True,
             before_job=before_delete_job,
             job_labels=_job_labels("m8-erasure-delete"),
-            on_job=record_delete_job,
+            on_job=delete_recorder,
         )
     except M8ErasureApplyError as exc:
         raise M8CloudGuardError(
             f"M8 erasure partially stopped at {exc.failed_layer}; completed {len(exc.completed)} layers; "
-            f"cancellation_confirmed={exc.cancellation_confirmed}; see private ledger for exact M8 job IDs"
+            f"job_status={exc.job_status}; reserved_bytes={exc.reservation_bytes}; "
+            f"cancellation_requested={exc.cancellation_requested}; see private ledger/checkpoint by exact job ID"
         ) from exc
 
+    checkpoint["phase"] = "ERASURE_IDEMPOTENCY_PASS"
+    checkpoint["first_pass_completed_at_utc"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
     repeated = apply_m8_cloud_erasure(
         client,
         targets,
@@ -963,8 +1842,12 @@ def _run_m8_1(
         apply=True,
         before_job=before_delete_job,
         job_labels=_job_labels("m8-erasure-delete"),
-        on_job=record_delete_job,
+        on_job=delete_recorder,
     )
+    _require_no_pending_jobs(ledger_path)
+    checkpoint["phase"] = "VERIFYING"
+    checkpoint["idempotency_pass_completed_at_utc"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
     after_counts: dict[str, dict[str, int]] = {}
     historical_subject_counts: dict[str, int] = {}
     for _, table_id in M8_PRIVACY_TARGETS:
@@ -1047,7 +1930,7 @@ def _run_m8_1(
         "before_counts": expected_before,
         "after_counts": after_counts,
         "historical_subject_counts_at_fixed_timestamp": historical_subject_counts,
-        "erasure_jobs": erasure_job_records,
+        "erasure_jobs": list(checkpoint["delete_jobs"]),
         "rerun_deleted_rows": [item.get("deleted_rows") for item in repeated["completed"]],
         "time_travel_hours": 48,
         "time_travel_evidence": "CONFIG_VERIFIED plus fixed pre-delete timestamp query; shorter-window expiry is not observed",
@@ -1060,6 +1943,9 @@ def _run_m8_1(
         "query_job_labels": "team=dataforge,phase=m8,purpose=m8-<step>",
     }
     _write_json(_private_receipt_path(manifest_path, "execution_receipt.json"), receipt)
+    checkpoint["phase"] = "COMPLETE"
+    checkpoint["verified_at_utc"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    _write_json(_erasure_checkpoint_path(manifest_path), checkpoint)
     return receipt
 
 
@@ -1082,7 +1968,11 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--preflight-only", action="store_true", help="run read-only X1 checks")
     mode.add_argument("--execute", action="store_true", help="create and verify the M8.1 synthetic drill")
-    mode.add_argument("--resume", action="store_true", help="resume only a ledger-proven M8.1 partial run")
+    mode.add_argument(
+        "--resume",
+        action="store_true",
+        help="resume the verified raw-CTAS recovery or a phase-checkpointed erasure within 48 hours",
+    )
     args = parser.parse_args(argv)
     try:
         manifest_path = args.manifest.resolve(strict=True)

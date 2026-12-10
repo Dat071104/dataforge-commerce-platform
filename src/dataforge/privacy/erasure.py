@@ -5,8 +5,15 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
+
+from dataforge.privacy.bigquery_jobs import (
+    TERMINAL_ERROR,
+    TERMINAL_SUCCESS,
+    TERMINAL_UNKNOWN,
+    settle_m8_query,
+)
 
 ERASURE_RELATIONS = {
     "raw": "restricted_pii.customer_profile",
@@ -36,6 +43,8 @@ M8_PRIVACY_LABELS = {
 }
 M8_MAXIMUM_BYTES_BILLED = 5 * 1024**3
 M8_QUERY_TIMEOUT_SECONDS = 480
+M8_MAX_TABLE_RETENTION_DAYS = 14
+M8_M3_M4_SOURCE_RETENTION_CAP_UTC = datetime(2027, 1, 2, tzinfo=timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -60,20 +69,36 @@ class ErasureDrillError(RuntimeError):
 
 
 class M8ErasureApplyError(ErasureDrillError):
-    """A sanitized apply failure with progress needed for a safe idempotent retry."""
+    """A sanitized apply stop with progress and billing reservation state."""
 
     def __init__(
         self,
         failed_layer: str,
         completed: Sequence[Mapping[str, Any]],
         pending_job_id: str | None = None,
-        cancellation_confirmed: bool | None = None,
+        *,
+        job_status: str = TERMINAL_UNKNOWN,
+        reservation_bytes: int = 0,
+        cancellation_requested: bool = False,
+        cancel_error_class: str | None = None,
     ) -> None:
-        super().__init__(f"M8 erasure stopped at layer {failed_layer}; rerun is idempotent")
+        super().__init__(f"M8 erasure stopped at layer {failed_layer}; job status={job_status}")
         self.failed_layer = failed_layer
         self.completed = tuple(dict(item) for item in completed)
         self.pending_job_id = pending_job_id
-        self.cancellation_confirmed = cancellation_confirmed
+        self.job_status = job_status
+        self.reservation_bytes = reservation_bytes
+        self.cancellation_requested = cancellation_requested
+        self.cancel_error_class = cancel_error_class
+
+    @property
+    def cancellation_confirmed(self) -> bool | None:
+        """Compatibility shim: only terminal metadata can confirm a job is settled."""
+        if self.job_status in {TERMINAL_SUCCESS, TERMINAL_ERROR}:
+            return True
+        if self.job_status == TERMINAL_UNKNOWN:
+            return None
+        return False
 
 
 def _validate_m8_identifier(value: object, kind: str) -> str:
@@ -175,7 +200,9 @@ def validate_m8_erasure_targets(
             raise ErasureDrillError("M8 erasure refuses views, snapshots, clones, and external tables")
         if not isinstance(target.labels, Mapping) or dict(target.labels) != M8_PRIVACY_LABELS:
             raise ErasureDrillError("M8 erasure target labels do not match the owned M8 labels")
-        _parse_expiration(target.expires_at)
+        expires_at = _parse_expiration(target.expires_at)
+        if expires_at > M8_M3_M4_SOURCE_RETENTION_CAP_UTC:
+            raise ErasureDrillError("M8 erasure target expiry exceeds its M3/M4 source retention cap")
         seen.add(table_id)
     if seen != set(expected):
         raise ErasureDrillError("M8 erasure manifest must contain every exact owned table once")
@@ -246,8 +273,16 @@ def _validate_observed_table(target: M8ErasureTarget, table: Any) -> None:
     expires_at = observed["expires_at"]
     if not isinstance(expires_at, datetime) or expires_at.tzinfo is None:
         raise ErasureDrillError(f"M8 erasure target {target.layer} has no absolute UTC expiry")
-    if expires_at.astimezone(timezone.utc) != _parse_expiration(target.expires_at):
+    expires_at = expires_at.astimezone(timezone.utc)
+    if expires_at != _parse_expiration(target.expires_at):
         raise ErasureDrillError(f"M8 erasure target {target.layer} expiry differs from the freeze")
+    created_at = getattr(table, "created", None)
+    if not isinstance(created_at, datetime) or created_at.tzinfo is None:
+        raise ErasureDrillError(f"M8 erasure target {target.layer} has no observed creation time")
+    if expires_at > created_at.astimezone(timezone.utc) + timedelta(days=M8_MAX_TABLE_RETENTION_DAYS):
+        raise ErasureDrillError(f"M8 erasure target {target.layer} exceeds creation plus 14 days")
+    if expires_at > M8_M3_M4_SOURCE_RETENTION_CAP_UTC:
+        raise ErasureDrillError(f"M8 erasure target {target.layer} exceeds its M3/M4 source retention cap")
 
 
 def apply_m8_cloud_erasure(
@@ -260,6 +295,7 @@ def apply_m8_cloud_erasure(
     before_job: Any | None = None,
     job_labels: Mapping[str, str] | None = None,
     on_job: Any | None = None,
+    skip_completed: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Dry-run by default; explicit apply validates every target before the first DELETE."""
     plan = plan_m8_erasure(targets, subject_token, project_id=project_id)
@@ -275,62 +311,106 @@ def apply_m8_cloud_erasure(
     except ImportError as exc:  # pragma: no cover - cloud extra is installed for the runner
         raise ErasureDrillError("BigQuery apply requires google-cloud-bigquery") from exc
 
-    completed: list[dict[str, Any]] = []
+    completed: list[dict[str, Any]] = [dict(item) for item in skip_completed]
+    completed_by_layer: dict[str, dict[str, Any]] = {}
+    target_by_layer = {target.layer: target for target in ordered}
+    for item in completed:
+        layer = item.get("layer")
+        job_id = item.get("job_id")
+        allowed_layers = {layer_name for layer_name, _ in M8_PRIVACY_TARGETS}
+        if layer not in allowed_layers or not isinstance(job_id, str) or not job_id:
+            raise ErasureDrillError("M8 resume checkpoint has an invalid completed layer or job ID")
+        if layer in completed_by_layer:
+            raise ErasureDrillError("M8 resume checkpoint repeats a completed layer")
+        try:
+            proof = client.get_job(job_id, location=str(getattr(client, "location", None) or "us-central1"))
+        except Exception as exc:
+            raise ErasureDrillError("M8 resume DELETE proof job could not be reloaded by exact ID") from exc
+        target = target_by_layer[str(layer)]
+        proof_query = str(getattr(proof, "query", ""))
+        proof_billed = getattr(proof, "total_bytes_billed", None)
+        try:
+            proof_billed = int(proof_billed) if proof_billed is not None else None
+        except (TypeError, ValueError, OverflowError):
+            proof_billed = None
+        if (
+            str(getattr(proof, "state", "")).upper() != "DONE"
+            or getattr(proof, "error_result", None)
+            or proof_billed is None
+            or not proof_query.strip().upper().startswith("DELETE FROM")
+            or _quoted_m8_table(target) not in proof_query
+            or "@subject_token" not in proof_query
+        ):
+            raise ErasureDrillError("M8 resume job metadata does not prove the exact successful DELETE")
+        completed_by_layer[str(layer)] = item
     labels = dict(job_labels or {"team": "dataforge", "phase": "m8", "purpose": "m8-erasure-delete"})
     if labels.get("team") != "dataforge" or labels.get("phase") != "m8" or not labels.get("purpose", "").startswith("m8-"):
         raise ErasureDrillError("M8 erasure query labels do not match the approved phase")
+    for item in completed:
+        proof = client.get_job(
+            str(item["job_id"]), location=str(getattr(client, "location", None) or "us-central1")
+        )
+        if dict(getattr(proof, "labels", None) or {}) != labels:
+            raise ErasureDrillError("M8 resume DELETE proof labels differ from the approved M8 purpose")
     for target in ordered:
+        if target.layer in completed_by_layer:
+            continue
         if before_job is not None:
             try:
                 byte_limit = before_job()
             except Exception as exc:
-                raise M8ErasureApplyError(target.layer, completed) from exc
+                raise M8ErasureApplyError(
+                    target.layer, completed, job_status="NOT_SUBMITTED"
+                ) from exc
         else:
             byte_limit = M8_MAXIMUM_BYTES_BILLED
         if byte_limit is None:
-            byte_limit = M8_MAXIMUM_BYTES_BILLED
+            raise ErasureDrillError("M8 byte guard returned no reservation; refusing DELETE submission")
         query = f"DELETE FROM {_quoted_m8_table(target)} WHERE customer_token = @subject_token"
         job_id = f"m8_erasure_{uuid.uuid4().hex}"
+        maximum_bytes_billed = min(M8_MAXIMUM_BYTES_BILLED, int(byte_limit))
+        if maximum_bytes_billed <= 0:
+            raise ErasureDrillError("M8 byte guard returned a non-positive query allowance")
         config = bigquery.QueryJobConfig(
             query_parameters=[bigquery.ScalarQueryParameter("subject_token", "STRING", subject_token)],
-            maximum_bytes_billed=min(M8_MAXIMUM_BYTES_BILLED, int(byte_limit)),
+            maximum_bytes_billed=maximum_bytes_billed,
+            job_timeout_ms=M8_QUERY_TIMEOUT_SECONDS * 1000,
             use_legacy_sql=False,
             labels=labels,
         )
-        job = None
-        try:
-            job = client.query(query, job_config=config, job_id=job_id, job_retry=None)
-            job.result(timeout=M8_QUERY_TIMEOUT_SECONDS)
-        except Exception as exc:
-            pending_job_id = getattr(job, "job_id", None) if job is not None else job_id
-            cancellation_confirmed: bool | None = None
-            try:
-                done = bool(job.done()) if job is not None and callable(getattr(job, "done", None)) else False
-                if done:
-                    cancellation_confirmed = True
-                else:
-                    location = getattr(client, "location", None)
-                    cancel_kwargs = {"location": location} if location else {}
-                    cancellation_confirmed = bool(
-                        client.cancel_job(pending_job_id, **cancel_kwargs)
-                    )
-            except Exception as cancel_error:
-                if cancel_error.__class__.__name__ in {"NotFound", "NotFoundError"} and job is None:
-                    cancellation_confirmed = True
-                else:
-                    cancellation_confirmed = False
+        def persist_status(**record: Any) -> None:
             if on_job is not None:
-                on_job(job=job, target=target, status="FAILED", job_id=pending_job_id)
+                event = dict(record)
+                current_job = event.pop("job", None)
+                on_job(job=current_job, target=target, **event)
+
+        settlement = settle_m8_query(
+            client,
+            sql=query,
+            job_config=config,
+            job_id=job_id,
+            location=str(getattr(client, "location", None) or "us-central1"),
+            result_timeout_seconds=M8_QUERY_TIMEOUT_SECONDS,
+            reserved_bytes=maximum_bytes_billed,
+            on_status=persist_status,
+        )
+        if settlement.status != TERMINAL_SUCCESS:
             raise M8ErasureApplyError(
-                target.layer, completed, pending_job_id, cancellation_confirmed
-            ) from exc
-        if on_job is not None:
-            on_job(job=job, target=target, status="DONE", job_id=job_id)
+                target.layer,
+                completed,
+                settlement.job_id,
+                job_status=settlement.status,
+                reservation_bytes=settlement.reserved_bytes,
+                cancellation_requested=settlement.cancellation_requested,
+                cancel_error_class=settlement.cancel_error_class,
+            )
+        job = settlement.job
         completed.append(
             {
                 "layer": target.layer,
-                "job_id": getattr(job, "job_id", None),
+                "job_id": settlement.job_id,
                 "deleted_rows": getattr(job, "num_dml_affected_rows", None),
+                "billed_bytes": settlement.billed_bytes,
             }
         )
     return {

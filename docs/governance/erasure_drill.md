@@ -22,6 +22,12 @@ This mini-lineage stands in for the soak lineage because M8.1/M8.2 cannot write 
 
 Each delete targets only one of the five frozen native tables in `m8_privacy`, in reverse dependency order: snapshot, gold, staging, bronze, raw. The token is a named query parameter; it is not interpolated into SQL. All target metadata is validated before the first delete. A rerun completed with zero rows deleted in all five tables.
 
+## Partial-run recovery
+
+Before the first DELETE, the runner atomically writes an ignored, manifest-hash-bound `erasure_attempts.json` checkpoint. It records the phase, fixed pre-delete timestamp, table creation times, before-counts, exact submitted job IDs, terminal billing, and completed layers. It explicitly records that neither the subject token nor the HMAC key is persisted. Each job status update and final byte settlement is written atomically before the runner moves on.
+
+`--resume` first reloads any exact pending BigQuery job IDs and waits for terminal state and final billed-byte metadata. It stops while any job remains unresolved. After validating the checkpoint and all owned-table metadata, it recovers the synthetic subject/control tokens from the raw table's fixed historical version using the checkpoint timestamp and `fixture_role`; the returned values stay in process memory. It skips only DELETE layers whose exact recorded jobs are terminal-successful, reruns the remaining idempotent deletes, repeats the zero-row idempotency pass, then rechecks current counts, controls, and the same fixed historical timestamp. If the checkpoint is missing/malformed, the manifest changed, exact job evidence is unavailable, or the 48-hour recoverable window has elapsed, the runner stops for operator review. It never regenerates the HMAC key or treats an unrecorded job as complete.
+
 ## Time travel and residual retention
 
 `m8_privacy.max_time_travel_hours=48` was read back after creation. The fixed pre-delete timestamp was `2026-12-10T05:31:44.007416Z`, after all five table creation timestamps. Current subject counts are zero, while queries `FOR SYSTEM_TIME AS OF` that fixed time retain the positive counts above.
