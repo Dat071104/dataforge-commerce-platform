@@ -1,0 +1,101 @@
+{
+  "components_usd": {
+    "boot_disk": {
+      "formula": "6.585 h x 50 GiB x 0.000136986",
+      "value": 0.045103
+    },
+    "compute": {
+      "formula": "6.585 h x 0.13402284",
+      "value": 0.88254
+    },
+    "external_ipv4": {
+      "formula": "6.585 h x 0.005",
+      "value": 0.032925
+    }
+  },
+  "currency": "USD",
+  "estimate_usd": {
+    "rounded_for_reports": 0.961,
+    "value": 0.960568
+  },
+  "exclusions": [
+    "network transfer (not metered here)",
+    "taxes",
+    "discounts, credits and the free tier",
+    "any invoice line",
+    "resources of other teams in the shared project"
+  ],
+  "kind": "price-page estimate of M7 streaming VM usage; not an invoice reconciliation",
+  "phase": "M7",
+  "rates": {
+    "balanced_pd_usd_per_gib_hour": {
+      "source": "https://cloud.google.com/compute/disks-image-pricing",
+      "value": 0.000136986
+    },
+    "e2_standard_4_usd_per_hour": {
+      "source": "https://cloud.google.com/products/compute/pricing/general-purpose",
+      "value": 0.13402284
+    },
+    "in_use_external_ipv4_usd_per_hour": {
+      "source": "https://cloud.google.com/vpc/network-pricing",
+      "value": 0.005
+    }
+  },
+  "rates_checked_on": "2026-12-09",
+  "schema_version": 1,
+  "scope": "Only the two ephemeral M7 streaming VMs, their 50-GiB balanced boot disks and one in-use external IPv4 address each. Firewall rules, IAP access and the shared project's other resources are not priced or attributed.",
+  "teardown": {
+    "raw_inventory": "kept private by design (it names project resources)",
+    "result": "zero M7-purpose instances, zero M7-purpose disks and zero M7 firewall rules remained; project SSH-key metadata was unchanged",
+    "verified_by": "orchestrator, 2026-12-10 16:50:19 ICT"
+  },
+  "twelve_hour_ceiling_forecast_usd": {
+    "formula": "12 h x (0.13402284 + 50 x 0.000136986 + 0.005)",
+    "value": 1.750466
+  },
+  "usage": {
+    "ttl_backstop": "each VM was created with an 8-hour max run duration and a DELETE termination action; both were deleted by hand well before it",
+    "vm_hours_formula": "0.13 (VM1) + 6.455 (VM2)",
+    "vm_hours_limit": 12,
+    "vm_hours_total": 6.585,
+    "vm_slots_limit": 4,
+    "vm_slots_used": 2
+  },
+  "vm_shape": {
+    "boot_disk_auto_delete": true,
+    "boot_disk_gib": 50,
+    "boot_disk_type": "pd-balanced",
+    "external_ipv4_in_use": 1,
+    "image_family": "Debian 12",
+    "machine_type": "e2-standard-4",
+    "memory_gib": 16,
+    "region_for_pricing": "us-central1 (Iowa)",
+    "vcpu": 4
+  },
+  "vms": [
+    {
+      "created_time_precision": "second",
+      "created_utc": "2026-12-09T16:43:26Z",
+      "deleted_time_precision": "approximate (to the minute, recorded by the orchestrator)",
+      "deleted_utc": "2026-12-09T16:51:00Z",
+      "duration_from_timestamps_hours": 0.126,
+      "duration_is_exact": false,
+      "id": "VM1",
+      "note": "The public total uses the recorded 0.13 h, which is rounded up from the 0.126 h the timestamps give (difference under USD 0.001).",
+      "recorded_duration_hours": 0.13,
+      "role": "idle bring-up VM deleted before any code transfer; produced no measurement"
+    },
+    {
+      "created_time_precision": "minute (logged as 10:23 ICT; seconds not recorded)",
+      "created_utc": "2026-12-10T03:23:00Z",
+      "deleted_time_precision": "second (16:50:19 ICT, from the teardown verification)",
+      "deleted_utc": "2026-12-10T09:50:19Z",
+      "duration_from_timestamps_hours": 6.455,
+      "duration_is_exact": false,
+      "id": "VM2",
+      "note": "The duration is bounded by the minute-level creation time: the true value is within 0.017 h of the figure shown.",
+      "recorded_duration_hours": 6.455,
+      "role": "M7.2 latency runs, the late-data fixture and the M7.3 labs on one instance"
+    }
+  ]
+}

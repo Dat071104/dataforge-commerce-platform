@@ -60,3 +60,18 @@ Rates checked December4 at [Compute](https://cloud.google.com/products/compute/p
 One VM served PG and the five-format lab, then its exact boot disk and two scoped rules were deleted with NotFound verification after all35 artifacts were recovered. Accepted M4 warehouse/transport identities remain only for M5 handoff until January2; labels alone do not delete resources. No recurring schedule, IAM expansion or retained-output mutation was introduced.
 
 Fix1/fix2 correction cutoff 2026-12-04T03:03:38.120052+00:00: the updated scoped receipt includes the BQ-only fix1 rerun and minimal fix2 real interleaving recheck. Non-SCRIPT-parent billed bytes total 13,841,203,200; measured component estimate is now **USD 1.189029**. Prior1.144088USD cutoff remains historical. No new VM was created. Current storage forecasts include recorded fix1/fix2 tables, separate from unclassified historical byte-hours/request/transfer. Runtime refuses date moves and known changes outside the managed selection; actual under-fence revalidation is proved on fix2 identities.
+
+## M7 streaming latency and labs (2026-12-10)
+
+[Sanitized receipt](../evidence/m7/cost_estimate.json) records two ephemeral e2-standard-4 VMs (Debian 12, 50-GiB balanced boot disk, one in-use external IPv4 each; pseudonymous VM1 and VM2) with UTC creation and deletion times and their precision. Used **2 of 4** approved VMs and **6.585 of 12** approved VM-hours (VM1 0.13 h, an idle bring-up VM deleted before any code transfer; VM2 6.455 h, which carried the M7.2 latency runs, the late-data fixture and the M7.3 labs).
+
+| Component | Formula | USD |
+|---|---|---:|
+| Compute | 6.585 h x 0.13402284 | 0.882540 |
+| Boot disk | 6.585 h x 50 GiB x 0.000136986 | 0.045103 |
+| External IPv4 | 6.585 h x 0.005 | 0.032925 |
+| **Estimate** | | **0.960568 (reported as $0.961)** |
+
+Rates checked 2026-12-09: [E2 standard 4](https://cloud.google.com/products/compute/pricing/general-purpose) $0.13402284/hour (Iowa); [balanced persistent disk](https://cloud.google.com/compute/disks-image-pricing) $0.000136986/GiB-hour; [in-use external IPv4](https://cloud.google.com/vpc/network-pricing) $0.005/hour. The 12-hour ceiling forecast was $1.7505. The estimate excludes network transfer, taxes, discounts and credits and is not an invoice reconciliation.
+
+Timestamp precision is disclosed in the receipt: VM2's creation time was logged to the minute, so its duration is within 0.017 h of the figure; VM1's deletion time is approximate and the 0.13 h used is rounded up from 0.126 h (difference under USD 0.001). Teardown was verified by the orchestrator on 2026-12-10 16:50:19 ICT: no M7 instance, disk or firewall rule remained and project SSH-key metadata was unchanged. The raw inventory stays private because it names project resources. Reports: [M7.2 latency report](../perf/streaming_latency.md#cost).

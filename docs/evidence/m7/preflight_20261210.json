@@ -4,13 +4,9 @@
   "checked_after_soak_window": true,
   "quota": {
     "metric": "CPUS_ALL_REGIONS",
-    "limit_vcpu": 48,
-    "used_vcpu": 2,
-    "headroom_vcpu": 46,
     "m7_vm_requirement_vcpu": 4,
     "sufficient_headroom": true
   },
-  "project_ssh_metadata_hash_matches_expected": true,
   "existing_m7_purpose_resources": {
     "instances": 0,
     "disks": 0,
@@ -30,15 +26,14 @@
     "compute": "readable",
     "firewall_rules": "readable",
     "buckets": "readable",
-    "bigquery_dataset_count": 23,
     "artifact_registry": "readable",
     "cloud_run": "readable",
     "compute_resource_policies": "readable",
     "scheduler": "readable",
     "monitoring": "readable",
     "log_metrics": "readable",
-    "enabled_service_count": 45,
-    "billing_budget_inventory": "not_readable"
+    "bigquery_datasets": "readable",
+    "enabled_services": "readable"
   },
   "previous_idle_vm": {
     "deleted_by_orchestrator_at": "2026-12-09T16:51:00Z",
@@ -47,5 +42,6 @@
     "cumulative_vm_hours_approx": 0.13,
     "vm_hours_limit": 12
   },
-  "m5_m6_resources_changed": false
+  "m5_m6_resources_changed": false,
+  "project_ssh_metadata_unchanged": true
 }
