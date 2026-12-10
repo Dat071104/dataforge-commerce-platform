@@ -1,0 +1,71 @@
+{
+  "commit_modes": {
+    "auto_commit": {
+      "first_delivered_before_processing": "commit-window-1ccad2e0a3f2-0",
+      "loss_window_observed": true,
+      "redelivered_after_restart": false
+    },
+    "environment_label": "Kafka local Compose",
+    "manual_commit": {
+      "duplicate_window_observed": true,
+      "processed_before_crash": "commit-window-1ccad2e0a3f2-0",
+      "redelivered_after_restart": true
+    }
+  },
+  "environment_label": "Kafka local Compose lab",
+  "ordering": {
+    "environment_label": "Kafka local Compose",
+    "key_label": "customer-1 synthetic key",
+    "ordered": true,
+    "partition_ids": [
+      0
+    ],
+    "values_in_offset_order": [
+      "sequence-00",
+      "sequence-01",
+      "sequence-02",
+      "sequence-03",
+      "sequence-04",
+      "sequence-05",
+      "sequence-06",
+      "sequence-07"
+    ]
+  },
+  "rebalance": {
+    "after_join_first_consumer_partitions": [
+      2
+    ],
+    "after_join_second_consumer_partitions": [
+      0,
+      1
+    ],
+    "after_leave_first_consumer_partitions": [
+      0,
+      1,
+      2
+    ],
+    "assignment_changed_on_join": true,
+    "assignment_changed_on_leave": true,
+    "environment_label": "Kafka local Compose",
+    "initial_first_consumer_partitions": [
+      0,
+      1,
+      2
+    ]
+  },
+  "run_id": "1ccad2e0a3f2",
+  "schema_version": 1,
+  "topic_partition_count": 3,
+  "transactions": {
+    "aborted_record_visible_only_to_read_uncommitted": true,
+    "environment_label": "Kafka local Compose",
+    "idempotent_producer_enabled": true,
+    "read_committed": [
+      "committed-record"
+    ],
+    "read_uncommitted": [
+      "committed-record",
+      "aborted-record"
+    ]
+  }
+}
