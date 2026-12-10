@@ -368,6 +368,22 @@ def register_connector(
     return status
 
 
+def _startup_component_wait_seconds(
+    remaining_seconds: int, environ: dict[str, str] | None = None
+) -> int:
+    """Choose a bounded Compose health wait; M7 VM pulls can take longer than a laptop warm cache."""
+    settings = os.environ if environ is None else environ
+    try:
+        component_wait = int(settings.get("DATAFORGE_W8_STARTUP_COMPONENT_WAIT_SEC", "180"))
+    except ValueError as exc:
+        raise ValueError("DATAFORGE_W8_STARTUP_COMPONENT_WAIT_SEC must be an integer") from exc
+    if component_wait <= 0:
+        raise ValueError("DATAFORGE_W8_STARTUP_COMPONENT_WAIT_SEC must be positive")
+    if remaining_seconds <= 0:
+        raise TimeoutError("Week 8 startup budget expired before a Compose health wait")
+    return min(component_wait, remaining_seconds)
+
+
 def start_stack() -> None:
     _check_shared_docker_lock()
     available_mib, docker_mib = assert_stack_memory_budget()
@@ -397,7 +413,7 @@ def start_stack() -> None:
             "--build",
             "--wait",
             "--wait-timeout",
-            str(min(180, core_timeout)),
+            str(_startup_component_wait_seconds(core_timeout)),
             "postgres",
             "kafka",
             timeout_seconds=core_timeout,
@@ -410,7 +426,7 @@ def start_stack() -> None:
             "--build",
             "--wait",
             "--wait-timeout",
-            str(min(180, services_timeout)),
+            str(_startup_component_wait_seconds(services_timeout)),
             "schema-registry",
             "connect",
             timeout_seconds=services_timeout,
@@ -424,7 +440,7 @@ def start_stack() -> None:
             "--build",
             "--wait",
             "--wait-timeout",
-            str(min(180, spark_timeout)),
+            str(_startup_component_wait_seconds(spark_timeout)),
             "spark",
             timeout_seconds=spark_timeout,
         )
