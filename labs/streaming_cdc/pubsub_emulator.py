@@ -78,10 +78,16 @@ def _pubsub_clients(project_id: str):
     return publisher, subscriber
 
 
-def _pull(subscriber: Any, subscription_path: str, *, max_messages: int = 10) -> list[Any]:
+def _pull(
+    subscriber: Any,
+    subscription_path: str,
+    *,
+    max_messages: int = 10,
+    timeout_seconds: float = 10,
+) -> list[Any]:
     response = subscriber.pull(
         request={"subscription": subscription_path, "max_messages": max_messages},
-        timeout=10,
+        timeout=timeout_seconds,
     )
     return list(response.received_messages)
 
@@ -178,7 +184,7 @@ def _run_scenarios(project_id: str, *, ack_deadline_seconds: int = 10) -> dict[s
 
     publisher.publish(poison_topic, b"dead-letter-probe", lab="Pub/Sub emulator").result(timeout=20)
     attempts = 0
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + 90
     dead_lettered = False
     while time.monotonic() < deadline and attempts < 12:
         messages = _pull(subscriber, poison_subscription, max_messages=1)
@@ -192,7 +198,9 @@ def _run_scenarios(project_id: str, *, ack_deadline_seconds: int = 10) -> dict[s
                     "ack_deadline_seconds": 0,
                 }
             )
-        dead_letters = _pull(subscriber, dlq_subscription, max_messages=1)
+        dead_letters = _pull(
+            subscriber, dlq_subscription, max_messages=1, timeout_seconds=1
+        )
         if dead_letters:
             dead_lettered = (
                 dead_letters[0].message.data == b"dead-letter-probe"

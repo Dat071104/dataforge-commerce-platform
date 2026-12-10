@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
 from labs.streaming_cdc import cli, pubsub_emulator
 from labs.streaming_cdc.kafka_semantics import _topic_name, _transactional_producer_options
 from labs.streaming_cdc.protobuf_lab import run_protobuf_compatibility
-from labs.streaming_cdc.pubsub_emulator import kafka_pubsub_mapping
+from labs.streaming_cdc.pubsub_emulator import _pull, kafka_pubsub_mapping
 
 
 class _Response:
@@ -81,6 +82,20 @@ def test_kafka_pubsub_mapping_labels_every_row_as_emulator():
     assert len(rows) >= 4
     assert all(row["environment_label"] == "Pub/Sub emulator" for row in rows)
     assert any("acknowledgment" in row["mapping_note"] for row in rows)
+
+
+def test_pubsub_pull_uses_bounded_custom_timeout():
+    class _Subscriber:
+        timeout = None
+
+        def pull(self, *, request, timeout):
+            self.timeout = timeout
+            return SimpleNamespace(received_messages=[])
+
+    subscriber = _Subscriber()
+
+    assert _pull(subscriber, "", max_messages=1, timeout_seconds=1) == []
+    assert subscriber.timeout == 1
 
 
 def test_laptop_receipt_records_ram_shortfall_without_starting_compose(tmp_path, monkeypatch):

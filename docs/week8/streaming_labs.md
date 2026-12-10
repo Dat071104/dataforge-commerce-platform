@@ -16,6 +16,8 @@ python -m labs.streaming_cdc.kafka_semantics --receipt docs/evidence/m7/m73/kafk
 
 The lab checks that repeated messages with one key land on one partition in offset order, records the assignment before and after a consumer joins and leaves a group, and demonstrates the offset boundary around processing and commit. The auto-commit probe shows the loss window when a fetched record is committed before processing. The manual-commit probe simulates a crash after processing but before commit and shows the duplicate on restart. An idempotent transactional producer writes one committed and one aborted record; `read_committed` must see only the committed record while `read_uncommitted` sees both.
 
+VM result: [`kafka_semantics.json`](../evidence/m7/m73/kafka_semantics.json) records ordered offsets for one key, changed assignments on both join and leave, the auto-commit loss window, the manual-commit duplicate window, and the aborted record visible only to `read_uncommitted`.
+
 ## Protobuf compatibility
 
 Run against the local Schema Registry after the Week 8 stack is healthy:
@@ -25,6 +27,8 @@ python -m labs.streaming_cdc.protobuf_lab --receipt docs/evidence/m7/m73/protobu
 ```
 
 The harness creates a uniquely named local subject, sets `BACKWARD`, registers a base Protobuf message, adds an optional field, then changes an existing field's wire type. It requires the compatible registration to succeed and the incompatible registration to return HTTP 409. Each request body and response status/body is retained in the receipt. The subject is local to this disposable Schema Registry; the receipt labels the environment as local emulator.
+
+VM result: [`protobuf_compatibility.json`](../evidence/m7/m73/protobuf_compatibility.json) records `BACKWARD` accepted, the optional-field change accepted, and the incompatible field-type change rejected with HTTP 409.
 
 ## Pub/Sub emulator
 
