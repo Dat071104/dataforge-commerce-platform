@@ -107,7 +107,7 @@ The count is a row-status roll-up only. It does not imply course completion, men
 - CI, receipts, and synthetic records support engineering claims only within their tested scopes. They do not establish production uptime, customer data quality, a real SLO, or recognized accounting revenue.
 - Courses/certificates are excluded by F13. Week 8–12 Kafka, Mini-project 4, and AI work run in separate sessions.
 - The GCP-for-Azure/Fabric approval is user-reported; there is no signed mentor artifact in the repository. GCP services are not described as exact Azure/Fabric equivalents.
-- The integrator checklist at D:\DATA_ENGINEER\DataForge_D_Week7_Final\03_CHECKLIST.md is local and unversioned; it is the current operational record for release and live-state status.
+- The Week 7 integrator checklist is a local, unversioned record kept outside this repository; it is the current operational record for release and live-state status.
 
 ## Week 8 — Streaming with Kafka
 

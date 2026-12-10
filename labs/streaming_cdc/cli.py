@@ -9,6 +9,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,7 +29,6 @@ EVIDENCE_DIR = REPO_ROOT / "docs" / "week8" / "evidence"
 LOCAL_ENV_FILE = REPO_ROOT / "labs" / "streaming_cdc" / "w8.env"
 PROJECT_NAME = "dataforge-w8"
 CONNECTOR_NAME = "dataforge-w8-postgres"
-DOCKER_LOCK = Path(r"D:\DATA_ENGINEER\DataForge_D_Week7_Final\DOCKER_LOCK")
 REGISTRY_URL = "http://127.0.0.1:18081"
 CONNECT_URL = "http://127.0.0.1:18083"
 TOPICS = (
@@ -101,9 +101,18 @@ def _capture_startup_compose_logs() -> str:
     return _redact_local_secrets(output)
 
 
+def _docker_lock_path() -> Path:
+    """Resolve the optional cross-checkout lock without embedding a machine path."""
+    configured = os.environ.get("DATAFORGE_W8_DOCKER_LOCK", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path(tempfile.gettempdir()) / "dataforge-w8-docker.lock"
+
+
 def _check_shared_docker_lock() -> None:
-    if os.name == "nt" and DOCKER_LOCK.exists():
-        owner = DOCKER_LOCK.read_text(encoding="utf-8", errors="replace").strip()
+    lock_path = _docker_lock_path()
+    if os.name == "nt" and lock_path.exists():
+        owner = lock_path.read_text(encoding="utf-8", errors="replace").strip()
         raise RuntimeError(
             "Docker lock is present; Week 8 will not start or build containers. "
             f"Lock: {owner}"
