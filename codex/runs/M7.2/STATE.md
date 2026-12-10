@@ -3,7 +3,7 @@
 batch: RUN_M7
 current: M7.2 / Step 1 / substep 1.1 (finish CI smoke and local M7.3 prep; next VM after 10:15 ICT)
 attempt: 1/3
-last: PASS — local CI smoke command for M7.2 latency/lag and stream-tuning helpers: 8 passed (`codex/runs/M7.2/ci-smoke-local.log`). X1 preflight completed; the idle VM `m7-stream-20261209` was deleted by the orchestrator at 16:51Z. M7 used 1 of 4 VM slots and about 0.13 VM-hours. IAP SCP had not completed; verify on next VM. Two firewall rules remain and are reusable.
+last: PASS — local M7.2 CI smoke including latency/lag, tuning, and order-partition helpers: 11 passed (`codex/runs/M7.2/ci-smoke-local-pass2.log`); Ruff and compileall passed. X1 preflight completed; the idle VM `m7-stream-20261209` was deleted by the orchestrator at 16:51Z. M7 used 1 of 4 VM slots and about 0.13 VM-hours. IAP SCP had not completed; verify on next VM. Two firewall rules remain and are reusable.
 parked: none
 next: after 10:15 ICT, recheck prerequisites, create `m7-stream-20261210`, verify IAP and project SSH-key hash, run fixtures first, then M7.2 measurements.
 

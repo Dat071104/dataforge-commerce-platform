@@ -17,12 +17,12 @@ Each run has a one-minute warm-up and a five-minute measurement window. It recor
 | Control, 200/s | — | 1,000 | 1 s | 3 | pending | pending | pending | pending | pending |
 | Offset sweep, 200/s | — | 5,000 | 1 s | 3 | pending | pending | pending | pending | pending |
 | Trigger sweep, 200/s | — | 1,000 | 3 s | 3 | pending | pending | pending | pending | pending |
-| Partition sweep, 200/s | — | 1,000 | 1 s | 6 | pending | pending | pending | pending | pending |
+| Partition sweep, 200/s | — | 1,000 | 1 s | 6 requested | pending | pending | pending | pending | pending |
 | Selected settings, 50/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
 | Selected settings, 200/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
 | Selected settings, 1,000/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
 
-The exact source rates, realized event counts, and measurements will be linked to JSON receipts in `docs/evidence/m7/`. The Week 8 CI unit job includes an explicit short smoke for the latency/lag helpers and the sweep configuration; CI is not used for primary performance numbers.
+The exact source rates, realized event counts, actual partition count, and measurements will be linked to JSON receipts in `docs/evidence/m7/`. The Week 8 CI unit job includes an explicit short smoke for latency/lag helpers, tuning configuration, and partition-target validation; CI is not used for primary performance numbers.
 
 ## Cost plan
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -146,7 +147,10 @@ def _ensure_local_env() -> None:
 
 
 def _create_topics(*, timeout_seconds: int = 30) -> None:
-    topics = [(topic, 3, False) for topic in CDC_TOPICS] + [
+    order_partitions = configured_order_topic_partitions()
+    topics = [
+        (topic, order_partitions if topic == ORDERS_TOPIC else 3, False) for topic in CDC_TOPICS
+    ] + [
         (TRANSACTION_TOPIC, 1, False),
         (HEARTBEAT_TOPIC, 1, True),
         ("_schemas", 1, True),
@@ -198,8 +202,68 @@ def _create_topics(*, timeout_seconds: int = 30) -> None:
             text=True,
             timeout=timeout_seconds,
         )
-        if "PartitionCount: 3" not in described.stdout:
-            raise RuntimeError(f"CDC topic {topic} does not have exactly three partitions")
+        actual = partition_count_from_description(described.stdout)
+        desired = order_partitions if topic == ORDERS_TOPIC else 3
+        if topic == ORDERS_TOPIC and actual < desired:
+            subprocess.run(
+                _compose_command(
+                    "exec",
+                    "--no-TTY",
+                    "kafka",
+                    "kafka-topics",
+                    "--bootstrap-server",
+                    "kafka:9092",
+                    "--alter",
+                    "--topic",
+                    topic,
+                    "--partitions",
+                    str(desired),
+                ),
+                cwd=REPO_ROOT,
+                check=True,
+                timeout=timeout_seconds,
+            )
+            described = subprocess.run(
+                _compose_command(
+                    "exec",
+                    "--no-TTY",
+                    "kafka",
+                    "kafka-topics",
+                    "--bootstrap-server",
+                    "kafka:9092",
+                    "--describe",
+                    "--topic",
+                    topic,
+                ),
+                cwd=REPO_ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+            )
+            actual = partition_count_from_description(described.stdout)
+        if actual < desired or (topic != ORDERS_TOPIC and actual != desired):
+            raise RuntimeError(
+                f"CDC topic {topic} has {actual} partitions; expected at least {desired}"
+            )
+
+
+def configured_order_topic_partitions(environ: dict[str, str] | None = None) -> int:
+    settings = os.environ if environ is None else environ
+    try:
+        partitions = int(settings.get("DATAFORGE_W8_ORDER_TOPIC_PARTITIONS", "3"))
+    except ValueError as exc:
+        raise ValueError("DATAFORGE_W8_ORDER_TOPIC_PARTITIONS must be an integer") from exc
+    if partitions < 1:
+        raise ValueError("DATAFORGE_W8_ORDER_TOPIC_PARTITIONS must be positive")
+    return partitions
+
+
+def partition_count_from_description(description: str) -> int:
+    match = re.search(r"\bPartitionCount:\s*(\d+)\b", description)
+    if match is None:
+        raise ValueError("Kafka topic description did not contain a partition count")
+    return int(match.group(1))
 
 
 def _wait_for_topic_schemas(timeout_seconds: int = 90) -> list[str]:

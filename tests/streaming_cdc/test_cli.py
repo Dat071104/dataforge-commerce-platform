@@ -20,3 +20,24 @@ def test_startup_log_redaction_removes_local_passwords(tmp_path, monkeypatch):
     assert "local-password-value" not in redacted
     assert "local-token-value" not in redacted
     assert redacted == "password=[REDACTED] token=[REDACTED]"
+
+
+def test_order_topic_partition_sweep_target_and_description_parser():
+    assert cli.configured_order_topic_partitions({}) == 3
+    assert cli.configured_order_topic_partitions(
+        {"DATAFORGE_W8_ORDER_TOPIC_PARTITIONS": "6"}
+    ) == 6
+    assert cli.partition_count_from_description(
+        "Topic: orders\tPartitionCount: 6\tReplicationFactor: 1"
+    ) == 6
+
+
+def test_order_topic_partition_target_rejects_invalid_values():
+    import pytest
+
+    with pytest.raises(ValueError, match="must be positive"):
+        cli.configured_order_topic_partitions({"DATAFORGE_W8_ORDER_TOPIC_PARTITIONS": "0"})
+    with pytest.raises(ValueError, match="must be an integer"):
+        cli.configured_order_topic_partitions({"DATAFORGE_W8_ORDER_TOPIC_PARTITIONS": "many"})
+    with pytest.raises(ValueError, match="partition count"):
+        cli.partition_count_from_description("Kafka describe output was empty")

@@ -53,7 +53,7 @@ jobs:
           python -c "import xml.etree.ElementTree as ET; cases=ET.parse('week8-unit-results.xml').findall('.//testcase'); skipped=sum(case.find('skipped') is not None for case in cases); passed=len(cases)-skipped; assert passed > 0, f'Week 8 unit job ran no passing tests: {len(cases)} collected, {skipped} skipped'"
 
       - name: Smoke M7.2 latency and watermark harness
-        run: python -m pytest -q tests/streaming_cdc/test_latency.py tests/streaming_cdc/test_stream_config.py
+        run: python -m pytest -q tests/streaming_cdc/test_latency.py tests/streaming_cdc/test_stream_config.py tests/streaming_cdc/test_cli.py
 
   integration:
     name: Compose integration (T1-T11)
