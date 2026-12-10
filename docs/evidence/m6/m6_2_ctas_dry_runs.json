@@ -1,0 +1,21 @@
+{
+  "captured_at_utc": "2026-12-09T07:00:04.753170+00:00",
+  "variants": {
+    "unpartitioned": {
+      "table": "fct_order_line_unpartitioned",
+      "dry_run_bytes": 9726158758,
+      "maximum_bytes_billed": 21474836480
+    },
+    "partitioned": {
+      "table": "fct_order_line_part",
+      "dry_run_bytes": 9726158758,
+      "maximum_bytes_billed": 21474836480
+    },
+    "partitioned_clustered": {
+      "table": "fct_order_line_part_clust",
+      "dry_run_bytes": 9726158758,
+      "maximum_bytes_billed": 21474836480
+    }
+  },
+  "total_ctas_dry_run_bytes": 29178476274
+}
