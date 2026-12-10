@@ -19,8 +19,8 @@ Each run has a one-minute warm-up and a five-minute measurement window. It recor
 | Trigger sweep, 50/s ([receipt](../evidence/m7/m72-trigger-50-r1.json)) | 50 | 1,000 | 3 s | 3 | 50.0 | 112,509 | 128,323 | 131,656 | 6,542 / 6,815 |
 | Partition sweep, 50/s ([receipt](../evidence/m7/m72-partition-50-r1.json)) | 50 | 1,000 | 1 s | 6 | 50.0 | 87,238 | 104,486 | 108,986 | 5,211 / 5,511 |
 | Feasibility, 50/s ([receipt](../evidence/m7/m72-feasible-50-r1.json)) | 50 | 1,000 | 1 s | 3 | 50.0 | 68,092 | 86,258 | 90,261 | 4,338 / 4,617 |
-| Selected settings, 50/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
-| Selected settings, 25/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
+| Selected settings, 50/s ([receipt](../evidence/m7/m72-offset-50-r1.json)) | 50 | 5,000 | 1 s | 3 | 50.0 | 33,311 | 47,863 | 52,363 | 3,000 / 3,475 |
+| Selected settings, 25/s ([receipt](../evidence/m7/m72-selected-25-r1.json)) | 25 | 5,000 | 1 s | 3 | 25.0 | 29,270 | 40,290 | 42,710 | 1,260 / 1,752 |
 
 The exact source rates, realized event counts, actual partition count, and measurements will be linked to JSON receipts in `docs/evidence/m7/`. The Week 8 CI unit job includes an explicit short smoke for latency/lag helpers, tuning configuration, and partition-target validation; CI is not used for primary performance numbers.
 
@@ -35,6 +35,8 @@ The 5,000-offset run also drained all 18,000 rows. Against the 1,000-offset base
 The 3-second trigger run drained all 18,000 rows, but p95 latency rose to 128,323 ms and p95 total offset lag rose to 6,542. The longer interval performed worse than the 1-second baseline at 50 events/s; the 5,000-offset, 1-second setting remains the best completed candidate.
 
 The six-partition run drained all 18,000 rows. At 1,000 offsets and a 1-second trigger, p95 latency was 104,486 ms and p95 lag was 5,211, both above the three-partition feasibility baseline. Six partitions did not improve this workload on the VM's `local[2]` Spark session. The 5,000-offset, 1-second, three-partition setting remains the best candidate.
+
+At the selected settings, the 25 events/s run drained all 9,000 rows. Its p95 latency was 40,290 ms and p95 total offset lag was 1,260. The 50 events/s selected-setting run is the same complete receipt as the 5,000-offset sweep: p95 47,863 ms and p95 lag 3,000.
 
 ### Measurement plan adjustment
 
