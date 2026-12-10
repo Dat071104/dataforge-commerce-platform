@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import json
 import subprocess
 from datetime import datetime, timezone
@@ -13,14 +14,20 @@ from dataforge.privacy.erasure import M8_PRIVACY_LABELS, M8_PRIVACY_TARGETS
 from scripts import m8_privacy_drill as runner
 from scripts.m8_privacy_drill import (
     M8CloudGuardError,
+    _assert_cli_resume_scope,
     _base_source_select,
     _bq_dataset_not_found,
     _bq_phase_m8_inventory,
     _compute_phase_m8_inventory,
     _create_schema_sql,
     _ctas_sql,
+    _initialize_new_batch_ledger,
     _job_labels,
+    _read_ledger,
     _read_manifest,
+    _resume_checkpoint_steps,
+    _upsert_ledger_job,
+    _validate_table_expiry_policy,
     _verify_m8_resume,
     assert_m8_job_window,
     run_x1_preflight,
@@ -47,6 +54,159 @@ def test_m8_job_guard_allows_safe_boundaries_and_requires_aware_time() -> None:
     assert_m8_job_window(datetime(2026, 12, 10, 3, 15, tzinfo=timezone.utc)) is None
     with pytest.raises(M8CloudGuardError, match="aware"):
         assert_m8_job_window(datetime(2026, 12, 10, 12, 0))
+
+
+def test_ledger_missing_resume_fails_closed_and_new_batch_starts_empty(tmp_path: Path) -> None:
+    missing = tmp_path / "missing-ledger.md"
+    with pytest.raises(M8CloudGuardError, match="missing"):
+        _read_ledger(missing)
+    with pytest.raises(M8CloudGuardError, match="missing"):
+        _assert_cli_resume_scope(missing, tmp_path / "private_freeze_manifest.json")
+
+    fresh = tmp_path / "fresh-ledger.md"
+    _initialize_new_batch_ledger(
+        fresh,
+        {
+            "m8_datasets_absent": True,
+            "bq_phase_m8_resource_count": 0,
+            "compute_phase_m8_resource_counts": {"instances": 0, "disks": 0, "firewall_rules": 0},
+        },
+    )
+    assert _read_ledger(fresh) == (0, set())
+    assert "m8_daily_soak_check" not in fresh.read_text(encoding="utf-8")
+
+    with pytest.raises(M8CloudGuardError, match="missing M8 ledger"):
+        _initialize_new_batch_ledger(
+            tmp_path / "unsafe-ledger.md",
+            {
+                "m8_datasets_absent": False,
+                "bq_phase_m8_resource_count": 1,
+                "compute_phase_m8_resource_counts": {"instances": 0, "disks": 0, "firewall_rules": 0},
+            },
+        )
+
+
+def test_ledger_reserves_unknown_job_bytes_then_settles_only_terminal_billing(tmp_path: Path) -> None:
+    path = tmp_path / "bytes-ledger.md"
+    path.write_text(runner._LEDGER_HEADER, encoding="utf-8")
+    reserved = 5 * 1024**3
+    assert _upsert_ledger_job(
+        path,
+        job_id="fixture-job",
+        purpose="m8-fixture",
+        estimated_bytes=10 * 1024**2,
+        billed_bytes=None,
+        status="TERMINAL_UNKNOWN",
+        reserved_bytes=reserved,
+    ) == reserved
+    assert _read_ledger(path)[0] == reserved
+    assert _upsert_ledger_job(
+        path,
+        job_id="fixture-job",
+        purpose="m8-fixture",
+        estimated_bytes=10 * 1024**2,
+        billed_bytes=22 * 1024**2,
+        status="TERMINAL_SUCCESS",
+    ) == 22 * 1024**2
+    entry = runner._ledger_entries(path)[0]
+    assert entry["billed_bytes"] == 22 * 1024**2
+    assert entry["reserved_bytes"] == 0
+
+
+def test_historical_job_row_is_not_reconstructed_in_ledger_code() -> None:
+    source = inspect.getsource(runner._read_ledger)
+    assert "m8_daily_soak_check" not in source
+    assert "20971520" not in source
+
+
+def _expiry_entries(expiry: str) -> dict[str, dict[str, str]]:
+    sources = {
+        "raw_customer_profiles": "m3_dev.dim_customer (synthetic source)",
+        "bronze_customer_profiles": "m8_privacy.raw_customer_profiles",
+        "stg_customer_profiles": "m8_privacy.bronze_customer_profiles",
+        "gold_customer_profiles": "m8_privacy.stg_customer_profiles projection",
+        "snap_customer_profiles": "m8_privacy.stg_customer_profiles SCD2 versions",
+    }
+    return {
+        table_id: {"source": source, "table_expiration_utc": expiry}
+        for table_id, source in sources.items()
+    }
+
+
+def test_table_expiry_policy_enforces_independent_14_day_and_source_caps() -> None:
+    now = datetime(2026, 12, 10, 6, 0, tzinfo=timezone.utc)
+    caps = _validate_table_expiry_policy(_expiry_entries("2026-12-24T00:00:00Z"), now=now)
+    assert set(caps.values()) == {"2027-01-02T00:00:00Z"}
+
+    with pytest.raises(M8CloudGuardError, match="14-day"):
+        _validate_table_expiry_policy(_expiry_entries("2099-12-24T00:00:00Z"), now=now)
+
+    m5_source = {"m8_copy": {"source": "m_soak_marts.mart_daily", "table_expiration_utc": "2027-01-01T00:00:00Z"}}
+    with pytest.raises(M8CloudGuardError, match="source retention cap"):
+        _validate_table_expiry_policy(
+            m5_source,
+            now=datetime(2026, 12, 18, tzinfo=timezone.utc),
+        )
+
+
+def test_checkpoint_phase_plan_handles_each_restart_boundary() -> None:
+    assert _resume_checkpoint_steps("ERASURE_FIRST_PASS") == (True, True)
+    assert _resume_checkpoint_steps("ERASURE_IDEMPOTENCY_PASS") == (False, True)
+    assert _resume_checkpoint_steps("VERIFYING") == (False, False)
+    with pytest.raises(M8CloudGuardError):
+        _resume_checkpoint_steps("UNRECOGNIZED")
+
+
+@pytest.mark.parametrize("layer", [layer for layer, _ in M8_PRIVACY_TARGETS])
+def test_delete_checkpoint_records_each_layer_without_token_or_key(tmp_path: Path, layer: str) -> None:
+    manifest_path = tmp_path / "private_freeze_manifest.json"
+    manifest_path.write_text("{}", encoding="utf-8")
+    ledger = tmp_path / "bytes_ledger.md"
+    ledger.write_text(runner._LEDGER_HEADER, encoding="utf-8")
+    checkpoint = {
+        "manifest_sha256": "b" * 64,
+        "phase": "ERASURE_FIRST_PASS",
+        "subject_token_persisted": False,
+        "hmac_key_persisted": False,
+        "delete_jobs": [],
+        "completed_layers": {},
+    }
+    target = SimpleNamespace(layer=layer)
+    job = SimpleNamespace(
+        job_id="delete-fixture",
+        created=datetime(2026, 12, 10, 6, 0, tzinfo=timezone.utc),
+        started=datetime(2026, 12, 10, 6, 0, tzinfo=timezone.utc),
+        ended=datetime(2026, 12, 10, 6, 1, tzinfo=timezone.utc),
+        num_dml_affected_rows=2,
+        labels=runner._job_labels("m8-erasure-delete"),
+    )
+    recorder = runner._make_delete_job_recorder(manifest_path, checkpoint)
+    recorder(
+        job=job,
+        target=target,
+        status="SUBMISSION_PENDING",
+        job_id="delete-fixture",
+        billed_bytes=None,
+        reserved_bytes=5 * 1024**3,
+    )
+    assert checkpoint["completed_layers"] == {}
+    recorder(
+        job=job,
+        target=target,
+        status="TERMINAL_SUCCESS",
+        job_id="delete-fixture",
+        billed_bytes=20 * 1024**2,
+        reserved_bytes=0,
+    )
+    assert checkpoint["completed_layers"] == {layer: "delete-fixture"}
+    assert checkpoint["delete_jobs"][0]["deleted_rows"] == 2
+    serialized = (tmp_path / "erasure_attempts.json").read_text(encoding="utf-8")
+    assert ("a" * 64) not in serialized
+    assert '"hmac_key_persisted": false' in serialized
+    assert '"subject_token_persisted": false' in serialized
+    assert _read_ledger(ledger)[0] == 20 * 1024**2
+    events = json.loads((tmp_path / "job_status_events.json").read_text(encoding="utf-8"))["events"]
+    assert [event["status"] for event in events] == ["SUBMISSION_PENDING", "TERMINAL_SUCCESS"]
 
 
 def test_m8_query_labels_cannot_be_used_for_another_phase() -> None:
@@ -241,7 +401,7 @@ def test_resume_requires_exact_owned_schema_jobs_failed_raw_ctas_and_empty_datas
     ledger_path.write_text(
         "| job_id | purpose | estimated_bytes | billed_bytes | status |\n"
         "| --- | --- | ---: | ---: | --- |\n"
-        "| m8_daily_soak_check_20261210_1047z | m8-daily-soak-check | 500 | 20971520 | DONE |\n"
+        "| reviewer-fixture-job | m8-review-94 | 342693 | 20971520 | DONE |\n"
         "| schema-privacy | m8-m8-privacy-schema | 10485760 | 0 | DONE |\n"
         "| schema-restore | m8-m8-restore-schema | 10485760 | 0 | DONE |\n"
         "| raw-ctas | m8-privacy-raw-ctas | 10485760 | 0 | FAILED |\n",
