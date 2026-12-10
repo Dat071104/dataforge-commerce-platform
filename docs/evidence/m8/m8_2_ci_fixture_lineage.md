@@ -8,4 +8,10 @@ Offline tests cover the fixture-mode guard, complete task-ID map, non-empty expe
 
 The GitHub workflow builds a separate Airflow 3.4.0 / Python 3.11 lineage image, runs `pip check` and import/runtime assertions, executes the DAG with local Postgres, posts sanitized file-transport events to the pinned Marquez service, verifies the graph, and captures the real Marquez UI with a **CI_FIXTURE lineage** label. The workflow has `contents: read` only and does not configure cloud credentials.
 
-**CI runtime, Marquez event acceptance, and UI screenshot:** pending the M8.2 push and workflow run. The offline tests do not substitute for that CI evidence. The executor will download, sanitize, and commit the workflow artifact after a successful run.
+The pull-request workflow at commit `140dff5` completed successfully. It verified 21 events, ten task IDs, and 18 expected input/output edges, then posted the sanitized events to Marquez. The task events contain START and COMPLETE with matching run IDs; the DAG emitted COMPLETE in `dags test`. The captured UI shows the fixture graph, not live-soak lineage.
+
+- [Marquez UI capture](marquez-ci-fixture-lineage.png)
+- [Sanitized OpenLineage events](openlineage-ci-fixture.sanitized.jsonl)
+- [Verification summary](lineage-verification.json)
+
+The committed event export additionally replaces producer and schema URLs with redacted URNs; IDs, event types, timestamps and dataset edges are preserved. Marquez received the original sanitized CI artifact before that additional redaction.
