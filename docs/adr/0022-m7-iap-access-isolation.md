@@ -6,11 +6,11 @@
 
 ## Context
 
-The M7 runbook authorizes one short-lived streaming VM, IAP-only SSH, and requires project-level SSH keys to remain unchanged. The project metadata reports OS Login disabled. Changing project metadata or adding a project-wide SSH key would violate the M7 isolation rules.
+The M7 runbook authorizes one short-lived streaming VM, IAP-only SSH, and requires project-level SSH keys to remain unchanged. Enabling OS Login or adding a project-wide SSH key would change project metadata, which the M7 isolation rules forbid.
 
 ## Decision
 
-Create the M7 VM with `block-project-ssh-keys=TRUE`. Use IAP SSH with a VM-instance-scoped key, and verify the project SSH-key hash before VM creation, after access, and at teardown. Do not enable or modify project-level OS Login metadata.
+Create the M7 VM with `block-project-ssh-keys=TRUE`. Use IAP SSH with a VM-instance-scoped key, and verify that project-level SSH-key metadata is unchanged before VM creation, after access, and at teardown. Do not enable or modify project-level OS Login metadata.
 
 ## Consequences
 
