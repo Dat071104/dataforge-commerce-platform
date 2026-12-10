@@ -118,6 +118,24 @@ def test_missing_days_are_not_imputed_and_minimum_is_enforced() -> None:
     assert result["median"] is None
 
 
+def test_bigquery_datetime_values_are_accepted_and_invalid_rows_excluded() -> None:
+    tested = date(2026, 12, 17)
+    rows = _baseline(tested, [10] * 7)
+    for row in rows:
+        row["logical_date"] = date.fromisoformat(str(row["logical_date"]))
+        row["ended_at"] = datetime(2026, 12, 16, 10, tzinfo=timezone.utc)
+    invalid = _row(tested - timedelta(days=1), 99, attempt=2)
+    invalid["ended_at"] = datetime(2026, 12, 16, 10)
+    rows.append(invalid)
+    invalid_id = _row(tested - timedelta(days=2), 99, attempt=2)
+    invalid_id["run_id"] = None
+    rows.append(invalid_id)
+    result = evaluate_adaptive_volume(rows, domain="commerce", tested_date=tested, observed_value=10)
+    assert result["status"] == "WITHIN_RANGE"
+    assert result["observation_count"] == 7
+    assert result["median"] == 10.0
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [
