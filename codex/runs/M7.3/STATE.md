@@ -1,11 +1,11 @@
 # M7.3 state
 
 batch: RUN_M7
-current: M7.3 / rerun fixture suite on Pub/Sub cleanup-fix head `4d818ec`
+current: M7.3 / Pub/Sub emulator retry after cleanup-fix fixture passed
 attempt: 1/3
-last: PASS - removed unsupported `PublisherClient.close()` in commit `4d818ec`; local M7.3 tests, Ruff, compileall, targeted pre-commit, and diff checks passed. The prior retry used stale code and failed during cleanup; its log is in D scratch. Transferred/verified fresh bundle SHA256 `2b7300430aab06ddc7ac87026bea2f64f5fbcfdf94c458d05ea0e53495eb2915`; VM is checked out at `4d818ec` and the fixture suite is active.
+last: PASS - M7.3 fixture suite on cleanup-fix head `4d818ec` collected 63 tests: 61 passed, 2 skipped, 0 failed in 233.615 seconds. JUnit SHA256 `a983f2173f279835a51c62649bd034b44353d0a443fb800301067bf942a1a01d`; console log SHA256 `89789818a59b07d170e721b9d62587f39b96b2f498530226174eee183898b9a2`. Sanitized fixture summary updated; `PublisherClient.close()` removal is covered by this refreshed suite.
 parked: OWNER_ITEM C-R2 laptop receipt remains pending the owner's laptop run.
-next: poll the fixture suite to green. Then rerun the isolated Pub/Sub emulator with the cleanup fix, verify and copy its receipt, update coverage, run final local gates, then delete the VM and firewall rules with proof. Retry GitHub only after network recovery.
+next: retry the isolated Pub/Sub emulator on the verified `4d818ec` head. If successful, record receipt and update W8 coverage, then run final gates and teardown the VM and firewall rules with proof. Retry GitHub only after network recovery.
 
 PR: not created; base `main`
-cloud: `m7-stream-20261210` has been running since 10:23 ICT; fixture rerun is active and two approved firewall rules remain. At 16:21 ICT, cumulative use is about 6.09/12 VM-hours including the prior idle VM's 0.13; budget 2/4 VMs. About 2h02m remain before TTL; final cost and teardown proof are pending.
+cloud: VM `m7-stream-20261210` running since 10:23 ICT; no stack active; two approved firewall rules remain. At 16:28 ICT, cumulative usage is about 6.22/12 VM-hours including prior 0.13; budget 2/4. TTL expires 18:23 ICT, leaving about 1h55m. Final cost/teardown pending.
