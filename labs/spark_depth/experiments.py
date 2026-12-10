@@ -38,6 +38,7 @@ from .eventlog_metrics import (
     read_event_log_files,
     summarize_timings,
 )
+from .receipt import canonical_manifest_sha256
 from .skew import (
     SKEW_STRATEGIES,
     configure_strategy_session,
@@ -159,6 +160,17 @@ def _aggregate_event_metrics(
     if incomplete:
         details = {gid: group_metrics.get(gid, {}).get("validation_errors", []) for gid in incomplete}
         raise RuntimeError(f"event-log metrics incomplete for timed runs: {details}")
+    contaminated = {
+        r["group_id"]: group_metrics[r["group_id"]].get("task_attempts", {
+            "non_exempt_failed_count": group_metrics[r["group_id"]].get("failed_tasks", 0)
+        })
+        for r in timed
+        if group_metrics[r["group_id"]].get("task_attempts", {}).get(
+            "non_exempt_failed_count", group_metrics[r["group_id"]].get("failed_tasks", 0)
+        ) > 0
+    }
+    if contaminated:
+        raise RuntimeError(f"failed task attempts contaminate timed runs: {contaminated}")
     captured = [
         group_metrics.get(r["group_id"], {})
         for r in timed
@@ -192,6 +204,12 @@ def _aggregate_event_metrics(
     return {
         **timing,
         "event_metrics_status": "CAPTURED",
+        "task_attempt_policy": "reject timed non-exempt failures; only proven cancelled-stage/speculative TaskKilled ends are exempt",
+        "failed_task_attempts": sum(int(m.get("failed_tasks", 0)) for m in captured),
+        "exempt_task_kills": sum(int(m.get("task_attempts", {}).get("exempt_killed_count", 0)) for m in captured),
+        "retried_task_attempts": sum(int(m.get("task_attempts", {}).get("retried_task_attempt_count", 0)) for m in captured),
+        "retried_stage_attempts": sum(int(m.get("task_attempts", {}).get("retried_stage_attempt_count", 0)) for m in captured),
+        "speculative_task_attempts": sum(int(m.get("task_attempts", {}).get("speculative_task_attempt_count", 0)) for m in captured),
         "median_successful_tasks": int(statistics.median(task_counts)),
         "median_shuffle_read_bytes": int(med_metric("shuffle_read_bytes")),
         "median_shuffle_write_bytes": int(med_metric("shuffle_write_bytes")),
@@ -337,7 +355,7 @@ def run_skew_study(
                 "index": index,
                 "elapsed_seconds": round(elapsed, 6),
                 "group_rows": len(rows),
-                "executed_plan_excerpt": executed[:4000],
+                "unexecuted_plan_excerpt": executed[:4000],
             }
         )
 
@@ -400,9 +418,10 @@ def run_skew_study(
             else None
         )
         (plan_dir / f"skew_{strategy}.txt").write_text(
-            plans[strategy]
+            "--- Unexecuted frame explain plan (collection uses an ordered derived frame) ---\n"
+            + plans[strategy]
             + "\n\n--- Executed/Adaptive Plan (from event log) ---\n"
-            + (final_plan or records[strategy][-1]["executed_plan_excerpt"]),
+            + (final_plan or "NOT_AVAILABLE"),
             encoding="utf-8",
         )
 
@@ -1235,6 +1254,9 @@ def verify_m2_manifest(data_dir: Path) -> dict[str, Any]:
     manifest_bytes = manifest_path.read_bytes()
     manifest_file_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
     manifest = json.loads(manifest_bytes.decode("utf-8"))
+    recomputed = canonical_manifest_sha256(manifest)
+    if manifest.get("manifest_sha256") != recomputed:
+        raise ValueError("canonical manifest hash mismatch: stored identity is stale or edited")
     checked: dict[str, int] = {}
     for entry in manifest["files"]:
         rel = str(entry["path"])
@@ -1256,6 +1278,7 @@ def verify_m2_manifest(data_dir: Path) -> dict[str, Any]:
         "manifest_file_sha256": manifest_file_sha256,
         "verified_files_count": len(checked),
         "verified_bytes": sum(checked.values()),
+        "canonical_manifest_hash_recomputed": True,
     }
 
 

@@ -134,7 +134,7 @@ def extract_group_metrics(
     """Aggregate and validate task, stage, job-end, shuffle, spill, and plan metrics."""
     requested = {str(gid) for gid in group_ids}
     stage_to_groups: dict[int, set[str]] = defaultdict(set)
-    tasks_by_group: dict[str, list[dict[str, int]]] = defaultdict(list)
+    tasks_by_group: dict[str, list[dict[str, Any]]] = defaultdict(list)
     task_ends_by_stage: dict[str, dict[tuple[int, int], list[dict[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)
     )
@@ -315,6 +315,9 @@ def extract_group_metrics(
                 "stage_attempt_id": attempt,
                 "task_index": int(task_index) if task_index is not None else None,
                 "task_id": int(task_id) if task_id is not None else None,
+                "task_attempt": int(_pick(task_info, "Attempt", "attempt", default=0)),
+                "speculative": bool(task_info.get("Speculative", False)),
+                "end_reason": str(reason),
                 "duration_ms": duration,
                 "executor_run_time_ms": int(
                     _pick(metrics, "Executor Run Time", "executorRunTime", default=0)
@@ -436,7 +439,9 @@ def extract_group_metrics(
         if failed_job_ends:
             validation_errors.append(f"unsuccessful job-end results: {failed_job_ends}")
         for eid in exec_ids:
-            if sql_execution_errors.get(eid):
+            if eid not in sql_execution_errors:
+                validation_errors.append(f"SQL execution {eid} has no SQLExecutionEnd event")
+            elif sql_execution_errors.get(eid):
                 validation_errors.append(f"SQL execution {eid} ended with an error")
 
         group_stage_keys = (
@@ -493,7 +498,10 @@ def extract_group_metrics(
             stage_values = {
                 key: value
                 for key, value in (stage_events[0].items() if stage_events else [])
-                if key not in {"success", "task_index", "task_id", "duration_ms"}
+                if key not in {
+                    "success", "task_index", "task_id", "duration_ms", "task_attempt",
+                    "speculative", "end_reason",
+                }
             }
             for field in sum_fields:
                 stage_values[field] = sum(int(task[field]) for task in successful)
@@ -591,6 +599,43 @@ def extract_group_metrics(
                 ),
             }
 
+        failed_attempts = []
+        all_attempts = []
+        for key, attempts in task_ends_by_stage.get(gid_str, {}).items():
+            all_attempts.extend(attempts)
+            successful_indexes = {
+                task["task_index"] for task in attempts
+                if task["success"] and task["task_index"] is not None
+            }
+            for task in attempts:
+                if task["success"]:
+                    continue
+                exemption = None
+                if task["end_reason"] == "TaskKilled":
+                    if stage_metrics[f"{key[0]}:{key[1]}"]["stage_cancelled"]:
+                        exemption = "accepted_cancelled_stage"
+                    elif task["speculative"] and task["task_index"] in successful_indexes:
+                        exemption = "successful_speculative_duplicate"
+                failed_attempts.append({
+                    field: task[field] for field in (
+                        "stage_id", "stage_attempt_id", "task_index", "task_id",
+                        "task_attempt", "speculative", "end_reason",
+                    )
+                } | {"timing_exemption": exemption})
+        non_exempt_failures = sum(task["timing_exemption"] is None for task in failed_attempts)
+        task_attempts = {
+            "failed_count": len(failed_attempts),
+            "non_exempt_failed_count": non_exempt_failures,
+            "exempt_killed_count": len(failed_attempts) - non_exempt_failures,
+            "retried_task_attempt_count": sum(
+                task["task_attempt"] > 0 and not task["speculative"] for task in all_attempts
+            ),
+            "speculative_task_attempt_count": sum(task["speculative"] for task in all_attempts),
+            "retried_stage_attempt_count": sum(
+                key[1] > 0 for key in submitted_stages.get(gid_str, set())
+            ),
+            "failed_attempts": failed_attempts,
+        }
         results[gid_str] = {
             "status": "CAPTURED" if not validation_errors else "INCOMPLETE",
             "jobs_started": len(started_jobs),
@@ -599,6 +644,15 @@ def extract_group_metrics(
             "job_task_counts": job_task_counts,
             "successful_tasks": len(gtasks),
             "failed_tasks": failed_by_group.get(gid_str, 0),
+            "task_attempts": task_attempts,
+            "timing_status": (
+                "EXCLUDED_INCOMPLETE" if validation_errors
+                else "EXCLUDED_FAILED_TASK_ATTEMPTS" if non_exempt_failures
+                else "ELIGIBLE_WITH_EXPECTED_TASK_KILLS" if failed_attempts
+                else "ELIGIBLE_WITH_STAGE_RETRIES" if task_attempts["retried_stage_attempt_count"]
+                else "ELIGIBLE_WITH_SPECULATIVE_ATTEMPTS" if task_attempts["speculative_task_attempt_count"]
+                else "ELIGIBLE_CLEAN"
+            ),
             "cancelled_jobs": sorted(cancelled_jobs),
             "skipped_stage_attempts": [key for key, stage in stage_metrics.items() if stage["stage_skipped"]],
             "task_metrics_scope": "successful task attempts owned at StageSubmitted, including retry/zombie work; failed tasks counted separately",

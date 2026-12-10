@@ -11,7 +11,8 @@
     "job_ids": [
       23,
       22
-    ]
+    ],
+    "group_id": "m6-skew-default_no_aqe-timed-0-6c2aecdf"
   },
   "captures": [
     {
@@ -42,5 +43,7 @@
   "host_redaction_applied": true,
   "sql_id": 8,
   "aqe_sql_id": 9,
-  "sql_selection": "receipt SQL execution IDs, timed repetition 0"
+  "sql_selection": "receipt SQL execution IDs, timed repetition 0",
+  "group_id": "m6-skew-default_no_aqe-timed-0-6c2aecdf",
+  "aqe_group_id": "m6-skew-aqe_skew-timed-0-d53ccdb3"
 }

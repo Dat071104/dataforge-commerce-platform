@@ -100,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             event_log_dir=event_dir,
             ui_port=0,
         )
+        application_id = spark.sparkContext.applicationId
         order_items = spark.read.parquet(str(staged_items))
         products = spark.read.parquet(str(staged_products))
         skew = run_skew_study(
@@ -159,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         "cache_comparison": cache,
         "w6_broadcast_puzzle": w6,
     }
+    receipt["runtime"]["application_id"] = application_id
     output = args.output_dir / "fix1_cells.json"
     output.write_text(json.dumps(receipt, indent=2, default=str) + "\n", encoding="utf-8")
     print(json.dumps({"output": str(output), "dataset": dataset, "runtime": receipt["runtime"]}, indent=2))
