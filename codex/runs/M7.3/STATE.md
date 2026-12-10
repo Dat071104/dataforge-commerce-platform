@@ -1,11 +1,11 @@
 # M7.3 state
 
 batch: RUN_M7
-current: M7.3 / commit and ship PublisherClient cleanup fix; rerun fixtures first
+current: M7.3 / rerun fixture suite on Pub/Sub cleanup-fix head `4d818ec`
 attempt: 1/3
-last: FAIL - Pub/Sub retry 2 wrote no receipt. The scenario loop reached cleanup, then the stale VM head `6ca84fe` called unsupported `PublisherClient.close()`; the local removal was uncommitted and absent from the bundle. The emulator was torn down. The local fix passes 8 offline tests, compileall, Ruff, and targeted pre-commit; the log is saved in D scratch.
+last: PASS - removed unsupported `PublisherClient.close()` in commit `4d818ec`; local M7.3 tests, Ruff, compileall, targeted pre-commit, and diff checks passed. The prior retry used stale code and failed during cleanup; its log is in D scratch. Transferred/verified fresh bundle SHA256 `2b7300430aab06ddc7ac87026bea2f64f5fbcfdf94c458d05ea0e53495eb2915`; VM is checked out at `4d818ec` and the fixture suite is active.
 parked: OWNER_ITEM C-R2 laptop receipt remains pending the owner's laptop run.
-next: commit the local close-call removal, build/verify/transfer a fresh bundle, checkout the new M7.3 head, and rerun the fixture suite. If green, retry the isolated Pub/Sub emulator once more; then update coverage, final gates, and teardown proof.
+next: poll the fixture suite to green. Then rerun the isolated Pub/Sub emulator with the cleanup fix, verify and copy its receipt, update coverage, run final local gates, then delete the VM and firewall rules with proof. Retry GitHub only after network recovery.
 
 PR: not created; base `main`
-cloud: `m7-stream-20261210` has been running since 10:23 ICT; Week 8 stack and Pub/Sub emulator are down; two approved firewall rules remain. At 16:17 ICT, cumulative use is about 6.03/12 VM-hours including the prior idle VM's 0.13; budget 2/4 VMs. About 2h05m remain before the 8-hour TTL; final cost and teardown proof remain pending.
+cloud: `m7-stream-20261210` has been running since 10:23 ICT; fixture rerun is active and two approved firewall rules remain. At 16:21 ICT, cumulative use is about 6.09/12 VM-hours including the prior idle VM's 0.13; budget 2/4 VMs. About 2h02m remain before TTL; final cost and teardown proof are pending.
