@@ -126,6 +126,17 @@ jobs:
           M8_LINEAGE_SCREENSHOT="$RUNNER_TEMP/m8-lineage/marquez-ci-fixture-lineage.png" \
             node scripts/m8/capture_marquez_ui.cjs
 
+      - name: Container diagnostics on failure (masked, bounded)
+        if: failure()
+        shell: bash
+        run: |
+          docker ps --all --format 'table {{.Names}}\t{{.Status}}' || true
+          for name in m8-marquez-api m8-marquez-web m8-marquez-db m8-airflow-db; do
+            echo "::group::$name (last 80 lines)"
+            docker logs --tail 80 "$name" 2>&1 || true
+            echo "::endgroup::"
+          done
+
       - name: Upload sanitized evidence for executor review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
