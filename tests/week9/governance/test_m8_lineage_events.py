@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from dataforge.soak.m8_lineage import CI_FIXTURE_NAMESPACE, TASK_DATASETS
 from scripts.m8.publish_verify_lineage import _sanitize_event, _verify_events
 
@@ -40,7 +42,7 @@ def _event(event_type: str, task_id: str | None = None) -> dict[str, object]:
 
 
 def test_verifier_requires_all_daily_task_edges_and_matching_run_ids() -> None:
-    events = [_event("START"), _event("COMPLETE")]
+    events = [_event("COMPLETE")]
     for task_id in TASK_DATASETS:
         events.extend((_event("START", task_id), _event("COMPLETE", task_id)))
     summary = _verify_events(events)
@@ -49,6 +51,8 @@ def test_verifier_requires_all_daily_task_edges_and_matching_run_ids() -> None:
     assert summary["task_count"] == len(TASK_DATASETS)
     assert summary["edge_count"] > 0
     assert summary["label"] == "CI_FIXTURE lineage"
+    with pytest.raises(ValueError, match="DAG run lacks a COMPLETE"):
+        _verify_events(events[1:])
 
 
 def test_sanitizer_drops_unapproved_facet_fields_and_keeps_fixture_ids() -> None:
