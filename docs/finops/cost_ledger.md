@@ -60,3 +60,19 @@ Rates checked December4 at [Compute](https://cloud.google.com/products/compute/p
 One VM served PG and the five-format lab, then its exact boot disk and two scoped rules were deleted with NotFound verification after all35 artifacts were recovered. Accepted M4 warehouse/transport identities remain only for M5 handoff until January2; labels alone do not delete resources. No recurring schedule, IAM expansion or retained-output mutation was introduced.
 
 Fix1/fix2 correction cutoff 2026-12-04T03:03:38.120052+00:00: the updated scoped receipt includes the BQ-only fix1 rerun and minimal fix2 real interleaving recheck. Non-SCRIPT-parent billed bytes total 13,841,203,200; measured component estimate is now **USD 1.189029**. Prior1.144088USD cutoff remains historical. No new VM was created. Current storage forecasts include recorded fix1/fix2 tables, separate from unclassified historical byte-hours/request/transfer. Runtime refuses date moves and known changes outside the managed selection; actual under-fence revalidation is proved on fix2 identities.
+
+## M6.1 Spark skew and tuning (2026-12-09)
+
+The [cost receipt](../evidence/m6/cloud_cost_estimate.json) accounts for all five approved VMs. VM1 produced the original benchmark. VM2 ended during setup; VM3 and VM4 failed the fixture gate before generation or benchmarks. VM5 passed the container fixtures first, regenerated and hash-verified the canonical dataset, then ran the revised skew/cache/W6 cells. VM2 remains an owner-reported approximate duration; the other durations use creation through confirmed deletion.
+
+| VM | Hours | Result |
+|---|---:|---|
+| 1 | 1.559356 | Original measurements recovered |
+| 2 | ~0.400000 | Setup stopped; no benchmark |
+| 3 | 0.677004 | Fixture failure; no benchmark |
+| 4 | 0.575124 | Fixture failure; no benchmark |
+| 5 | 1.314096 | Revised measurements and captures recovered |
+
+M6.1 cumulative use is **4.525581 VM-hours / 16**, **5 VMs / 5**, and **USD 1.886080 estimated direct cost**. Compute is USD 1.758061, SSD USD 0.105390, and ephemeral IPv4 USD 0.022628. M6.1 ran no BigQuery job: billed BigQuery bytes are 0. This excludes the separate M6.2 workload and EXTERNAL resources. Estimates are not invoice-settled and exclude network transfer, taxes, credits, discounts and shared-bill adjustments.
+
+Rates checked 2026-12-09: [n2-standard-8 on-demand compute](https://cloud.google.com/products/compute/pricing/general-purpose?hl=en) $0.388472/hour; [SSD persistent disk](https://cloud.google.com/compute/disks-image-pricing) $0.000232877/GiB-hour; [in-use external IPv4](https://cloud.google.com/vpc/pricing) $0.005/hour. The design uses an auto-delete 100 GiB SSD, an 8-hour DELETE TTL and immediate teardown after recovery. Final scoped VM/disk/firewall inventories are empty and project SSH keys are unchanged. No further M6 VM is allowed.
