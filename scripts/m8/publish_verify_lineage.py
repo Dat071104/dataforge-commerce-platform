@@ -99,6 +99,7 @@ def _event_task(event: dict[str, Any]) -> tuple[str, str, str]:
 
 def _verify_events(events: list[dict[str, Any]]) -> dict[str, Any]:
     task_events: dict[str, set[str]] = {task_id: set() for task_id in TASK_DATASETS}
+    task_run_ids: dict[str, set[str]] = {task_id: set() for task_id in TASK_DATASETS}
     observed_edges: set[tuple[str, str, str]] = set()
     dag_run_ids: set[str] = set()
     dag_events: set[str] = set()
@@ -116,6 +117,10 @@ def _verify_events(events: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         if task_id not in task_events:
             continue
+        run_id = str((event.get("run") or {}).get("runId") or "")
+        if not run_id:
+            raise ValueError(f"task event {task_id!r} omitted its OpenLineage run ID")
+        task_run_ids[task_id].add(run_id)
         task_events[task_id].add(event_type)
         for direction in ("inputs", "outputs"):
             for dataset in event.get(direction, []) or []:
@@ -128,7 +133,7 @@ def _verify_events(events: list[dict[str, Any]]) -> dict[str, Any]:
     missing_tasks = [
         task_id
         for task_id, types in task_events.items()
-        if not ({"START", "COMPLETE"} <= types)
+        if not ({"START", "COMPLETE"} <= types) or "FAIL" in types or len(task_run_ids[task_id]) != 1
     ]
     if missing_tasks:
         raise ValueError(f"tasks lack START/COMPLETE events: {missing_tasks}")

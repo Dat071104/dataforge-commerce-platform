@@ -68,3 +68,12 @@ def test_sanitizer_drops_unapproved_facet_fields_and_keeps_fixture_ids() -> None
 def test_dag_facet_and_run_id_survive_sanitization() -> None:
     sanitized = _sanitize_event(_event("START"))
     assert sanitized["run"]["facets"]["airflowDagRun"]["dagRun"]["run_id"] == DAG_RUN_ID
+
+
+def test_task_lifecycle_requires_the_same_openlineage_run_id() -> None:
+    events = [_event("COMPLETE")]
+    for task_id in TASK_DATASETS:
+        events.extend((_event("START", task_id), _event("COMPLETE", task_id)))
+    events[2]["run"]["runId"] = "different-run"
+    with pytest.raises(ValueError, match="tasks lack START/COMPLETE"):
+        _verify_events(events)
