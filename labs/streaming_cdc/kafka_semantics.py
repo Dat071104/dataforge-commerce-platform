@@ -266,53 +266,160 @@ def _commit_probe(brokers: str, topic: str, run_id: str) -> dict[str, Any]:
     }
 
 
-def _transaction_probe(brokers: str, topic: str, run_id: str) -> dict[str, Any]:
-    from kafka import KafkaConsumer, KafkaProducer, TopicPartition
+COMMITTED_VALUE = "committed-record"
+ABORTED_VALUE = "aborted-record"
+SENTINEL_VALUE = "committed-sentinel"
 
+
+def _default_producer(options: dict[str, Any]) -> Any:
+    from kafka import KafkaProducer
+
+    return KafkaProducer(**options)
+
+
+def _default_consumer(brokers: str, isolation_level: str) -> Any:
+    from kafka import KafkaConsumer
+
+    return KafkaConsumer(
+        bootstrap_servers=[brokers],
+        enable_auto_commit=False,
+        auto_offset_reset="earliest",
+        isolation_level=isolation_level,
+        request_timeout_ms=15000,
+        api_version_auto_timeout_ms=10000,
+    )
+
+
+def _read_through_sentinel(
+    consumer: Any, partition: Any, *, sentinel: str, timeout_seconds: float
+) -> dict[str, Any]:
+    """Read one partition from the start until a known committed sentinel is observed.
+
+    The boundary is a value the broker must deliver in every isolation mode, so the
+    reader never stops on a mode-dependent record count and cannot hide a record that
+    precedes the sentinel. A sentinel that never arrives is an error, not a pass.
+    """
+    consumer.assign([partition])
+    consumer.seek_to_beginning(partition)
+    observed: list[dict[str, Any]] = []
+    found = False
+    deadline = time.monotonic() + timeout_seconds
+    while not found and time.monotonic() < deadline:
+        for batch in consumer.poll(timeout_ms=250).values():
+            for record in batch:
+                value = record.value.decode("utf-8")
+                observed.append({"offset": int(record.offset), "value": value})
+                if value == sentinel:
+                    found = True
+                    break
+            if found:
+                break
+    if not found:
+        raise TimeoutError(
+            f"Kafka consumer did not reach the committed sentinel; observed {observed!r}"
+        )
+    return {
+        "records": observed,
+        "stop_offset": int(consumer.position(partition)),
+        "end_offset": int(consumer.end_offsets([partition])[partition]),
+    }
+
+
+def _verify_isolation(committed: dict[str, Any], uncommitted: dict[str, Any]) -> None:
+    """Assert the complete read_committed and read_uncommitted observations.
+
+    Both reads end at the same committed sentinel. The only record that may differ
+    is the aborted one, which must appear in read_uncommitted alone, between the two
+    committed records, so a client that ignores isolation fails here.
+    """
+    committed_values = [record["value"] for record in committed["records"]]
+    uncommitted_values = [record["value"] for record in uncommitted["records"]]
+    if committed_values != [COMMITTED_VALUE, SENTINEL_VALUE]:
+        raise AssertionError(f"read_committed observed {committed_values!r}")
+    if uncommitted_values != [COMMITTED_VALUE, ABORTED_VALUE, SENTINEL_VALUE]:
+        raise AssertionError(f"read_uncommitted observed {uncommitted_values!r}")
+    committed_offsets = [record["offset"] for record in committed["records"]]
+    uncommitted_offsets = [record["offset"] for record in uncommitted["records"]]
+    if committed_offsets != sorted(set(committed_offsets)) or uncommitted_offsets != sorted(
+        set(uncommitted_offsets)
+    ):
+        raise AssertionError("observed offsets are not strictly increasing")
+    if committed_offsets != [uncommitted_offsets[0], uncommitted_offsets[2]]:
+        raise AssertionError("both isolation levels must read the same committed offsets")
+    sentinel_offset = committed_offsets[1]
+    for name, observation in (("read_committed", committed), ("read_uncommitted", uncommitted)):
+        if observation["stop_offset"] <= sentinel_offset:
+            raise AssertionError(f"{name} stopped before the end of the sentinel record")
+        if observation["end_offset"] < observation["stop_offset"]:
+            raise AssertionError(f"{name} stopped beyond the partition end offset")
+    # No transaction is open, so the last stable offset equals the high watermark.
+    if committed["end_offset"] != uncommitted["end_offset"]:
+        raise AssertionError("end offsets differ although every transaction is closed")
+
+
+def _default_partition(topic: str) -> Any:
+    from kafka import TopicPartition
+
+    return TopicPartition(topic, 0)
+
+
+def _transaction_probe(
+    brokers: str,
+    topic: str,
+    run_id: str,
+    *,
+    producer_factory: Any = None,
+    consumer_factory: Any = None,
+    partition: Any = None,
+    read_timeout_seconds: float = 30,
+) -> dict[str, Any]:
     transactional_id = f"m7-transaction-{run_id}"
-    producer = KafkaProducer(**_transactional_producer_options(brokers, transactional_id))
+    producer = (producer_factory or _default_producer)(
+        _transactional_producer_options(brokers, transactional_id)
+    )
     producer.init_transactions()
-    producer.begin_transaction()
-    producer.send(topic, key=b"transaction", value=b"committed-record").get(timeout=20)
-    producer.commit_transaction()
-    producer.begin_transaction()
-    producer.send(topic, key=b"transaction", value=b"aborted-record").get(timeout=20)
-    producer.abort_transaction()
+    for value, outcome in (
+        (COMMITTED_VALUE, "commit"),
+        (ABORTED_VALUE, "abort"),
+        (SENTINEL_VALUE, "commit"),
+    ):
+        producer.begin_transaction()
+        producer.send(topic, key=b"transaction", value=value.encode("utf-8")).get(timeout=20)
+        if outcome == "commit":
+            producer.commit_transaction()
+        else:
+            producer.abort_transaction()
     producer.close(timeout=20)
 
-    def read_isolation(level: str) -> list[str]:
-        consumer = KafkaConsumer(
-            bootstrap_servers=[brokers],
-            enable_auto_commit=False,
-            auto_offset_reset="earliest",
-            isolation_level=level,
-            request_timeout_ms=15000,
-            api_version_auto_timeout_ms=10000,
-        )
-        partition = TopicPartition(topic, 0)
+    partition = partition or _default_partition(topic)
+
+    def read_isolation(level: str) -> dict[str, Any]:
+        consumer = (consumer_factory or (lambda lvl: _default_consumer(brokers, lvl)))(level)
         try:
-            consumer.assign([partition])
-            consumer.seek_to_beginning(partition)
-            expected_count = 1 if level == "read_committed" else 2
-            records = _consumer_records(consumer, expected=expected_count, timeout_seconds=15)
-            return [record.value.decode("utf-8") for record in records]
+            return _read_through_sentinel(
+                consumer,
+                partition,
+                sentinel=SENTINEL_VALUE,
+                timeout_seconds=read_timeout_seconds,
+            )
         finally:
             consumer.close(autocommit=False)
 
     committed = read_isolation("read_committed")
     uncommitted = read_isolation("read_uncommitted")
-    if committed != ["committed-record"] or set(uncommitted) != {
-        "committed-record",
-        "aborted-record",
-    }:
-        raise AssertionError("Kafka isolation levels did not distinguish the aborted transaction")
+    _verify_isolation(committed, uncommitted)
     return {
         "environment_label": "Kafka local Compose",
         "idempotent_producer_enabled": True,
+        "transactions_in_order": [
+            {"value": COMMITTED_VALUE, "outcome": "commit"},
+            {"value": ABORTED_VALUE, "outcome": "abort"},
+            {"value": SENTINEL_VALUE, "outcome": "commit"},
+        ],
+        "boundary": "both modes read through the committed sentinel",
         "read_committed": committed,
         "read_uncommitted": uncommitted,
-        "aborted_record_visible_only_to_read_uncommitted": "aborted-record" not in committed
-        and "aborted-record" in uncommitted,
+        "aborted_record_visible_only_to_read_uncommitted": True,
     }
 
 
