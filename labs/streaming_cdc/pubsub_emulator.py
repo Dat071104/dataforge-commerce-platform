@@ -219,7 +219,6 @@ def _run_scenarios(project_id: str, *, ack_deadline_seconds: int = 10) -> dict[s
         )
 
     publisher.stop()
-    publisher.close()
     subscriber.close()
     return {
         "environment_label": EMULATOR_LABEL,
