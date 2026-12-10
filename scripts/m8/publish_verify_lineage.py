@@ -31,7 +31,7 @@ def _read_events(path: Path) -> list[dict[str, Any]]:
 
 def _airflow_facet(event: dict[str, Any]) -> dict[str, Any]:
     facets = ((event.get("run") or {}).get("facets") or {})
-    airflow = facets.get("airflow")
+    airflow = facets.get("airflow") or facets.get("airflowDagRun")
     if not isinstance(airflow, dict):
         raise ValueError(
             f"event is missing the Airflow run facet: type={event.get('eventType')!r}, "
@@ -51,7 +51,7 @@ def _sanitize_airflow_facet(facet: dict[str, Any]) -> dict[str, Any]:
                 item_key: item_value
                 for item_key, item_value in value.items()
                 if item_key in {
-                    "dag_id", "dag_run_id", "task_id", "logical_date", "run_type",
+                    "dag_id", "dag_run_id", "run_id", "task_id", "logical_date", "run_type",
                     "operator", "try_number", "map_index", "owner"
                 }
                 and isinstance(item_value, (str, int, float, bool, type(None)))
@@ -63,12 +63,13 @@ def _sanitize_event(event: dict[str, Any]) -> dict[str, Any]:
     airflow = _sanitize_airflow_facet(_airflow_facet(event))
     run = event.get("run") or {}
     job = event.get("job") or {}
+    facet_key = "airflow" if "airflow" in (run.get("facets") or {}) else "airflowDagRun"
     return {
         "eventType": event.get("eventType"),
         "eventTime": event.get("eventTime"),
         "producer": event.get("producer"),
         "schemaURL": event.get("schemaURL"),
-        "run": {"runId": run.get("runId"), "facets": {"airflow": airflow}},
+        "run": {"runId": run.get("runId"), "facets": {facet_key: airflow}},
         "job": {
             "namespace": job.get("namespace"),
             "name": job.get("name"),
