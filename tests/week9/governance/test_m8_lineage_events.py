@@ -12,7 +12,7 @@ DAG_RUN_ID = "manual__m8_ci_fixture"
 def _event(event_type: str, task_id: str | None = None) -> dict[str, object]:
     airflow: dict[str, object] = {
         "dag": {"dag_id": DAG_ID, "owner": "ci_fixture"},
-        "dagRun": {"dag_run_id": DAG_RUN_ID, "run_type": "manual"},
+        "dagRun": {"run_id": DAG_RUN_ID, "run_type": "manual"},
         "unapproved_field": "discarded",
     }
     job_name = DAG_ID
@@ -29,7 +29,10 @@ def _event(event_type: str, task_id: str | None = None) -> dict[str, object]:
         "eventTime": "2026-12-10T00:00:00Z",
         "producer": "ci-fixture",
         "schemaURL": "urn:openlineage:test",
-        "run": {"runId": f"task-run-{task_id or 'dag'}", "facets": {"airflow": airflow}},
+        "run": {
+            "runId": f"task-run-{task_id or 'dag'}",
+            "facets": {"airflow" if task_id else "airflowDagRun": airflow},
+        },
         "job": {"namespace": "dataforge_m8_ci_fixture", "name": job_name, "facets": {}},
         "inputs": inputs,
         "outputs": outputs,
@@ -56,3 +59,8 @@ def test_sanitizer_drops_unapproved_facet_fields_and_keeps_fixture_ids() -> None
     assert airflow["dag"]["dag_id"] == DAG_ID
     assert airflow["task"]["task_id"] == "dbt_candidate_build"
     assert all(dataset["namespace"] == CI_FIXTURE_NAMESPACE for dataset in sanitized["inputs"])
+
+
+def test_dag_facet_and_run_id_survive_sanitization() -> None:
+    sanitized = _sanitize_event(_event("START"))
+    assert sanitized["run"]["facets"]["airflowDagRun"]["dagRun"]["run_id"] == DAG_RUN_ID
