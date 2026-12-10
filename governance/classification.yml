@@ -1820,20 +1820,38 @@ snapshots:
       purpose: Operational monitoring, data-quality validation, or order-to-cash analytics.
       retention_days: 365
 legal_mapping:
-  status: CORE_STATUTES_VERIFIED; enforcement-detail crosswalk partly LEGAL_UNVERIFIED; real-use application requires privacy counsel review.
-  reviewed_on: '2026-11-19'
+  status: A7_SOURCE_PROVISIONS_VERIFIED; penalty crosswalk partly LEGAL_UNVERIFIED; production application requires privacy counsel review.
+  reviewed_on: '2026-12-10'
+  amendment_check:
+    checked_on: '2026-12-10'
+    result: No later amendment to the cited A7 provisions was found in the official records checked; this is not a legal opinion.
+    sources_checked: [vanban.chinhphu.vn, congbao.chinhphu.vn]
+  legal_review_status: ENGINEER_READING_ONLY; independent legal review remains pending for production use.
   law_91_2025_QH15:
     effective_date: '2026-01-01'
     article_20: Defines cross-border personal-data transfer cases and requires an impact-assessment dossier within
       60 days of the first transfer, subject to statutory exceptions.
+    article_23: Conditional 72-hour notice to the specialized personal-data-protection authority when the discovered
+      breach may harm national defense, national security, public order/safety, or infringe a data subject's life,
+      health, honor, dignity, or property; the deadline starts at discovery, not occurrence. A processor that discovers
+      a violation must promptly notify its controller/controller-processor.
+    article_23_other_cases: Clause 3 also covers discovered violations, wrong-purpose or contrary-to-agreement
+      processing, and failure to secure data-subject rights; Clause 3 does not state a general deadline. Check any
+      other applicable law before assigning a deadline.
     article_39: 'Transition only: existing processing already consented to or agreed under Decree 13 may continue;
       previously accepted impact-assessment dossiers remain in use, while later updates follow the new Law. This
       does not keep Decree 13 generally in force.'
     official_metadata: https://vanban.chinhphu.vn/?docid=214590&pageid=27160
-    official_text_pdf: https://congbao.chinhphu.vn/tai-ve-van-ban-so-91-2025-qh15-45578-57730?format=pdf
+    official_text_pdf: https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/91qh.signed.pdf
   decree_356_2025_ND_CP:
     effective_date: '2026-01-01'
-    article_42_clause_2: Decree 13/2023/NĐ-CP is repealed from the effective date of Decree 356.
+    article_28: Defines notice contents and permits submission to the specialized authority or National Portal using
+      Form 08; it does not state a general incident-notice deadline.
+    article_29: For location or biometric-data incidents, affected data subjects must be notified within 72 hours
+      from discovery; the authority report follows Article 28. Incident records must be kept at least five years
+      after the incident is remedied.
+    article_42_clause_2: Decree 13/2023/NĐ-CP ceased to have effect when Decree 356 became effective on 2026-01-01.
+    quote_article_28: 'theo Mẫu số 08'
     official_metadata: https://vanban.chinhphu.vn/?docid=216387&pageid=27160&typegroupid=4
     official_text_pdf: https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf
   decree_13_2023_ND_CP:
@@ -1848,20 +1866,19 @@ legal_mapping:
     official_metadata: https://vanban.chinhphu.vn/?classid=1&docid=219266&pageid=27160&typegroupid=4
     official_summary: https://baochinhphu.vn/muc-xu-phat-vi-pham-hanh-chinh-doi-voi-hanh-vi-vi-pham-ve-bao-ve-du-lieu-ca-nhan-102260822154959691.htm
     official_text_pdf: https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/8/330_2026_nd-cp_19082026-signed.signed.pdf
-    article_level_crosswalk: LEGAL_UNVERIFIED; the signed PDF was too large for this review fetch, so no article numbers or penalty amounts are mapped.
+    article_level_crosswalk: LEGAL_UNVERIFIED; no penalty article or amount is used by this A7 runbook.
   decree_363_2026_ND_CP:
     effective_date: '2026-11-11'
     official_scope: >-
-      General data-sector administrative penalties. The official Government summary says conduct covered by the
-      separate cybersecurity and personal-data penalty decree is excluded; detailed application to this project is
-      not determined.
+      General data-sector administrative penalties. Article 1(2) excludes administrative violations within the
+      separate cybersecurity and personal-data-protection penalty decree (Decree 330/2026/NĐ-CP).
     official_metadata: https://vanban.chinhphu.vn/?docid=219598&pageid=27160
     official_gazette_record: https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-363-2026-nd-cp-470550.htm
     official_summary: https://baochinhphu.vn/chi-dao-dieu-hanh-cua-chinh-phu-thu-tuong-chinh-phu-ngay-23-9-2026-102260923175708968.htm
     official_text_pdf: https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/9/363_2026_nd-cp_19092026-signed.signed.pdf
     article_level_crosswalk: >-
-      LEGAL_UNVERIFIED; the signed PDF was too large for this review fetch, so the exclusion is recorded from the
-      official summary and not presented as a legal determination.
+      Article 1(2) scope exclusion verified from the official Gazette PDF. No penalty amount or application to a
+      particular case is mapped here.
   region_implication: The configured us-central1 region is in the United States. If real personal data collected
     in Vietnam were stored or processed there, this would be a cross-border-transfer scenario under Article 20;
     no exception is assumed. This work uses synthetic data only.

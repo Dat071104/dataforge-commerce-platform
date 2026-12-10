@@ -290,17 +290,21 @@ def test_p2_erasure_model_removes_all_synthetic_snapshot_versions(check_id: str)
 
 
 @pytest.mark.parametrize("check_id", ["G8-LEGAL-SOURCE-001"], ids=lambda value: value)
-def test_legal_mapping_tracks_current_decrees_and_unverified_text(check_id: str) -> None:
+def test_legal_mapping_tracks_verified_a7_sources_and_open_penalty_crosswalk(check_id: str) -> None:
     classification = yaml.safe_load(
         Path("governance/classification.yml").read_text(encoding="utf-8")
     )
     legal = classification["legal_mapping"]
 
-    assert legal["reviewed_on"] == "2026-11-19"
+    assert legal["reviewed_on"] == "2026-12-10"
     assert legal["law_91_2025_QH15"]["article_20"]
+    assert "discovery" in legal["law_91_2025_QH15"]["article_23"]
+    assert "Clause 3 does not state a general deadline" in legal["law_91_2025_QH15"]["article_23_other_cases"]
+    assert "Form 08" in legal["decree_356_2025_ND_CP"]["article_28"]
+    assert "five years" in legal["decree_356_2025_ND_CP"]["article_29"]
     assert "Article 39" in legal["decree_13_2023_ND_CP"]["current_status"]
     assert legal["decree_330_2026_ND_CP"]["effective_date"] == "2026-08-19"
     assert "LEGAL_UNVERIFIED" in legal["decree_330_2026_ND_CP"]["article_level_crosswalk"]
     assert legal["decree_363_2026_ND_CP"]["effective_date"] == "2026-11-11"
-    assert "excluded" in legal["decree_363_2026_ND_CP"]["official_scope"]
-    assert "LEGAL_UNVERIFIED" in legal["decree_363_2026_ND_CP"]["article_level_crosswalk"]
+    assert "excludes" in legal["decree_363_2026_ND_CP"]["official_scope"]
+    assert "Article 1(2)" in legal["decree_363_2026_ND_CP"]["article_level_crosswalk"]
