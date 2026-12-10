@@ -1,0 +1,27 @@
+# M8 A7 legal source register
+
+**Review date:** 2026-12-10. **Use:** engineer's reading for the synthetic M8 lab, not legal advice. No authority or data subject was notified by this drill.
+
+## Sources checked
+
+| Source and provision | Official status | Verified rule used here | Short verified excerpt | Official text |
+|---|---|---|---|---|
+| Law 91/2025/QH15, Art. 23(1)–(3) | Issued 2025-06-26; effective 2026-01-01 | The 72-hour authority clock applies when a discovered violation may harm national defense/security, public order/safety, or infringe a subject's life, health, honor, dignity, or property. It starts at discovery. Processors promptly notify their controller. Clauses 2–3 require incident records/coordination and list other notification situations, but clause 3 states no general deadline. | “chậm nhất là 72 giờ kể từ khi phát hiện” | [Government record](https://vanban.chinhphu.vn/?docid=214590&pageid=27160), [signed Law 91 PDF](https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/91qh.signed.pdf) |
+| Law 91/2025/QH15, Art. 39 | Transition took effect with the Law on 2026-01-01 | Existing processing already consented to or agreed under Decree 13 before the Law's effective date may continue without renewed consent/agreement. Previously accepted impact-assessment dossiers remain usable; updates after the effective date follow the new Law. This is a limited transition, not continued general effect of Decree 13. | “tiếp tục thực hiện, không phải xin đồng ý lại hoặc thỏa thuận lại” | [Signed Law 91 PDF, Art. 39](https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/91qh.signed.pdf) |
+| Decree 356/2025/NĐ-CP, Art. 28(1)–(2) | Issued 2025-12-31; effective 2026-01-01 | Defines authority-notice content and permits submission to the specialized authority or National Portal using Form 08. Art. 28 sets no general deadline. | “theo Mẫu số 08” | [Government record](https://vanban.chinhphu.vn/?docid=216387&pageid=27160&typegroupid=4), [signed Decree 356 PDF](https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf) |
+| Decree 356/2025/NĐ-CP, Art. 29(1)–(4) | Effective 2026-01-01 | Only for location or biometric incidents: affected subjects are notified within 72 hours from discovery; the authority report follows Art. 28; incident records are retained at least five years after remediation. | Paraphrase only; no additional direct quote used from this Decree. | [Signed Decree 356 PDF, Art. 29](https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf) |
+| Decree 356/2025/NĐ-CP, Art. 42(1)–(2) | Effective 2026-01-01 | Decree 13/2023/NĐ-CP ceased to have general effect on the date Decree 356 took effect; apply only the limited transition in Law 91 Art. 39 where its conditions are met. | Paraphrase only. | [Signed Decree 356 PDF, Art. 42](https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf) |
+| Decree 330/2026/NĐ-CP and Decree 363/2026/NĐ-CP | Decree 330 effective 2026-08-19; Decree 363 effective 2026-11-11 | These are administrative-penalty instruments. Decree 363 Art. 1(2) excludes administrative violations within the separate cybersecurity/personal-data scope. They do not change the A7 reporting trigger mapped above. Penalty article/amount crosswalks are not used by this runbook. | No quotation. | [Decree 330 Government record](https://vanban.chinhphu.vn/?classid=1&docid=219266&pageid=27160&typegroupid=4), [Decree 363 Gazette record](https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-363-2026-nd-cp-470550.htm) |
+
+## A7 operational mapping
+
+- **Accountable party:** controller or controller/processor, as applicable. An organization-assigned Privacy Incident Lead coordinates the response; this operational label is not a statutory office title.
+- **Recipient:** the specialized personal-data-protection authority under the Ministry of Public Security, or the National Portal route allowed by Decree 356 Art. 28. The exact submission endpoint must be rechecked from the official portal when an incident occurs; this lab does not invent or store an endpoint.
+- **Clock:** record discovery time in UTC. For Law 91 Art. 23(1)'s harm-triggered cases, notify the authority within 72 hours of discovery. For a location/biometric incident, Decree 356 Art. 29 separately requires affected-subject notice within 72 hours of discovery. Do not assign a universal 72-hour deadline to every Art. 23(3) situation without checking another applicable rule.
+- **Authority notice content:** incident nature and timeline/location; organizations/people and data types/counts involved; privacy contact; possible harms; and mitigation measures, following Decree 356 Art. 28/Form 08.
+- **Records:** preserve discovery and decision timestamps, incident minutes, scope and harm assessment, notices/Form 08, affected-subject messages where applicable, remediation, and authority coordination. For Art. 29 location/biometric events, retain the incident file at least five years after remediation.
+- **Lab boundary:** only synthetic fixture data was used; no incident occurred and no notice was submitted. This mapping is not a legal determination for a real incident.
+
+## Search limitation
+
+On 2026-12-10, the official Government records for Law 91 and Decree 356 showed their effective dates and cited texts. Searches of the official Government and Gazette records for later amendments to the cited A7 provisions found none. This is a dated source check, not a comprehensive legal opinion; production counsel must re-check current law and the portal route.
