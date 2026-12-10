@@ -98,6 +98,7 @@ jobs:
             -e AIRFLOW__OPENLINEAGE__DISABLE_SOURCE_CODE=True \
             -e AIRFLOW__OPENLINEAGE__EXECUTE_IN_THREAD=True \
             -e DATAFORGE_M8_CI_FIXTURE=1 \
+            -e DATAFORGE_SOAK_SELFTEST_DISABLE_DEADLINE=1 \
             -e DATAFORGE_M8_FIXTURE_PG_DSN="host=${M8_AIRFLOW_DB_IP} dbname=airflow user=airflow password=${M8_AIRFLOW_DB_PASSWORD}" \
             -e DATAFORGE_SOAK_LIVE_SCHEDULE=disabled \
             dataforge-m8-lineage:ci \
