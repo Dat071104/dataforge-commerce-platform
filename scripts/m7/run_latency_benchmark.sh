@@ -14,8 +14,8 @@ if [[ ! "$run_id" =~ ^[A-Za-z0-9_-]{1,40}$ ]]; then
   echo "run ID must contain only letters, digits, underscores, and hyphens" >&2
   exit 2
 fi
-if [[ "$target_rate" != "50" && "$target_rate" != "200" && "$target_rate" != "1000" && "$target_rate" != "2000" ]]; then
-  echo "target rate must be 50, 200, 1000, or 2000 events/s" >&2
+if [[ "$target_rate" != "25" && "$target_rate" != "50" && "$target_rate" != "200" && "$target_rate" != "1000" && "$target_rate" != "2000" ]]; then
+  echo "target rate must be 25, 50, 200, 1000, or 2000 events/s" >&2
   exit 2
 fi
 if [[ ! "$max_offsets" =~ ^[0-9]+$ || "$max_offsets" -le 0 ]]; then
