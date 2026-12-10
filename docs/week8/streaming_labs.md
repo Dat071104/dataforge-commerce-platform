@@ -4,6 +4,8 @@ These are local lab exercises. Receipts are saved under `docs/evidence/m7/m73/`;
 
 Install the streaming integration dependencies before running the host-side lab commands. On the M7 VM, `bash scripts/m7/install_host_requirements.sh` creates the lab venv and installs `labs/streaming_cdc/requirements-integration.txt`, including the Pub/Sub client used by the emulator exercise. Use `~/.venvs/dataforge-m7-py311/bin/python` for the module commands below on that VM.
 
+Before the live labs, run `bash scripts/m7/run_fixture_tests_in_compose.sh` on the VM. It runs the streaming CDC fixture/unit suite with Spark parity required, stores JUnit results under the ignored `_state` directory, then prepares the Compose images used by the labs.
+
 ## Kafka semantics
 
 Run after the Week 8 local Compose stack is healthy:
