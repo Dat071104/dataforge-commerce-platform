@@ -19,6 +19,7 @@ from labs.spark_depth.experiments import (
     stage_parquet_inputs,
     verify_m2_manifest,
 )
+from labs.spark_depth.receipt import canonical_manifest_sha256
 from labs.spark_depth.run_all import _java_runtime_version
 from labs.spark_depth.skew import (
     build_zipf_cdf,
@@ -150,6 +151,11 @@ def test_extract_group_metrics_attributes_tasks_spill_gc_and_plan(tmp_path: Path
         {
             "Event": "SparkListenerStageCompleted",
             "Stage Info": {"Stage ID": 11, "Stage Attempt ID": 0, "Stage Name": "final aggregate", "Number of Tasks": 1},
+        },
+        {
+            "Event": "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionEnd",
+            "executionId": 42,
+            "errorMessage": "",
         },
         {
             "Event": "SparkListenerJobEnd",
@@ -300,6 +306,7 @@ def test_stage_parquet_inputs_reverifies_manifest_before_using_stage_dir(tmp_pat
             },
         ],
     }
+    manifest["manifest_sha256"] = canonical_manifest_sha256(manifest)
     (data_dir / "_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
     stale_stage = tmp_path / "staged"
     stale_stage.mkdir()
@@ -333,10 +340,20 @@ def test_verify_m2_manifest_validates_hashes_and_rejects_tamper(tmp_path: Path) 
             },
         ],
     }
+    manifest["manifest_sha256"] = canonical_manifest_sha256(manifest)
     (tmp_path / "_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
     res = verify_m2_manifest(tmp_path)
     assert res["verified_files_count"] == 2
-    assert res["manifest_sha256"] == "abc123"
+    assert res["manifest_sha256"] == manifest["manifest_sha256"]
+    assert res["canonical_manifest_hash_recomputed"] is True
+
+    # Correct input hashes cannot rescue a stale/edited stored canonical hash.
+    manifest["manifest_sha256"] = "abc123"
+    (tmp_path / "_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="canonical manifest hash mismatch"):
+        verify_m2_manifest(tmp_path)
+    manifest["manifest_sha256"] = canonical_manifest_sha256(manifest)
+    (tmp_path / "_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     oi.write_text("tampered\n", encoding="utf-8")
     with pytest.raises(ValueError, match="hash mismatch"):

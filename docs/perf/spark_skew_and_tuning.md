@@ -12,11 +12,15 @@ The run used `large-seed42`, with manifest SHA256 `3912c87f93595bd775eaa67282609
 
 Each strategy used the same staged Parquet inputs, one discarded warm-up, and five timed runs. Strategy order rotated across repetitions. Aggregate outputs matched (`parity=PASS`). The W6 hypothesis test used a 2x2 matrix of driver heap (1 GiB / 4 GiB) and join (shuffle / broadcast), also with one warm-up and five timed runs per cell. The timed action consumes the percentile outputs, and the final executed plans verify `ObjectHashAggregate` with `percentile_approx` for both joins under the same AQE-on settings.
 
+All 65 revised timed runs and 13 warm-ups recorded `failed_tasks=0` and no cancelled jobs. These measurements remain unchanged. Future runs record failed attempts, reasons, retries and timing eligibility separately from log completeness (`CAPTURED`). A timed run with any non-exempt failed attempt is rejected even if a retry succeeds; no repetitions are silently dropped. Only `TaskKilled` ends in an accepted cancelled stage, or explicitly speculative duplicates with a successful copy of the same partition, are exempt and disclosed. Every referenced SQL execution must have an end event. Successful retry/speculative work remains in successful resource totals; failed-attempt resource usage is not included there, while elapsed time includes all work.
+
 Skew, cache and W6 cells were rerun in a second measurement batch after regenerating and verifying the same canonical dataset. The original shuffle sweep, file sizing and Delta results below remain from the first batch; `measurement_batches` in the receipt preserves their separate runtime and timestamps. The original sweep used a fixed partition order, a remaining order-effect limitation; the runner now rotates future sweeps.
 
 The cache/no-cache, shuffle sweep, and paired Parquet/Delta read probes also used one warm-up and five timed repetitions. Each Parquet layout write and the Delta `OPTIMIZE` action ran once; those write durations are point observations, while the following scan/query timings have n=5 spreads.
 
 The run used Spark 3.5.9, Delta 3.3.3, Java 17, `local[4]`, a 4 GiB driver, 96 shuffle partitions, and a Docker limit of 4 CPUs and 16 GiB on an `n2-standard-8` VM. The AQE skew run used a 16 MiB skew threshold, 8 MiB advisory partition size, and skew factor 2.0. The [machine-readable receipt](../evidence/m6/spark_depth_receipt.json) records every run, plan, and event-log metric. The [capture metadata](../evidence/m6/spark_ui_capture_metadata.json) ties the skew-task screenshot to its measured job group and stage.
+
+The [assembly and provenance note](../evidence/m6/receipt_provenance.md) preserves both raw manifest hashes and application IDs, explains canonical recomputation, and gives offline receipt-assembly commands. Skew `unexecuted_plan_excerpt` is the unordered frame's unexecuted plan; AQE may show `isFinalPlan=false` there. Skew plan claims use the captured `event_log_final_plan`. W6's executed summary plans retain their separate final-plan verification.
 
 ## Skew join results
 

@@ -11,7 +11,11 @@ from copy import deepcopy
 import pytest
 
 from labs.spark_depth.eventlog_metrics import extract_group_metrics
-from labs.spark_depth.experiments import _select_join_stage_metrics, _verify_w6_executed_plan
+from labs.spark_depth.experiments import (
+    _aggregate_event_metrics,
+    _select_join_stage_metrics,
+    _verify_w6_executed_plan,
+)
 
 GROUP = "fixture-aqe"
 
@@ -65,7 +69,14 @@ def end(job=1, failure=None):
 
 
 def normal():
-    return [start(), stage_event("Submitted"), task(), task(1), stage_event("Completed"), end()]
+    return [start(), stage_event("Submitted"), task(), task(1), stage_event("Completed"), end(), sql_end()]
+
+
+def sql_end(execution=42):
+    return {
+        "Event": "org.apache.spark.sql.execution.ui.SparkListenerSQLExecutionEnd",
+        "executionId": execution, "time": 500, "errorMessage": "",
+    }
 
 
 def metrics(events):
@@ -97,7 +108,7 @@ def test_zero_task_job_is_valid(stages):
     events = [start(stages=stages)]
     if stages:
         events += [stage_event("Submitted", stages[0]), stage_event("Completed", stages[0])]
-    result = metrics(events + [end()])
+    result = metrics(events + [end(), sql_end()])
     assert result["status"] == "CAPTURED"
     assert result["successful_tasks"] == 0
     assert result["task_duration_ms"]["median"] is None
@@ -107,13 +118,15 @@ def test_zero_task_job_is_valid(stages):
 def test_retry_uses_submitted_task_count_not_dag_partition_count():
     events = [start(stages=[info(tasks=96)]), stage_event("Submitted"), task()]
     events += [stage_event("Completed", info(failure="FetchFailed"))]
-    events += [stage_event("Submitted", info(attempt=1, tasks=1)), task(1, attempt=1), stage_event("Completed", info(attempt=1, tasks=1)), end()]
+    events += [stage_event("Submitted", info(attempt=1, tasks=1)), task(1, attempt=1), stage_event("Completed", info(attempt=1, tasks=1)), end(), sql_end()]
     result = metrics(events)
     assert result["status"] == "CAPTURED", result["validation_errors"]
     assert result["stage_metrics"]["7:0"]["status"] == "SUPERSEDED"
     assert result["job_task_counts"]["1"]["completed_stage_attempts"] == ["7:1"]
     assert result["job_task_counts"]["1"]["expected_successful_tasks"] == 1
     assert result["successful_tasks"] == 2  # Include wasted work in resource totals.
+    assert result["task_attempts"]["retried_stage_attempt_count"] == 1
+    assert result["timing_status"] == "ELIGIBLE_WITH_STAGE_RETRIES"
 
 
 def cancelled():
@@ -185,7 +198,7 @@ def test_missing_real_work_evidence_is_rejected(missing):
 
 def test_failed_stage_cannot_be_relabelled_skipped():
     events = normal()
-    events[-2] = stage_event("Completed", info(failure="Executor lost"))
+    events[4] = stage_event("Completed", info(failure="Executor lost"))
     assert metrics(events)["status"] == "INCOMPLETE"
 
 
@@ -220,6 +233,60 @@ def test_w6_requires_final_executed_aqe_plan(final):
 
 def test_missing_completion_on_failed_retry_attempt_still_rejected():
     events = normal()
-    events[-2:-2] = [stage_event("Submitted", info(attempt=1)), task(attempt=1), task(1, attempt=1), stage_event("Completed", info(attempt=1))]
+    events[4:4] = [stage_event("Submitted", info(attempt=1)), task(attempt=1), task(1, attempt=1), stage_event("Completed", info(attempt=1))]
     events = [event for event in events if not (event["Event"] == "SparkListenerStageCompleted" and event["Stage Info"]["Stage Attempt ID"] == 0)]
     assert metrics(events)["status"] == "INCOMPLETE"
+
+
+def aggregate(result):
+    return _aggregate_event_metrics(
+        [{"group_id": GROUP, "kind": "timed", "elapsed_seconds": 1.0}], {GROUP: result}
+    )
+
+
+@pytest.mark.parametrize("reason", ["ExceptionFailure", "ExecutorLostFailure", "TaskKilled"])
+def test_recovered_task_failure_is_counted_and_excluded_from_timing(reason):
+    events = normal()
+    events[2]["Task Info"].update({"Attempt": 1, "Task ID": 100})
+    events.insert(2, task(reason=reason))
+    result = metrics(events)
+    assert result["status"] == "CAPTURED"  # Completeness is distinct from timing eligibility.
+    assert result["timing_status"] == "EXCLUDED_FAILED_TASK_ATTEMPTS"
+    attempts = result["task_attempts"]
+    assert attempts["failed_count"] == attempts["non_exempt_failed_count"] == 1
+    assert attempts["retried_task_attempt_count"] == 1
+    assert attempts["failed_attempts"][0]["end_reason"] == reason
+    assert attempts["failed_attempts"][0]["timing_exemption"] is None
+    with pytest.raises(RuntimeError, match="failed task attempts contaminate"):
+        aggregate(result)
+
+
+def test_proven_cancelled_stage_task_kill_is_explicitly_reported_and_eligible():
+    result = metrics(cancelled())
+    assert result["timing_status"] == "ELIGIBLE_WITH_EXPECTED_TASK_KILLS"
+    assert result["task_attempts"]["failed_attempts"][0]["timing_exemption"] == "accepted_cancelled_stage"
+    summary = aggregate(result)
+    assert summary["failed_task_attempts"] == summary["exempt_task_kills"] == 1
+
+
+def test_only_a_killed_speculative_duplicate_with_a_successful_partition_is_exempt():
+    events = normal()
+    duplicate = task(reason="TaskKilled", task_id=100)
+    duplicate["Task Info"].update({"Attempt": 1, "Speculative": True})
+    events.insert(3, duplicate)
+    result = metrics(events)
+    assert result["task_attempts"]["non_exempt_failed_count"] == 0
+    assert result["task_attempts"]["speculative_task_attempt_count"] == 1
+    assert aggregate(result)["exempt_task_kills"] == 1
+    duplicate["Task End Reason"]["Reason"] = "ExecutorLostFailure"
+    with pytest.raises(RuntimeError, match="failed task attempts contaminate"):
+        aggregate(metrics(events))
+
+
+def test_sql_execution_requires_an_end_even_when_all_tasks_and_jobs_succeed():
+    events = [event for event in normal() if not event["Event"].endswith("SQLExecutionEnd")]
+    result = metrics(events)
+    assert result["status"] == "INCOMPLETE"
+    assert "SQL execution 42 has no SQLExecutionEnd event" in result["validation_errors"]
+    with pytest.raises(RuntimeError, match="metrics incomplete"):
+        aggregate(result)

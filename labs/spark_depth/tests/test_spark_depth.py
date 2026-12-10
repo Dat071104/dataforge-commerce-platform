@@ -20,6 +20,7 @@ from labs.spark_depth.experiments import (
     run_w6_puzzle_heap_probe,
     stage_parquet_inputs,
 )
+from labs.spark_depth.receipt import canonical_manifest_sha256
 from labs.spark_depth.skew import (
     ensure_skewed_order_items,
     join_and_aggregate,
@@ -215,6 +216,7 @@ def test_stage_parquet_inputs_verifies_and_rebuilds_from_source(
                 for path in (items_csv, products_csv)
             ],
         }
+        manifest["manifest_sha256"] = canonical_manifest_sha256(manifest)
         (data_dir / "_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     write_manifest()
