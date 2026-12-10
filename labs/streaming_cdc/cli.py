@@ -12,15 +12,22 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 import requests
 
 from labs.streaming_cdc.connectors import register_or_update_connector
 from labs.streaming_cdc.dlq import CUSTOMERS_DLQ_TOPIC, CUSTOMERS_TOPIC
-from labs.streaming_cdc.preflight import assert_stack_memory_budget
+from labs.streaming_cdc.preflight import (
+    MIN_FREE_MEMORY_MIB,
+    STACK_MEMORY_MIB,
+    assert_stack_memory_budget,
+    available_memory_mib,
+    docker_memory_mib,
+)
 from labs.streaming_cdc.registry import set_global_compatibility
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -499,6 +506,151 @@ def stop_stack(*, remove_volumes: bool = False) -> None:
     _run_compose(*args)
 
 
+def _laptop_junit_summary(path: Path) -> dict[str, int]:
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError):
+        return {"tests": 0, "passed": 0, "failed": 1, "skipped": 0}
+    cases = root.findall(".//testcase")
+    skipped = sum(case.find("skipped") is not None for case in cases)
+    failures = sum(
+        case.find("failure") is not None or case.find("error") is not None for case in cases
+    )
+    return {
+        "tests": len(cases),
+        "passed": len(cases) - skipped - failures,
+        "failed": failures,
+        "skipped": skipped,
+    }
+
+
+def laptop_receipt() -> int:
+    """Run T1 plus the Kafka-order lab only when the owner's laptop has enough RAM."""
+    captured_at = datetime.now(UTC).isoformat()
+    receipt_path = EVIDENCE_DIR / f"laptop_receipt_{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}.json"
+    receipt: dict[str, Any] = {
+        "schema_version": 1,
+        "environment_label": "owner laptop",
+        "captured_at_utc": captured_at,
+        "minimum_free_ram_mib": MIN_FREE_MEMORY_MIB,
+        "compose_memory_cap_mib": STACK_MEMORY_MIB,
+        "test_nodes": [
+            "tests/streaming_cdc/integration/test_t1_t7.py::test_t1_snapshot_insert_update_delete_matches_postgres_by_row_hash",
+            "tests/streaming_cdc/integration/test_t1_t7.py::test_t4_rapid_per_key_updates_end_at_last_lsn_and_partition",
+        ],
+        "status": "PARTIAL",
+        "preflight_passed": False,
+        "tests": {"tests": 0, "passed": 0, "failed": 0, "skipped": 0},
+        "stack_started": False,
+        "teardown_succeeded": False,
+    }
+    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    junit_path = STATE_DIR / "laptop_receipt.junit.xml"
+    junit_owned = False
+    stack_attempted = False
+    try:
+        host_free_mib = available_memory_mib()
+        docker_total_mib = docker_memory_mib()
+        receipt["host_free_ram_mib"] = host_free_mib
+        receipt["docker_available_ram_mib"] = docker_total_mib
+        if host_free_mib < MIN_FREE_MEMORY_MIB:
+            receipt["reason"] = (
+                f"preflight failed: host has {host_free_mib} MiB free; "
+                f"requires {MIN_FREE_MEMORY_MIB} MiB"
+            )
+            receipt_path.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            print(str(receipt_path))
+            return 2
+        if docker_total_mib < STACK_MEMORY_MIB:
+            receipt["reason"] = (
+                f"preflight failed: Docker has {docker_total_mib} MiB; "
+                f"Compose requires {STACK_MEMORY_MIB} MiB"
+            )
+            receipt_path.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            print(str(receipt_path))
+            return 2
+
+        receipt["preflight_passed"] = True
+        _check_shared_docker_lock()
+        existing = subprocess.run(
+            _compose_command("ps", "--services", "--filter", "status=running"),
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if existing.returncode == 0 and existing.stdout.strip():
+            receipt["reason"] = "Week 8 stack was already running; refused to take ownership"
+            receipt_path.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            print(str(receipt_path))
+            return 2
+
+        if junit_path.exists() or junit_path.is_symlink():
+            receipt["reason"] = "laptop receipt test-result path already exists; refused to overwrite it"
+            receipt_path.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            print(str(receipt_path))
+            return 2
+
+        assert_stack_memory_budget()
+        stack_attempted = True
+        start_stack()
+        receipt["preflight_passed"] = True
+        receipt["stack_started"] = True
+        test_env = os.environ.copy()
+        test_env["RUN_DATAFORGE_W8_INTEGRATION"] = "1"
+        command = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            *receipt["test_nodes"],
+            f"--junitxml={junit_path}",
+        ]
+        junit_owned = True
+        result = subprocess.run(
+            command,
+            cwd=REPO_ROOT,
+            env=test_env,
+            capture_output=True,
+            text=True,
+            timeout=900,
+            check=False,
+        )
+        receipt["tests"] = _laptop_junit_summary(junit_path)
+        receipt["tests_exit_code"] = result.returncode
+        receipt["tests_log_lines"] = len((result.stdout + result.stderr).splitlines())
+        receipt["status"] = (
+            "PASS"
+            if result.returncode == 0
+            and receipt["tests"]["tests"] == 2
+            and receipt["tests"]["failed"] == 0
+            and receipt["tests"]["skipped"] == 0
+            else "PARTIAL"
+        )
+        if receipt["status"] != "PASS":
+            receipt["reason"] = "T1 plus the Kafka-order lab did not both pass"
+    except Exception as exc:
+        receipt["status"] = "PARTIAL"
+        receipt["reason"] = f"{type(exc).__name__}"
+    finally:
+        if stack_attempted:
+            try:
+                stop_stack(remove_volumes=True)
+                receipt["teardown_succeeded"] = True
+            except Exception as exc:
+                receipt["status"] = "PARTIAL"
+                receipt["teardown_error_class"] = type(exc).__name__
+        if junit_owned and junit_path.exists() and not junit_path.is_symlink():
+            junit_path.unlink()
+
+    if stack_attempted and not receipt["teardown_succeeded"]:
+        receipt["status"] = "PARTIAL"
+    receipt_path.write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    print(str(receipt_path))
+    return 0 if receipt["status"] == "PASS" else 2
+
+
 def reset_stack() -> None:
     """Remove only the named Week 8 volumes and ignored checkpoint directory."""
     stop_stack(remove_volumes=True)
@@ -716,6 +868,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers.add_parser("offsets", help="capture a Kafka consumer-group offset/lag report")
     subparsers.add_parser("reset", help="stop Week 8 and clear its volumes and ignored state")
     subparsers.add_parser("health", help="check the local Spark application health file")
+    subparsers.add_parser(
+        "laptop-receipt",
+        help="preflight 6,144 MiB RAM, run T1 plus the Kafka ordering lab, and tear down",
+    )
     replay_parser = subparsers.add_parser(
         "replay-dlq", help="replay corrected customer records from the Delta quarantine table"
     )
@@ -742,6 +898,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             reset_stack()
         elif args.command == "health":
             return health_check()
+        elif args.command == "laptop-receipt":
+            return laptop_receipt()
         elif args.command == "replay-dlq":
             print(json.dumps(replay_dlq(args.corrections), sort_keys=True, indent=2))
         else:  # pragma: no cover - argparse enforces the command set

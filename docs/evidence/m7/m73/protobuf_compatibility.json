@@ -1,0 +1,77 @@
+{
+  "compatibility": "BACKWARD",
+  "compatible_change_accepted": true,
+  "environment_label": "Schema Registry local emulator",
+  "incompatible_change_status": 409,
+  "schema_version": 1,
+  "steps": [
+    {
+      "label": "Protobuf emulator subject compatibility",
+      "request": {
+        "body": {
+          "compatibility": "BACKWARD"
+        },
+        "method": "PUT",
+        "path": "/config/m7-protobuf-dda957a87b48-value"
+      },
+      "response": {
+        "body": {
+          "compatibility": "BACKWARD"
+        },
+        "status_code": 200
+      }
+    },
+    {
+      "label": "Protobuf emulator base registration",
+      "request": {
+        "body": {
+          "schema": "syntax = \"proto3\";\npackage dataforge.streaming;\n\nmessage CustomerEvent {\n  string customer_id = 1;\n}\n",
+          "schemaType": "PROTOBUF"
+        },
+        "method": "POST",
+        "path": "/subjects/m7-protobuf-dda957a87b48-value/versions"
+      },
+      "response": {
+        "body": {
+          "id": 9
+        },
+        "status_code": 200
+      }
+    },
+    {
+      "label": "Protobuf emulator compatible optional field",
+      "request": {
+        "body": {
+          "schema": "syntax = \"proto3\";\npackage dataforge.streaming;\n\nmessage CustomerEvent {\n  string customer_id = 1;\n  optional string region = 2;\n}\n",
+          "schemaType": "PROTOBUF"
+        },
+        "method": "POST",
+        "path": "/subjects/m7-protobuf-dda957a87b48-value/versions"
+      },
+      "response": {
+        "body": {
+          "id": 10
+        },
+        "status_code": 200
+      }
+    },
+    {
+      "label": "Protobuf emulator incompatible field type",
+      "request": {
+        "body": {
+          "schema": "syntax = \"proto3\";\npackage dataforge.streaming;\n\nmessage CustomerEvent {\n  int32 customer_id = 1;\n}\n",
+          "schemaType": "PROTOBUF"
+        },
+        "method": "POST",
+        "path": "/subjects/m7-protobuf-dda957a87b48-value/versions"
+      },
+      "response": {
+        "body": {
+          "error_code": 409,
+          "message": "Schema being registered is incompatible with an earlier schema for subject \"m7-protobuf-dda957a87b48-value\", details: [{errorType:\"FIELD_SCALAR_KIND_CHANGED\", description:\"The kind of a SCALAR field at path '#/CustomerEvent/1' in the new schema does not match its kind in the old schema\"}, {oldSchemaVersion: 2}, {oldSchema: 'syntax = \"proto3\";\npackage dataforge.streaming;\n\nmessage CustomerEvent {\n  string customer_id = 1;\n  optional string region = 2;\n}\n'}, {validateFields: 'false', compatibility: 'BACKWARD'}]"
+        },
+        "status_code": 409
+      }
+    }
+  ]
+}

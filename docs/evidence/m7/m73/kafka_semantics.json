@@ -1,0 +1,111 @@
+{
+  "commit_modes": {
+    "auto_commit": {
+      "first_delivered_before_processing": "commit-window-ci-48549252821-0",
+      "loss_window_observed": true,
+      "redelivered_after_restart": false
+    },
+    "environment_label": "Kafka local Compose",
+    "manual_commit": {
+      "duplicate_window_observed": true,
+      "processed_before_crash": "commit-window-ci-48549252821-0",
+      "redelivered_after_restart": true
+    }
+  },
+  "environment_label": "Kafka local Compose lab",
+  "ordering": {
+    "environment_label": "Kafka local Compose",
+    "key_label": "customer-1 synthetic key",
+    "ordered": true,
+    "partition_ids": [
+      0
+    ],
+    "values_in_offset_order": [
+      "sequence-00",
+      "sequence-01",
+      "sequence-02",
+      "sequence-03",
+      "sequence-04",
+      "sequence-05",
+      "sequence-06",
+      "sequence-07"
+    ]
+  },
+  "rebalance": {
+    "after_join_first_consumer_partitions": [
+      2
+    ],
+    "after_join_second_consumer_partitions": [
+      0,
+      1
+    ],
+    "after_leave_first_consumer_partitions": [
+      0,
+      1,
+      2
+    ],
+    "assignment_changed_on_join": true,
+    "assignment_changed_on_leave": true,
+    "environment_label": "Kafka local Compose",
+    "initial_first_consumer_partitions": [
+      0,
+      1,
+      2
+    ]
+  },
+  "run_id": "ci-48549252821",
+  "schema_version": 1,
+  "topic_partition_count": 3,
+  "transactions": {
+    "aborted_record_visible_only_to_read_uncommitted": true,
+    "boundary": "both modes read through the committed sentinel",
+    "environment_label": "Kafka local Compose",
+    "idempotent_producer_enabled": true,
+    "read_committed": {
+      "end_offset": 6,
+      "records": [
+        {
+          "offset": 0,
+          "value": "committed-record"
+        },
+        {
+          "offset": 4,
+          "value": "committed-sentinel"
+        }
+      ],
+      "stop_offset": 6
+    },
+    "read_uncommitted": {
+      "end_offset": 6,
+      "records": [
+        {
+          "offset": 0,
+          "value": "committed-record"
+        },
+        {
+          "offset": 2,
+          "value": "aborted-record"
+        },
+        {
+          "offset": 4,
+          "value": "committed-sentinel"
+        }
+      ],
+      "stop_offset": 6
+    },
+    "transactions_in_order": [
+      {
+        "outcome": "commit",
+        "value": "committed-record"
+      },
+      {
+        "outcome": "abort",
+        "value": "aborted-record"
+      },
+      {
+        "outcome": "commit",
+        "value": "committed-sentinel"
+      }
+    ]
+  }
+}
