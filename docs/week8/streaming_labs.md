@@ -2,6 +2,8 @@
 
 These are local lab exercises. Receipts are saved under `docs/evidence/m7/m73/`; generated keys, topics, and subscriptions are temporary emulator data.
 
+Install the streaming integration dependencies before running the host-side lab commands. On the M7 VM, `bash scripts/m7/install_host_requirements.sh` creates the lab venv and installs `labs/streaming_cdc/requirements-integration.txt`, including the Pub/Sub client used by the emulator exercise. Use `~/.venvs/dataforge-m7-py311/bin/python` for the module commands below on that VM.
+
 ## Kafka semantics
 
 Run after the Week 8 local Compose stack is healthy:
