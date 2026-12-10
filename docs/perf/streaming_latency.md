@@ -14,16 +14,25 @@ Each run has a one-minute warm-up and a five-minute measurement window. It recor
 
 | Run | Target rate (events/s) | Max offsets | Trigger | Partitions | Actual rows/s | p50 ms | p95 ms | p99 ms | Lag p95 / max |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---|
-| Control, 200/s | — | 1,000 | 1 s | 3 | pending | pending | pending | pending | pending |
-| Offset-cap control, 2,000/s | — | 1,000 | 1 s | 3 | pending | pending | pending | pending | pending |
-| Offset sweep, 2,000/s | — | 5,000 | 1 s | 3 | pending | pending | pending | pending | pending |
-| Trigger sweep, 200/s | — | 1,000 | 3 s | 3 | pending | pending | pending | pending | pending |
-| Partition sweep, 200/s | — | 1,000 | 1 s | 6 requested | pending | pending | pending | pending | pending |
+| Control, 200/s ([incomplete receipt](../evidence/m7/m72-control-200-r3-incomplete.json)) | 200 | 1,000 | 1 s | 3 | no complete result | — | — | — | drain timeout |
+| Offset sweep, 50/s | 50 | 5,000 | 1 s | 3 | pending | pending | pending | pending | pending |
+| Trigger sweep, 50/s | 50 | 1,000 | 3 s | 3 | pending | pending | pending | pending | pending |
+| Partition sweep, 50/s | 50 | 1,000 | 1 s | 6 requested | pending | pending | pending | pending | pending |
+| Feasibility, 50/s ([receipt](../evidence/m7/m72-feasible-50-r1.json)) | 50 | 1,000 | 1 s | 3 | 50.0 | 68,092 | 86,258 | 90,261 | 4,338 / 4,617 |
 | Selected settings, 50/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
-| Selected settings, 200/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
-| Selected settings, 1,000/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
+| Selected settings, 25/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
 
 The exact source rates, realized event counts, actual partition count, and measurements will be linked to JSON receipts in `docs/evidence/m7/`. The Week 8 CI unit job includes an explicit short smoke for latency/lag helpers, tuning configuration, and partition-target validation; CI is not used for primary performance numbers.
+
+### Incomplete runs
+
+The 200 events/s control `m72-control-200-r3` did not drain Kafka within the harness's 300-second post-workload deadline. Its partial visibility count and log hashes are recorded in [`m72-control-200-r3-incomplete.json`](../evidence/m7/m72-control-200-r3-incomplete.json). The 28,956 visible rows are diagnostic only; no latency percentiles, achieved rate, or lag summary are reported for this incomplete run.
+
+The 50 events/s feasibility run drained all 18,000 rows and recorded 15,000 samples in its 5-minute measurement window. Its p95 latency was 86,258 ms and p95 total offset lag was 4,338. Those values show substantial backlog at the baseline settings and will guide the one-variable sweeps.
+
+### Measurement plan adjustment
+
+The planned 2,000 events/s offset sweep and 200 events/s trigger/partition sweeps are paused. The 200 events/s control failed to drain in the allowed window, while 50 events/s completed with substantial backlog. The offset-cap, trigger, and partition comparisons will use 50 events/s so each can produce a complete receipt within the VM budget. The final rate comparison will use 25 and 50 events/s at the selected settings. This adjustment follows the observed drain and lag results and avoids claiming percentiles for censored events.
 
 ## Cost plan
 
@@ -35,4 +44,4 @@ The deterministic fixture first advances event time with an anchor, then submits
 
 ## Results and hardware
 
-Pending the next approved M7 VM run. The first M7 VM created on 2026-12-09 was deleted idle before code transfer; it produced no measurements. Hardware and software versions, measured tables, and charts will be added with real receipts. No result is inferred from the hypotheses above.
+The measured VM used E2 standard-4 (4 vCPU, 16 GiB RAM) and Debian 12. Week 8 Compose was capped at 5,376 MiB; the streaming Spark session used `local[2]` with a 1-GiB driver. The first M7 VM created on 2026-12-09 was deleted idle before code transfer and produced no measurements. Remaining sweep results, charts, and the cost ledger will be added from their receipts. No result is inferred from the hypotheses above.
