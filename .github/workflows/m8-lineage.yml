@@ -59,10 +59,11 @@ jobs:
           airflow_db_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' m8-airflow-db)"
           marquez_db_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' m8-marquez-db)"
           docker run -d --name m8-marquez-api --network "$network" \
-            -e MARQUEZ_PORT=5000 -e MARQUEZ_ADMIN_PORT=5001 -e SEARCH_ENABLED=false \
+            --volume "$GITHUB_WORKSPACE/scripts/m8/marquez_ci.yml:/usr/src/app/marquez_ci.yml:ro" \
+            -e MARQUEZ_CONFIG=/usr/src/app/marquez_ci.yml \
+            -e MARQUEZ_PORT=5000 -e MARQUEZ_ADMIN_PORT=5001 \
             -e POSTGRES_HOST="$marquez_db_ip" -e POSTGRES_PORT=5432 \
-            -e POSTGRES_DB=marquez -e POSTGRES_USER=marquez -e POSTGRES_PASSWORD="$marquez_password" \
-            -e MARQUEZ_DB=marquez -e MARQUEZ_USER=marquez -e MARQUEZ_PASSWORD="$marquez_password" \
+            -e M8_MARQUEZ_DB_PASSWORD="$marquez_password" \
             "$marquez_image"
           marquez_api_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' m8-marquez-api)"
           docker run -d --name m8-marquez-web --network "$network" \
