@@ -1,0 +1,30 @@
+# CI-only Marquez 0.50.0 configuration for the M8.2 fixture lineage workflow.
+# Same shape as the upstream marquez.dev.yml, except that the database
+# credentials come from the environment instead of the hard-coded defaults.
+server:
+  applicationConnectors:
+    - type: http
+      port: ${MARQUEZ_PORT:-5000}
+      httpCompliance: RFC7230_LEGACY
+  adminConnectors:
+    - type: http
+      port: ${MARQUEZ_ADMIN_PORT:-5001}
+
+db:
+  driverClass: org.postgresql.Driver
+  url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT:-5432}/marquez
+  user: marquez
+  password: ${M8_MARQUEZ_DB_PASSWORD}
+
+migrateOnStartup: true
+
+graphql:
+  enabled: false
+
+logging:
+  level: INFO
+  appenders:
+    - type: console
+
+search:
+  enabled: false
