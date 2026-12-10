@@ -50,7 +50,7 @@ The approved M7 ceiling is 12 VM-hours total across M7.2 and M7.3, with an eight
 
 ### Cost recorded at M7.2 readiness
 
-At 15:00 ICT on 2026-12-10, the current VM had run for 4.62 hours. Including the prior idle VM's 0.13 hours, cumulative M7 use was 4.75 VM-hours and the price-page estimate was $0.69 (compute, 50-GiB balanced disk, and one in-use IPv4). The current VM remains active for the approved M7.3 labs; final combined M7 cost and teardown proof will be recorded after that phase.
+At teardown on 2026-12-10 16:50:19 ICT, the current VM had run for 6.455 hours. Including the prior idle VM's approximately 0.13 hours, cumulative M7 use was approximately 6.585 VM-hours and the price-page estimate was $0.961 (compute, 50-GiB balanced disk, and one in-use IPv4). The VM and its auto-delete boot disk, plus both approved firewall rules, were deleted. Teardown verification is recorded in `codex/runs/M7.3/teardown_20261210.txt`; the project SSH-key hash remained on the expected `88a2ffe3` prefix. The total remains within the 12 VM-hour and four-VM ceilings.
 
 ## Late-data watermark sweep
 
@@ -69,4 +69,4 @@ The two rows dropped by Week 8 T5 are specific to that existing fixture and are 
 
 Among the complete 50 events/s comparisons, 5,000 max offsets, a 1-second trigger, and three partitions had the lowest p95 latency. The 25/s and 50/s selected-setting runs both drained and recorded their p50/p95/p99 and lag summaries. The 200/s control exceeded the 300-second drain deadline and has no complete percentiles.
 
-The measured VM used E2 standard-4 (4 vCPU, 16 GiB RAM) and Debian 12. Docker Engine was 29.10.1 with Compose 5.8.1; the stack used Kafka 7.9.11 and Spark 3.5.9 with Delta 3.3.3. Week 8 Compose was capped at 5,376 MiB; the streaming Spark session used `local[2]` with a 1-GiB driver. The first M7 VM created on 2026-12-09 was deleted idle before code transfer and produced no measurements. Actual VM-hours and cost will be finalized from the teardown timestamp and the pricing sources above.
+The measured VM used E2 standard-4 (4 vCPU, 16 GiB RAM) and Debian 12. Docker Engine was 29.10.1 with Compose 5.8.1; the stack used Kafka 7.9.11 and Spark 3.5.9 with Delta 3.3.3. Week 8 Compose was capped at 5,376 MiB; the streaming Spark session used `local[2]` with a 1-GiB driver. The first M7 VM created on 2026-12-09 was deleted idle before code transfer and produced no measurements. The final VM was deleted after M7.3 receipts returned; the approximate compute/disk/IP estimate above excludes transfer, tax, discounts, and credits.
