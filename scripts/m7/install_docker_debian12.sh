@@ -6,10 +6,13 @@ if [[ "$(. /etc/os-release && printf '%s' "$ID:$VERSION_ID")" != "debian:12" ]];
   exit 2
 fi
 
-if ! command -v python3 >/dev/null 2>&1 || ! python3 -m venv --help >/dev/null 2>&1; then
+venv_probe="$(mktemp -d /tmp/m7-venv-probe.XXXXXX)"
+if ! python3 -m venv "$venv_probe" >/dev/null 2>&1 \
+  || ! "$venv_probe/bin/python" -m pip --version >/dev/null 2>&1; then
   apt-get update
   apt-get install -y python3 python3-venv python3-pip
 fi
+rm -rf "$venv_probe"
 
 if docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   docker --version
