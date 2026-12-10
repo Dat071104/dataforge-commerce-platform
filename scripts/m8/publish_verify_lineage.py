@@ -33,7 +33,10 @@ def _airflow_facet(event: dict[str, Any]) -> dict[str, Any]:
     facets = ((event.get("run") or {}).get("facets") or {})
     airflow = facets.get("airflow")
     if not isinstance(airflow, dict):
-        raise ValueError("event is missing the Airflow run facet")
+        raise ValueError(
+            f"event is missing the Airflow run facet: type={event.get('eventType')!r}, "
+            f"run facet keys={sorted(facets)}"
+        )
     return airflow
 
 
