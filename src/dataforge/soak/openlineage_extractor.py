@@ -17,10 +17,8 @@ class M8SoakLineageExtractor(BaseExtractor):  # type: ignore[misc]
 
     @classmethod
     def get_operator_classnames(cls) -> list[str]:
-        return [
-            "airflow.providers.standard.operators.python.PythonOperator",
-            "airflow.providers.standard.decorators.python._PythonDecoratedOperator",
-        ]
+        # ExtractorManager indexes by task.task_type, which is the short class name.
+        return ["PythonOperator", "_PythonDecoratedOperator"]
 
     def _execute_extraction(self) -> OperatorLineage:
         task = self.operator
