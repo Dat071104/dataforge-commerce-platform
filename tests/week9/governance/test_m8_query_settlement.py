@@ -10,8 +10,14 @@ from typing import Any
 
 import pytest
 
-from dataforge.privacy import erasure
-from dataforge.privacy.bigquery_jobs import TERMINAL_ERROR, TERMINAL_SUCCESS, TERMINAL_UNKNOWN
+from dataforge.privacy import bigquery_jobs, erasure
+from dataforge.privacy.bigquery_jobs import (
+    BILLING_ERROR_NO_STATISTIC,
+    BILLING_SUBMISSION_REJECTED,
+    TERMINAL_ERROR,
+    TERMINAL_SUCCESS,
+    TERMINAL_UNKNOWN,
+)
 from dataforge.privacy.erasure import M8_PRIVACY_LABELS, M8_PRIVACY_TARGETS, M8ErasureTarget
 from scripts import m8_privacy_drill as runner
 
@@ -22,6 +28,31 @@ LEDGER_HEADER = (
     "| job_id | purpose | estimated_bytes | billed_bytes | status | reserved_bytes |\n"
     "| --- | --- | ---: | ---: | --- | ---: |\n"
 )
+
+
+class NotFound(Exception):
+    """Same class name as google.api_core.exceptions.NotFound."""
+
+
+class BadRequest(Exception):
+    """Same class name as google.api_core.exceptions.BadRequest."""
+
+
+@pytest.fixture(autouse=True)
+def _no_wall_clock_soak_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The M8 job window guard reads the wall clock; keep these tests independent of it."""
+    monkeypatch.setattr(runner, "assert_m8_job_window", lambda *_args, **_kwargs: None)
+
+
+# DONE + errorResult without a billing statistic: (error reason, processed bytes).
+UNBILLED_ERRORS = {
+    "error_invalid_query": ("invalidQuery", None),
+    "error_dml_quota": ("rateLimitExceeded", None),
+}
+UNPROVABLE_ERRORS = {
+    "error_processed_bytes": ("resourcesExceeded", 4096),
+    "error_stopped": ("stopped", None),
+}
 
 
 class FakeClock:
@@ -42,6 +73,7 @@ class FakeJob:
         self.query = query
         self.state = "RUNNING"
         self.total_bytes_billed: int | None = None
+        self.total_bytes_processed: int | None = None
         self.error_result: dict[str, str] | None = None
         self.num_dml_affected_rows = 0
         self.created = datetime(2026, 12, 10, 6, 0, tzinfo=timezone.utc)
@@ -57,6 +89,14 @@ class FakeJob:
             self.total_bytes_billed = 42 * 1024**2
             self.ended = self.created
             raise RuntimeError("terminal BigQuery error")
+        outcome = {**UNBILLED_ERRORS, **UNPROVABLE_ERRORS}.get(self.scenario)
+        if outcome is not None and self.result_calls == 1:
+            self.state = "DONE"
+            self.error_result = {"reason": outcome[0]}
+            self.total_bytes_billed = None  # the live API omits the statistic for these jobs
+            self.total_bytes_processed = outcome[1]
+            self.ended = self.created
+            raise RuntimeError("terminal BigQuery error without billing statistic")
         if self.scenario in {"truthy_running", "cancel_false", "cancel_exception", "delayed_billing"} and self.result_calls == 1:
             raise TimeoutError("local wait expired")
         self.state = "DONE"
@@ -90,6 +130,8 @@ class FakeClient:
 
     def query(self, query: str, *, job_config: Any, job_id: str, location: str, job_retry: Any) -> FakeJob:
         self.queries.append(query)
+        if self.scenario in {"rejected_submission", "submit_timeout_no_job", "rejected_then_lookup_forbidden"}:
+            raise {"submit_timeout_no_job": TimeoutError}.get(self.scenario, BadRequest)("submission failed")
         job = FakeJob(job_id, scenario=self.scenario if len(self.queries) == 1 else "success", query=query)
         job.labels = dict(job_config.labels or {})
         self.jobs[job_id] = job
@@ -98,6 +140,10 @@ class FakeClient:
         return job
 
     def get_job(self, job_id: str, *, location: str) -> FakeJob:
+        if job_id not in self.jobs:
+            if self.scenario == "rejected_then_lookup_forbidden":
+                raise PermissionError("lookup denied")
+            raise NotFound(job_id)
         job = self.jobs[job_id]
         count = self.get_counts.get(job_id, 0) + 1
         self.get_counts[job_id] = count
@@ -281,3 +327,193 @@ def test_terminal_error_is_distinct_and_final_billing_is_retained(
         assert failure.value.job_status == TERMINAL_ERROR
         assert failure.value.reservation_bytes == 0
         assert client.cancelled == []
+
+
+def _settle(client: FakeClient, **overrides: Any) -> tuple[bigquery_jobs.QuerySettlement, list[dict[str, Any]]]:
+    clock = FakeClock()
+    events: list[dict[str, Any]] = []
+    settlement = bigquery_jobs.settle_m8_query(
+        client,
+        sql="SELECT 1",
+        job_config=SimpleNamespace(labels={}),
+        job_id="m8_unit_job",
+        location="us-central1",
+        result_timeout_seconds=5,
+        reserved_bytes=5 * 1024**3,
+        drain_timeout_seconds=3,
+        poll_interval_seconds=1,
+        sleep_fn=clock.sleep,
+        monotonic_fn=clock.monotonic,
+        on_status=lambda **record: events.append(record),
+        **overrides,
+    )
+    return settlement, events
+
+
+@pytest.mark.parametrize("scenario", sorted(UNBILLED_ERRORS))
+def test_done_error_without_billing_statistic_settles_at_zero_and_releases_reservation(scenario: str) -> None:
+    client = FakeClient(scenario)
+    settlement, events = _settle(client)
+
+    assert settlement.status == TERMINAL_ERROR
+    assert settlement.billed_bytes == 0
+    assert settlement.reserved_bytes == 0
+    assert settlement.billing_basis == BILLING_ERROR_NO_STATISTIC
+    assert client.cancelled == []
+    final = events[-1]
+    assert (final["status"], final["billed_bytes"], final["reserved_bytes"]) == (TERMINAL_ERROR, 0, 0)
+    assert final["billing_basis"] == BILLING_ERROR_NO_STATISTIC
+
+
+@pytest.mark.parametrize("scenario", sorted(UNPROVABLE_ERRORS))
+def test_done_error_that_processed_bytes_or_was_stopped_keeps_the_reservation(scenario: str) -> None:
+    settlement, _ = _settle(FakeClient(scenario))
+
+    assert settlement.status == TERMINAL_UNKNOWN
+    assert settlement.billed_bytes is None
+    assert settlement.reserved_bytes == 5 * 1024**3
+    assert settlement.billing_basis is None
+
+
+def test_done_success_without_billing_is_never_inferred_as_zero() -> None:
+    job = SimpleNamespace(state="DONE", error_result=None, total_bytes_billed=None, total_bytes_processed=None)
+    assert bigquery_jobs.settled_billing(job) == (None, None)
+    errored = SimpleNamespace(
+        state="DONE", error_result={"reason": "invalidQuery"}, total_bytes_billed=None, total_bytes_processed=None
+    )
+    assert bigquery_jobs.settled_billing(errored) == (0, BILLING_ERROR_NO_STATISTIC)
+    assert bigquery_jobs.settled_billing(errored, cancellation_requested=True) == (None, None)
+    assert bigquery_jobs.settled_billing(SimpleNamespace(**{**vars(errored), "state": "RUNNING"})) == (None, None)
+    reported = SimpleNamespace(**{**vars(errored), "total_bytes_billed": 7})
+    assert bigquery_jobs.settled_billing(reported) == (7, bigquery_jobs.BILLING_REPORTED)
+
+
+def test_definitive_submission_rejection_with_no_job_releases_the_reservation() -> None:
+    client = FakeClient("rejected_submission")
+    settlement, _ = _settle(client)
+
+    assert settlement.status == TERMINAL_ERROR
+    assert settlement.job is None
+    assert (settlement.billed_bytes, settlement.reserved_bytes) == (0, 0)
+    assert settlement.billing_basis == BILLING_SUBMISSION_REJECTED
+    assert settlement.submit_error_class == "BadRequest"
+    assert len(client.queries) == 1
+
+
+@pytest.mark.parametrize("scenario", ["submit_timeout_no_job", "rejected_then_lookup_forbidden"])
+def test_ambiguous_submission_failure_keeps_the_reservation(scenario: str) -> None:
+    settlement, _ = _settle(FakeClient(scenario))
+
+    assert settlement.status == TERMINAL_UNKNOWN
+    assert settlement.job is None
+    assert settlement.reserved_bytes == 5 * 1024**3
+
+
+@pytest.mark.parametrize("scenario", sorted(UNBILLED_ERRORS))
+def test_query_runner_ledger_releases_a_done_error_reservation(
+    scenario: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = FakeClient(scenario)
+    _fast_settlement(monkeypatch, runner)
+    ledger = tmp_path / f"{scenario}.md"
+    ledger.write_text(LEDGER_HEADER, encoding="utf-8")
+
+    with pytest.raises(runner.M8CloudGuardError, match="terminal-error"):
+        runner._run_query(
+            client,
+            sql="SELECT 1 AS value",
+            purpose="m8-review-94-fixture",
+            location="us-central1",
+            ledger_path=ledger,
+            estimate_bytes=1024,
+        )
+
+    entry = runner._ledger_entries(ledger)[0]
+    assert (entry["status"], entry["billed_bytes"], entry["reserved_bytes"]) == (TERMINAL_ERROR, 0, 0)
+    assert runner._pending_ledger_entries(ledger) == []
+    events = json.loads((tmp_path / "job_status_events.json").read_text(encoding="utf-8"))["events"]
+    assert events[-1]["billing_basis"] == BILLING_ERROR_NO_STATISTIC
+    # The settled ledger no longer blocks the next query.
+    runner._require_no_pending_jobs(ledger)
+
+
+def test_query_runner_ledger_releases_a_rejected_submission(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = FakeClient("rejected_submission")
+    _fast_settlement(monkeypatch, runner)
+    ledger = tmp_path / "rejected.md"
+    ledger.write_text(LEDGER_HEADER, encoding="utf-8")
+
+    with pytest.raises(runner.M8CloudGuardError, match="terminal-error"):
+        runner._run_query(
+            client,
+            sql="SELECT 1 AS value",
+            purpose="m8-review-94-fixture",
+            location="us-central1",
+            ledger_path=ledger,
+            estimate_bytes=1024,
+        )
+
+    entry = runner._ledger_entries(ledger)[0]
+    assert (entry["status"], entry["billed_bytes"], entry["reserved_bytes"]) == (TERMINAL_ERROR, 0, 0)
+    assert runner._pending_ledger_entries(ledger) == []
+
+
+@pytest.mark.parametrize("scenario", sorted(UNBILLED_ERRORS))
+def test_erasure_path_reports_a_released_reservation_for_a_done_error(
+    scenario: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = FakeClient(scenario)
+    _fast_settlement(monkeypatch, erasure)
+
+    with pytest.raises(erasure.M8ErasureApplyError) as failure:
+        erasure.apply_m8_cloud_erasure(client, _targets(), TOKEN, project_id=PROJECT, apply=True)
+
+    assert failure.value.job_status == TERMINAL_ERROR
+    assert failure.value.reservation_bytes == 0
+    assert client.cancelled == []
+
+
+@pytest.mark.parametrize("scenario", sorted(UNBILLED_ERRORS))
+def test_resume_reconciliation_settles_a_pending_done_error_job(
+    scenario: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    purpose = "m8-privacy-count"
+    reason, processed = UNBILLED_ERRORS[scenario]
+    client = FakeClient("success")
+    job = FakeJob("m8_pending_job", scenario="success", query="SELECT 1")
+    job.state = "DONE"
+    job.error_result = {"reason": reason}
+    job.total_bytes_processed = processed
+    job.labels = runner._job_labels(purpose)
+    client.jobs[job.job_id] = job
+    ledger = tmp_path / "ledger.md"
+    ledger.write_text(LEDGER_HEADER, encoding="utf-8")
+    runner._upsert_ledger_job(
+        ledger,
+        job_id=job.job_id,
+        purpose=purpose,
+        estimated_bytes=1024,
+        billed_bytes=None,
+        status="SUBMISSION_PENDING",
+        reserved_bytes=5 * 1024**3,
+    )
+    clock = FakeClock()
+    original = runner.reconcile_m8_job
+    monkeypatch.setattr(
+        runner,
+        "reconcile_m8_job",
+        lambda *args, **kwargs: original(
+            *args, **{**kwargs, "drain_timeout_seconds": 3, "sleep_fn": clock.sleep, "monotonic_fn": clock.monotonic}
+        ),
+    )
+
+    # First pass settles the ledger at zero but still asks for operator review of the failed job.
+    with pytest.raises(runner.M8CloudGuardError, match="terminal-error"):
+        runner._reconcile_pending_jobs(client, ledger, "us-central1")
+
+    entry = runner._ledger_entries(ledger)[0]
+    assert (entry["status"], entry["billed_bytes"], entry["reserved_bytes"]) == (TERMINAL_ERROR, 0, 0)
+    # The next attempt has nothing pending, so resume is no longer blocked.
+    runner._reconcile_pending_jobs(client, ledger, "us-central1")
