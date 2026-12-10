@@ -2,24 +2,24 @@
   "schema_version": 1,
   "run_date_utc": "2026-12-10",
   "worktree_branch": "m7.3/kafka-protobuf-pubsub-labs",
-  "code_head": "841132de835be9eca4c25f417548abc19417151d",
+  "code_head": "6ca84fe7e8b4e7ded37245e3d8c0f018242b7705",
   "environment_label": "M7 ephemeral VM, Spark container",
   "docker_engine_version": "29.10.1",
   "docker_compose_version": "5.8.1",
-  "spark_image_id": "sha256:b99c5d2440f1015e37ef5f7c23378bbbbaebe45f8412acc36b33da057209a5a4",
+  "spark_image_id": "sha256:e07597fd8602961330aeee8ce7f662e6608cd45f7cb2a314a066ffc6f5c4bd5f",
   "command": "scripts/m7/run_fixture_tests_in_compose.sh",
   "test_summary": {
-    "collected": 62,
-    "passed": 60,
+    "collected": 63,
+    "passed": 61,
     "failed": 0,
     "skipped": 2,
     "skip_reason": "The live Compose integration modules are opt-in; the Spark/Delta unit and fixture tests ran in the container.",
-    "duration_seconds": 210.222
+    "duration_seconds": 210.886
   },
   "warning": "Pytest could not create the cache under the read-only repo mount; the test run still exited 0.",
   "raw_receipt_hashes": {
-    "junit_xml_sha256": "19ad139932c204dbebba81a3c75220353ab71626ecc7e0a1339353f6a164ebe3",
-    "console_log_sha256": "86db69c41c612e982e4ac0d8d71b04e5fd4529efc91dce6c4871ef07abe70f5f"
+    "junit_xml_sha256": "9375e2d548fcb19b4779818266bc17d857dd96e148356a385f3b1a9e4c3e275d",
+    "console_log_sha256": "b3dfbe9b5229560e03ca5a90c83083f76490804ac8a491535c56a859629819b0"
   },
   "cloud_services_used": 0
 }
