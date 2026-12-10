@@ -10,7 +10,7 @@ The streaming labs require Kafka delivery-semantics experiments, Protobuf compat
 
 ## Decision
 
-Run the Kafka semantics experiments against the Week 8 local broker. Demonstrate loss and duplicate windows by separating record delivery from processing and commit. Use an idempotent transactional producer to compare `read_committed` with `read_uncommitted`.
+Run the Kafka semantics experiments against the Week 8 local broker. Demonstrate loss and duplicate windows by separating record delivery from processing and commit. Use an idempotent transactional producer to compare `read_committed` with `read_uncommitted`: commit a record, abort a record, then commit a sentinel, and read both isolation levels through that sentinel so the comparison never depends on a mode-dependent record count. The corrected lab runs in the Week 8 CI Compose job and its receipt is the evidence.
 
 Run Protobuf BACKWARD compatibility checks against the local Schema Registry. Run ordering, acknowledgment deadline/redelivery, and dead-letter forwarding against a separate local Pub/Sub emulator service. Generate an ephemeral emulator project label at runtime and do not save it in receipts. Never call the production Pub/Sub API.
 

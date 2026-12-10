@@ -1,14 +1,14 @@
 {
   "commit_modes": {
     "auto_commit": {
-      "first_delivered_before_processing": "commit-window-1ccad2e0a3f2-0",
+      "first_delivered_before_processing": "commit-window-ci-48549252821-0",
       "loss_window_observed": true,
       "redelivered_after_restart": false
     },
     "environment_label": "Kafka local Compose",
     "manual_commit": {
       "duplicate_window_observed": true,
-      "processed_before_crash": "commit-window-1ccad2e0a3f2-0",
+      "processed_before_crash": "commit-window-ci-48549252821-0",
       "redelivered_after_restart": true
     }
   },
@@ -53,19 +53,59 @@
       2
     ]
   },
-  "run_id": "1ccad2e0a3f2",
+  "run_id": "ci-48549252821",
   "schema_version": 1,
   "topic_partition_count": 3,
   "transactions": {
     "aborted_record_visible_only_to_read_uncommitted": true,
+    "boundary": "both modes read through the committed sentinel",
     "environment_label": "Kafka local Compose",
     "idempotent_producer_enabled": true,
-    "read_committed": [
-      "committed-record"
-    ],
-    "read_uncommitted": [
-      "committed-record",
-      "aborted-record"
+    "read_committed": {
+      "end_offset": 6,
+      "records": [
+        {
+          "offset": 0,
+          "value": "committed-record"
+        },
+        {
+          "offset": 4,
+          "value": "committed-sentinel"
+        }
+      ],
+      "stop_offset": 6
+    },
+    "read_uncommitted": {
+      "end_offset": 6,
+      "records": [
+        {
+          "offset": 0,
+          "value": "committed-record"
+        },
+        {
+          "offset": 2,
+          "value": "aborted-record"
+        },
+        {
+          "offset": 4,
+          "value": "committed-sentinel"
+        }
+      ],
+      "stop_offset": 6
+    },
+    "transactions_in_order": [
+      {
+        "outcome": "commit",
+        "value": "committed-record"
+      },
+      {
+        "outcome": "abort",
+        "value": "aborted-record"
+      },
+      {
+        "outcome": "commit",
+        "value": "committed-sentinel"
+      }
     ]
   }
 }
