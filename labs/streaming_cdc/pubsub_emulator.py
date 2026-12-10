@@ -198,9 +198,7 @@ def _run_scenarios(project_id: str, *, ack_deadline_seconds: int = 10) -> dict[s
                     "ack_deadline_seconds": 0,
                 }
             )
-        dead_letters = _pull(
-            subscriber, dlq_subscription, max_messages=1, timeout_seconds=1
-        )
+        dead_letters = _pull(subscriber, dlq_subscription, max_messages=1, timeout_seconds=1)
         if dead_letters:
             dead_lettered = (
                 dead_letters[0].message.data == b"dead-letter-probe"
@@ -255,8 +253,13 @@ def run_pubsub_emulator_lab(*, receipt_path: Path, project_id: str | None = None
     }
     os.environ["PUBSUB_EMULATOR_HOST"] = HOST_PORT
     os.environ["PUBSUB_PROJECT_ID"] = project_id
-    started = False
+    up_attempted = False
+    primary: BaseException | None = None
     try:
+        # Mark the attempt first: `compose up --detach` can create the container and
+        # network and still time out or exit non-zero, so cleanup must not depend on
+        # `up` having succeeded.
+        up_attempted = True
         subprocess.run(
             _compose_command("up", "--detach", "pubsub-emulator"),
             cwd=REPO_ROOT,
@@ -266,7 +269,6 @@ def run_pubsub_emulator_lab(*, receipt_path: Path, project_id: str | None = None
             capture_output=True,
             text=True,
         )
-        started = True
         receipt = _run_scenarios(project_id)
         receipt["emulator_container_label"] = "Google Cloud CLI Pub/Sub emulator"
         receipt["kafka_to_pubsub_mapping"] = kafka_pubsub_mapping()
@@ -275,24 +277,40 @@ def run_pubsub_emulator_lab(*, receipt_path: Path, project_id: str | None = None
             json.dumps(receipt, sort_keys=True, indent=2) + "\n", encoding="utf-8"
         )
         return receipt
+    except BaseException as exc:
+        primary = exc
+        raise
     finally:
+        cleanup_error: Exception | None = None
         try:
-            if started:
-                subprocess.run(
-                    _compose_command("down", "--remove-orphans"),
-                    cwd=REPO_ROOT,
-                    env=environment,
-                    check=True,
-                    timeout=90,
-                    capture_output=True,
-                    text=True,
-                )
+            if up_attempted:
+                _teardown_emulator(environment)
+        except Exception as exc:  # reported below; never replaces the original failure
+            cleanup_error = exc
         finally:
             for key, value in prior_environment.items():
                 if value is None:
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
+        if cleanup_error is not None:
+            if primary is not None:
+                primary.add_note(f"Pub/Sub emulator teardown also failed: {cleanup_error!r}")
+            else:
+                raise RuntimeError("Pub/Sub emulator teardown failed") from cleanup_error
+
+
+def _teardown_emulator(environment: dict[str, str]) -> None:
+    """Bounded cleanup of only the owned emulator Compose project."""
+    subprocess.run(
+        _compose_command("down", "--remove-orphans"),
+        cwd=REPO_ROOT,
+        env=environment,
+        check=True,
+        timeout=90,
+        capture_output=True,
+        text=True,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

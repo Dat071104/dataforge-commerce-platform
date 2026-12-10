@@ -83,6 +83,9 @@ jobs:
           python -m pytest -q tests/streaming_cdc/integration --junitxml=week8-integration-results.xml
           python -c "import xml.etree.ElementTree as ET; cases=ET.parse('week8-integration-results.xml').findall('.//testcase'); skipped=sum(case.find('skipped') is not None for case in cases); assert len(cases)==11 and skipped==0, f'T1-T11 must all execute: {len(cases)} collected, {skipped} skipped'"
 
+      - name: Run Kafka semantics lab (M7.3)
+        run: python -m labs.streaming_cdc.kafka_semantics --run-id "ci-${GITHUB_RUN_ID}" --receipt docs/week8/evidence/m7_kafka_semantics.json
+
       - name: Capture Compose logs
         if: always()
         continue-on-error: true
