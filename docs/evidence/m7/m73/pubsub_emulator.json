@@ -1,0 +1,58 @@
+{
+  "ack_deadline": {
+    "payload_label": "ack-deadline-probe",
+    "redelivery_observed": true,
+    "seconds": 10
+  },
+  "dead_letter": {
+    "forwarding_observed": true,
+    "max_delivery_attempts_configured": 5,
+    "payload_label": "dead-letter-probe",
+    "pull_attempts_observed": 5
+  },
+  "emulator_container_label": "Google Cloud CLI Pub/Sub emulator",
+  "environment_label": "Pub/Sub emulator",
+  "kafka_to_pubsub_mapping": [
+    {
+      "Kafka concept": "Topic",
+      "Pub/Sub emulator concept": "Topic",
+      "environment_label": "Pub/Sub emulator",
+      "mapping_note": "Both are named publish destinations."
+    },
+    {
+      "Kafka concept": "Partition key",
+      "Pub/Sub emulator concept": "Ordering key",
+      "environment_label": "Pub/Sub emulator",
+      "mapping_note": "Kafka maps a key to one partition; Pub/Sub emulator orders messages that share an ordering key when ordering is enabled."
+    },
+    {
+      "Kafka concept": "Consumer group and committed offset",
+      "Pub/Sub emulator concept": "Subscription and acknowledgment",
+      "environment_label": "Pub/Sub emulator",
+      "mapping_note": "Kafka stores a group offset; Pub/Sub emulator tracks acknowledgment state per subscription message."
+    },
+    {
+      "Kafka concept": "Offset replay",
+      "Pub/Sub emulator concept": "Nack, expired ack deadline, or seek/replay",
+      "environment_label": "Pub/Sub emulator",
+      "mapping_note": "Both can redeliver; the client must tolerate duplicates."
+    },
+    {
+      "Kafka concept": "Dead-letter topic and consumer group",
+      "Pub/Sub emulator concept": "Dead-letter topic and subscription policy",
+      "environment_label": "Pub/Sub emulator",
+      "mapping_note": "Pub/Sub emulator forwarding attempts are best-effort and its IAM behavior is not emulated."
+    }
+  ],
+  "ordering": {
+    "in_publish_order": true,
+    "message_values": [
+      "ordered-0",
+      "ordered-1",
+      "ordered-2",
+      "ordered-3",
+      "ordered-4"
+    ],
+    "ordering_key_label": "customer-key-1 synthetic emulator key"
+  }
+}

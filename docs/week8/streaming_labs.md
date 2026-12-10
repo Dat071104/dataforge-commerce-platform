@@ -40,9 +40,14 @@ python -m labs.streaming_cdc.pubsub_emulator --receipt docs/evidence/m7/m73/pubs
 
 The lab checks ordering for one synthetic ordering key, waits past a 10-second acknowledgment deadline and verifies redelivery, then nacks a poison message until the configured dead-letter policy forwards it. The receipt records the observed attempt count and marks the entire environment `Pub/Sub emulator`. The Kafka mapping table uses the same label on every row.
 
+VM result: [`pubsub_emulator.json`](../evidence/m7/m73/pubsub_emulator.json) records five ordered messages, acknowledgment-deadline redelivery, and DLQ forwarding after five delivery attempts. Every scenario and mapping row labels the environment `Pub/Sub emulator`.
+
+
 The official [Pub/Sub emulator documentation](https://cloud.google.com/pubsub/docs/emulator) lists ordering and dead-letter forwarding as supported features, and documents that emulator IAM is not supported. The emulator also does not support Protobuf schema registration; therefore, the Protobuf compatibility lab uses the local Schema Registry and does not claim Pub/Sub Protobuf support.
 
 The mentor workbook referenced during planning is not present in this repository. This lab documents and tests the four behavior areas explicitly defined for the streaming exercise and does not infer extra workbook requirements.
+
+The sheet-07 P1-P4 workbook is unavailable here, so those specific checks remain unverified; the mapping below records the documented Kafka-to-emulator concepts only.
 
 | Environment label | Kafka concept | Pub/Sub emulator concept | Mapping note |
 |---|---|---|---|
