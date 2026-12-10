@@ -14,7 +14,7 @@ Preserve Debezium `source.ts_ms` as `source_ts_ms` in the Silver Delta table. Af
 
 Use a deterministic late-event fixture with one event-time anchor and events aged one, five, and twenty minutes. Run it with separate checkpoints for 0-, 2-, 10-, and 30-minute watermarks. Report the rows accepted by the streaming sink and Spark's `numRowsDroppedByWatermark` metric for each case.
 
-The tuning sweep holds the rate at 200 events/s and changes one variable at a time from a three-partition, 1-second, 1,000-offset control. Test a six-partition topic last because Kafka partitions can be increased but not decreased in place. Use the selected configuration for the 50, 200, and 1,000 events/s rate sweep.
+The offset-cap sweep compares 1,000 and 5,000 offsets at 2,000 events/s because the 200 events/s control is below the default 1,000-offset limit. The trigger and partition sweeps change one variable at a time against the three-partition, 1-second, 1,000-offset 200 events/s control. Test six partitions last because Kafka partitions can be increased but not decreased in place. Use the selected configuration for the 50, 200, and 1,000 events/s rate sweep.
 
 ## Consequences
 
