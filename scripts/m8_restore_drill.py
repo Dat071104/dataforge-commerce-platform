@@ -9,7 +9,23 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 from zoneinfo import ZoneInfo
+
+from dataforge.privacy.bigquery_jobs import (
+    BILLING_SUBMISSION_REJECTED,
+    TERMINAL_SUCCESS,
+    reconcile_m8_job,
+    settle_m8_query,
+)
+from scripts.m8_privacy_drill import (
+    _append_job_status_event,
+    _ledger_entries,
+    _ledger_total,
+    _pending_ledger_entries,
+    _require_no_pending_jobs,
+    _upsert_ledger_job,
+)
 
 SOURCE_DATASET = "m_soak_marts"
 SOURCE_TABLE = "mart_soak_commerce_weather_daily"
@@ -86,7 +102,9 @@ def _read_json(path: Path) -> dict[str, Any]:
 
 def _write_json(path: Path, value: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
 
 
 def _labels(table_manifest: dict[str, Any]) -> dict[str, str]:
@@ -97,26 +115,88 @@ def _labels(table_manifest: dict[str, Any]) -> dict[str, str]:
 
 
 def _current_ledger_bytes() -> int:
-    if not LEDGER_PATH.is_file():
-        raise RestoreDrillError("shared M8 bytes ledger is missing")
-    total = 0
-    for line in LEDGER_PATH.read_text(encoding="utf-8").splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) != 5 or cells[0] in {"job_id", "---"}:
-            continue
-        try:
-            total += int(cells[3])
-        except ValueError:
-            continue
-    return total
+    return _ledger_total(_ledger_entries(LEDGER_PATH))
 
 
-def _append_ledger(job_id: str, purpose: str, estimated: int, billed: int, status: str) -> None:
-    existing = LEDGER_PATH.read_text(encoding="utf-8")
-    if any(line.startswith(f"| {job_id} |") for line in existing.splitlines()):
-        return
-    with LEDGER_PATH.open("a", encoding="utf-8", newline="") as ledger:
-        ledger.write(f"| {job_id} | {purpose} | {estimated} | {billed} | {status} |\n")
+class _BoundedClient:
+    """Bound individual BigQuery RPCs; settlement controls the overall drain deadline."""
+
+    def __init__(self, client: Any) -> None:
+        self.client = client
+
+    def query(self, sql: str, **kwargs: Any) -> Any:
+        return self.client.query(sql, timeout=10, retry=None, **kwargs)
+
+    def get_job(self, job_id: str, **kwargs: Any) -> Any:
+        return self.client.get_job(job_id, timeout=10, retry=None, **kwargs)
+
+    def cancel_job(self, job_id: str, **kwargs: Any) -> Any:
+        return self.client.cancel_job(job_id, timeout=10, retry=None, **kwargs)
+
+
+def _reconcile_restore_jobs(client: Any, location: str) -> None:
+    """Resolve only our exact recorded jobs; never start a new job while one is unknown."""
+    for entry in _pending_ledger_entries(LEDGER_PATH):
+        purpose = str(entry["purpose"])
+        if purpose not in {"m8-restore", "m8-restore-preflight", "m8-restore-verify",
+                           "m8-restore-storage-check", "m8-adaptive-volume-check"}:
+            raise RestoreDrillError("another M8 job is unresolved; reconcile it in its owning lane")
+        timeout_ms = _assert_outside_p3()
+        if timeout_ms < 90000:
+            raise RestoreDrillError("insufficient time before P3 to reconcile safely")
+        def persist(**record: Any) -> None:
+            job = record.get("job")
+            if record["status"] in {"TERMINAL_SUCCESS", "TERMINAL_ERROR"}:
+                expected = {"team": "dataforge", "phase": "m8", "purpose": purpose}
+                if job is None or dict(getattr(job, "labels", None) or {}) != expected:
+                    raise RestoreDrillError("reconciled job labels differ from the recorded purpose")
+            _upsert_ledger_job(LEDGER_PATH, job_id=str(record["job_id"]), purpose=purpose,
+                               estimated_bytes=int(entry["estimated_bytes"]),
+                               billed_bytes=record.get("billed_bytes"), status=record["status"],
+                               reserved_bytes=int(record.get("reserved_bytes", 0)))
+            _append_job_status_event(LEDGER_PATH, purpose=purpose, **{k: v for k, v in record.items() if k != "job"}, **({"cancellation_attempted": False} if "cancellation_attempted" not in record else {}))
+        result = reconcile_m8_job(_BoundedClient(client), job_id=str(entry["job_id"]), location=location,
+                                  reserved_bytes=int(entry["reserved_bytes"]),
+                                  cancellation_requested=True, drain_timeout_seconds=60,
+                                  on_status=persist)
+        if result.status == TERMINAL_SUCCESS and result.job is not None:
+            _save_job_record(result.job, purpose, "DONE")
+        if result.status != TERMINAL_SUCCESS:
+            raise RestoreDrillError("recorded M8 job did not settle successfully; no new job submitted")
+    _require_no_pending_jobs(LEDGER_PATH)
+
+
+def _submit_settled(client: Any, *, sql: str, config: Any, purpose: str, location: str,
+                    estimated: int, clone: bool = False) -> tuple[list[Any], Any]:
+    _require_no_pending_jobs(LEDGER_PATH)
+    timeout_ms = _assert_outside_p3()
+    if timeout_ms < 90000:
+        raise RestoreDrillError("insufficient time before P3 for submission and settlement")
+    reservation = int(config.maximum_bytes_billed)
+    job_id = "m8_" + uuid4().hex
+    # Persist the clone identity first, so even a crash between files cannot trigger another clone.
+    if clone:
+        receipt = _read_json(RESTORE_RECEIPT_PATH) if RESTORE_RECEIPT_PATH.exists() else {}
+        receipt["clone_job_id"] = job_id
+        _write_json(RESTORE_RECEIPT_PATH, receipt)
+    def persist(**record: Any) -> None:
+        job = record.get("job")
+        if record["status"] in {"TERMINAL_SUCCESS", "TERMINAL_ERROR"} and record.get("billing_basis") != BILLING_SUBMISSION_REJECTED:
+            expected = {"team": "dataforge", "phase": "m8", "purpose": purpose}
+            if job is None or dict(getattr(job, "labels", None) or {}) != expected:
+                raise RestoreDrillError("terminal job labels differ from the recorded purpose")
+        _upsert_ledger_job(LEDGER_PATH, job_id=job_id, purpose=purpose,
+                           estimated_bytes=estimated, billed_bytes=record.get("billed_bytes"),
+                           status=record["status"], reserved_bytes=int(record.get("reserved_bytes", 0)))
+        _append_job_status_event(LEDGER_PATH, purpose=purpose, **{k: v for k, v in record.items() if k != "job"}, **({"cancellation_attempted": False} if "cancellation_attempted" not in record else {}))
+        if job is not None:
+            _save_job_record(job, purpose, record["status"])
+    result = settle_m8_query(_BoundedClient(client), sql=sql, job_config=config, job_id=job_id, location=location,
+                             result_timeout_seconds=max(1, min(int(config.job_timeout_ms), timeout_ms - 65000) // 1000),
+                             reserved_bytes=reservation, drain_timeout_seconds=60, on_status=persist)
+    if result.status != TERMINAL_SUCCESS or result.job is None:
+        raise RestoreDrillError("M8 job not settled successfully; reservation retained if unknown")
+    return list(result.rows), result.job
 
 
 def _save_job_record(job: Any, purpose: str, status: str) -> None:
@@ -135,7 +215,7 @@ def _save_job_record(job: Any, purpose: str, status: str) -> None:
             "started_at_utc": _utc_iso(getattr(job, "started", None)) if getattr(job, "started", None) else None,
             "ended_at_utc": _utc_iso(getattr(job, "ended", None)) if getattr(job, "ended", None) else None,
             "estimated_bytes": int(getattr(job, "total_bytes_processed", 0) or 0),
-            "billed_bytes": int(getattr(job, "total_bytes_billed", 0) or 0),
+            "billed_bytes": getattr(job, "total_bytes_billed", None),
             "error_class": type(getattr(job, "error_result", None)).__name__
             if getattr(job, "error_result", None)
             else None,
@@ -146,6 +226,7 @@ def _save_job_record(job: Any, purpose: str, status: str) -> None:
 
 def _new_job_config(bigquery: Any, *, purpose: str, dry_run: bool, query_parameters: list[Any]) -> Any:
     timeout_ms = _assert_outside_p3()
+    _require_no_pending_jobs(LEDGER_PATH)
     current = _current_ledger_bytes()
     remaining = CUMULATIVE_BYTES - current
     if remaining <= 0:
@@ -169,48 +250,16 @@ def _run_read_query(
     location: str,
     parameters: list[Any] | None = None,
 ) -> tuple[list[Any], Any]:
+    _reconcile_restore_jobs(client, location)
     params = parameters or []
     dry_config = _new_job_config(bigquery, purpose=purpose, dry_run=True, query_parameters=params)
-    dry_job = client.query(sql, job_config=dry_config, location=location)
+    dry_job = _BoundedClient(client).query(sql, job_config=dry_config, location=location, job_retry=None)
     estimated = int(getattr(dry_job, "total_bytes_processed", 0) or 0)
-    current = _current_ledger_bytes()
-    maximum = min(MAX_QUERY_BYTES, CUMULATIVE_BYTES - current)
-    if estimated > maximum:
-        raise RestoreDrillError(f"read query dry-run exceeds its M8 bytes ceiling: {purpose}")
-
     config = _new_job_config(bigquery, purpose=purpose, dry_run=False, query_parameters=params)
-    job = client.query(sql, job_config=config, location=location)
-    _save_job_record(job, purpose, "SUBMITTED")
-    timeout_seconds = max(1, int(config.job_timeout_ms) // 1000)
-    try:
-        rows = list(job.result(timeout=timeout_seconds))
-        _save_job_record(job, purpose, "DONE")
-    except TimeoutError:
-        client.cancel_job(job.job_id, location=location)
-        _save_job_record(job, purpose, "CANCEL_REQUESTED")
-        _append_ledger(
-            job.job_id,
-            purpose,
-            estimated,
-            int(getattr(job, "total_bytes_billed", 0) or 0),
-            "CANCEL_REQUESTED",
-        )
-        raise RestoreDrillError("M8 query timed out and the exact job cancellation was requested")
-    except Exception:
-        _save_job_record(job, purpose, "FAILED")
-        _append_ledger(
-            job.job_id,
-            purpose,
-            estimated,
-            int(getattr(job, "total_bytes_billed", 0) or 0),
-            "FAILED",
-        )
-        raise
-    billed = int(getattr(job, "total_bytes_billed", 0) or 0)
-    _append_ledger(job.job_id, purpose, estimated, billed, "DONE")
-    if _current_ledger_bytes() > CUMULATIVE_BYTES:
-        raise RestoreDrillError("M8 cumulative billed-bytes cap was exceeded")
-    return rows, job
+    if estimated > int(config.maximum_bytes_billed):
+        raise RestoreDrillError(f"read query dry-run exceeds its M8 bytes ceiling: {purpose}")
+    return _submit_settled(client, sql=sql, config=config, purpose=purpose,
+                           location=location, estimated=estimated)
 
 
 def _table_ref(project: str, dataset: str, table: str) -> str:
@@ -322,14 +371,9 @@ def _reuse_preflight_query(client: Any, location: str) -> tuple[list[Any], Any] 
     ):
         raise RestoreDrillError("recorded preflight job cannot be safely reused")
     rows = list(job.result(timeout=60))
-    if not any(line.startswith(f"| {job.job_id} |") for line in LEDGER_PATH.read_text(encoding="utf-8").splitlines()):
-        _append_ledger(
-            job.job_id,
-            "m8-restore-preflight",
-            int(getattr(job, "total_bytes_processed", 0) or 0),
-            int(getattr(job, "total_bytes_billed", 0) or 0),
-            "DONE",
-        )
+    if not any(entry["job_id"] == job.job_id and entry["billed_bytes"] is not None
+               for entry in _ledger_entries(LEDGER_PATH)):
+        raise RestoreDrillError("recorded preflight job is not settled in the shared ledger")
     _save_job_record(job, "m8-restore-preflight", "DONE")
     return rows, job
 
@@ -362,6 +406,9 @@ def _reuse_recorded_read_query(
             and table_ref in query
             and has_time_travel is require_time_travel
         ):
+            if not any(entry["job_id"] == job.job_id and entry["billed_bytes"] is not None
+                       for entry in _ledger_entries(LEDGER_PATH)):
+                raise RestoreDrillError("recorded read job is not settled in the shared ledger")
             return list(job.result(timeout=60)), job
     return None
 
@@ -401,6 +448,7 @@ def _discover() -> None:
     from google.cloud import bigquery
 
     client = bigquery.Client(project=project, location=location)
+    _reconcile_restore_jobs(client, location)
     restore_dataset = client.get_dataset(f"{project}.{DESTINATION_DATASET}")
     if restore_dataset.location != location or dict(restore_dataset.labels or {}) != {
         "team": "dataforge",
@@ -537,6 +585,7 @@ def _apply() -> None:
     from google.cloud import bigquery
 
     client = bigquery.Client(project=project, location=location)
+    _reconcile_restore_jobs(client, location)
     source = client.get_table(str(frozen["source_table"]))
     destination_ref = f"{project}.{DESTINATION_DATASET}.{DESTINATION_TABLE}"
     labels = dict(frozen.get("destination_labels") or {})
@@ -571,52 +620,14 @@ def _apply() -> None:
         """.strip()
         _assert_outside_p3()
         config = _new_job_config(bigquery, purpose="m8-restore", dry_run=False, query_parameters=[])
-        job = client.query(ddl, job_config=config, location=location)
+        _, job = _submit_settled(client, sql=ddl, config=config, purpose="m8-restore",
+                                 location=location, estimated=MAX_QUERY_BYTES, clone=True)
         restore_job_id = job.job_id
-        receipt.update(
-            {
-                "clone_job_id": restore_job_id,
-                "destination_table": destination_ref,
-                "source_table": str(frozen["source_table"]),
-                "source_timestamp_utc": _utc_iso(timestamp),
-                "submitted_at_utc": _utc_iso(getattr(job, "created", None)),
-                "clone_job_state": "SUBMITTED",
-            }
-        )
+        receipt = _read_json(RESTORE_RECEIPT_PATH)
+        receipt.update({"destination_table": destination_ref, "source_table": str(frozen["source_table"]),
+                        "source_timestamp_utc": _utc_iso(timestamp),
+                        "submitted_at_utc": _utc_iso(getattr(job, "created", None))})
         _write_json(RESTORE_RECEIPT_PATH, receipt)
-        _save_job_record(job, "m8-restore", "SUBMITTED")
-        timeout_seconds = max(1, int(config.job_timeout_ms) // 1000)
-        try:
-            job.result(timeout=timeout_seconds)
-            _save_job_record(job, "m8-restore", "DONE")
-            _append_ledger(
-                job.job_id,
-                "m8-restore",
-                int(getattr(job, "total_bytes_processed", 0) or 0),
-                int(getattr(job, "total_bytes_billed", 0) or 0),
-                "DONE",
-            )
-        except TimeoutError:
-            client.cancel_job(job.job_id, location=location)
-            _save_job_record(job, "m8-restore", "CANCEL_REQUESTED")
-            _append_ledger(
-                job.job_id,
-                "m8-restore",
-                int(getattr(job, "total_bytes_processed", 0) or 0),
-                int(getattr(job, "total_bytes_billed", 0) or 0),
-                "CANCEL_REQUESTED",
-            )
-            raise RestoreDrillError("clone job timed out; exact M8 job cancellation was requested")
-        except Exception:
-            _save_job_record(job, "m8-restore", "FAILED")
-            _append_ledger(
-                job.job_id,
-                "m8-restore",
-                int(getattr(job, "total_bytes_processed", 0) or 0),
-                int(getattr(job, "total_bytes_billed", 0) or 0),
-                "FAILED",
-            )
-            raise
         receipt = _read_json(RESTORE_RECEIPT_PATH)
         receipt["clone_job_state"] = "DONE"
         receipt["clone_started_at_utc"] = _utc_iso(getattr(job, "started", None))
@@ -634,6 +645,8 @@ def _apply() -> None:
         if not isinstance(recorded, dict) or recorded.get("purpose") != "m8-restore":
             raise RestoreDrillError("existing clone cannot be tied to the frozen M8 job receipt")
         previous_job = client.get_job(restore_job_id, location=location)
+        if not any(e["job_id"] == restore_job_id and e["billed_bytes"] is not None for e in _ledger_entries(LEDGER_PATH)):
+            raise RestoreDrillError("clone job is not settled in the shared ledger")
         timestamp_literal = timestamp.strftime("%Y-%m-%d %H:%M:%S.%f UTC")
         if (
             previous_job.state != "DONE"
@@ -645,6 +658,11 @@ def _apply() -> None:
         ):
             raise RestoreDrillError("recorded clone job does not prove the frozen source and timestamp")
 
+    if not receipt.get("submitted_at_utc"):
+        receipt["submitted_at_utc"] = _utc_iso(previous_job.created)
+        receipt["clone_started_at_utc"] = _utc_iso(previous_job.started)
+        receipt["clone_ended_at_utc"] = _utc_iso(previous_job.ended)
+        _write_json(RESTORE_RECEIPT_PATH, receipt)
     destination = client.get_table(destination_ref)
     if destination.table_type != "TABLE" or destination.clone_definition is None:
         raise RestoreDrillError("destination is not a native BigQuery table clone")
@@ -737,6 +755,9 @@ def _apply() -> None:
                 storage_error = "INFORMATION_SCHEMA.TABLE_STORAGE returned 403; no IAM changes are authorized"
     verified_at = datetime.now(timezone.utc)
     submitted_at = _parse_utc(str(receipt.get("submitted_at_utc", "")))
+    clone_started = _parse_utc(str(receipt.get("clone_started_at_utc", "")))
+    clone_ended = _parse_utc(str(receipt.get("clone_ended_at_utc", "")))
+    parity_ended = max(source_job.ended, clone_job.ended)
     receipt.update(
         {
             "status": (
@@ -767,9 +788,12 @@ def _apply() -> None:
             "clone_compare_job_id": clone_job.job_id,
             "storage_metadata_job_id": storage_job.job_id if storage_job is not None else None,
             "verified_at_utc": _utc_iso(verified_at),
-            "restore_rto_seconds": round((verified_at - submitted_at).total_seconds(), 3),
+            "clone_server_seconds": round((clone_ended - clone_started).total_seconds(), 3),
+            "clone_submit_to_done_seconds": round((clone_ended - submitted_at).total_seconds(), 3),
+            "restore_rto_seconds": round((parity_ended - submitted_at).total_seconds(), 3),
+            "submit_to_final_receipt_seconds": round((verified_at - submitted_at).total_seconds(), 3),
             "rpo_assumption": "table state at the completed M5 publication copy-job end timestamp",
-            "metric_label": "observed sandbox restore RTO; not production MTTR or an SLA",
+            "metric_label": "sandbox restore RTO: submission to parity-query completion; not production MTTR or an SLA",
             "source_mutation": "none",
             "cumulative_billed_bytes": _current_ledger_bytes(),
         }

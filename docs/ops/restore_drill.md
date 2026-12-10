@@ -25,10 +25,13 @@ The comparison uses the schema signature and a duplicate-preserving multiset has
 | Clone-job bytes processed | 0 reported by the clone DDL job |
 | Logical bytes | 1,083 source / 1,083 clone |
 | Physical storage bytes | 2,766 from the BigQuery Tables API metadata |
-| Observed sandbox restore RTO | 759.92 seconds from clone-job submission to verification |
+| Clone server start to end | 0.773 seconds |
+| Clone submission to DONE | 1.062 seconds |
+| Observed sandbox restore RTO: submission to completed parity queries | 5.494 seconds |
+| Submission to final metadata/verification receipt | 759.92 seconds |
 | RPO assumption | State at the completed M5 publication copy-job end timestamp |
 
-The RTO is a single sandbox observation, not production MTTR or an SLA. The RPO is timestamp based. The clone is an independent retained object with an explicit expiry; it is not evidence of a production recovery point outside this timestamp.
+The RTO is a single sandbox observation, not production MTTR or an SLA. The longer receipt interval includes client/operator and metadata-recovery elapsed time; it is not clone execution time. The RPO is timestamp based. The clone is an independent retained object with an explicit expiry; it is not evidence of a production recovery point outside this timestamp.
 
 The regional `INFORMATION_SCHEMA.TABLE_STORAGE` query was denied for the current executor identity. No IAM was changed. The physical-byte value was obtained from the destination Table resource metadata instead. BigQuery documents `numTotalPhysicalBytes` as an output-only table field; storage statistics can be delayed. If that field is absent on a later run, the receipt must say physical bytes were unavailable rather than infer them from logical bytes.
 

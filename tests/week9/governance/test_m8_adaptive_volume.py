@@ -56,7 +56,7 @@ def test_spike_is_outside_robust_advisory_range() -> None:
     result = evaluate_adaptive_volume(
         _baseline(tested, [10] * 7),
         domain="commerce",
-        tested_date=tested,
+        tested_date=tested, as_of_utc=datetime(2026, 12, 17, 23, tzinfo=timezone.utc),
         observed_value=30,
         min_observations=7,
     )
@@ -72,7 +72,7 @@ def test_constant_series_uses_scale_floor_without_false_spike() -> None:
     result = evaluate_adaptive_volume(
         _baseline(tested, [24] * 9, domain="weather"),
         domain="weather",
-        tested_date=tested,
+        tested_date=tested, as_of_utc=datetime(2026, 12, 17, 23, tzinfo=timezone.utc),
         observed_value=25,
         min_observations=7,
     )
@@ -94,7 +94,7 @@ def test_duplicate_attempts_choose_latest_successful_row_and_exclude_recovery() 
             _row(tested - timedelta(days=3), 99, attempt=5, status="FAILED"),
         ]
     )
-    selected = select_daily_observations(rows, domain="commerce", tested_date=tested)
+    selected = select_daily_observations(rows, domain="commerce", tested_date=tested, as_of_utc=datetime(2026, 12, 17, 23, tzinfo=timezone.utc))
     assert len(selected) == 7
     assert selected[duplicate_day] == 12
     assert selected[tested - timedelta(days=2)] == 10
@@ -107,7 +107,7 @@ def test_missing_days_are_not_imputed_and_minimum_is_enforced() -> None:
     result = evaluate_adaptive_volume(
         rows,
         domain="commerce",
-        tested_date=tested,
+        tested_date=tested, as_of_utc=datetime(2026, 12, 17, 23, tzinfo=timezone.utc),
         observed_value=11,
         window_days=10,
         min_observations=7,
@@ -130,7 +130,7 @@ def test_bigquery_datetime_values_are_accepted_and_invalid_rows_excluded() -> No
     invalid_id = _row(tested - timedelta(days=2), 99, attempt=2)
     invalid_id["run_id"] = None
     rows.append(invalid_id)
-    result = evaluate_adaptive_volume(rows, domain="commerce", tested_date=tested, observed_value=10)
+    result = evaluate_adaptive_volume(rows, domain="commerce", tested_date=tested, as_of_utc=datetime(2026, 12, 17, 23, tzinfo=timezone.utc), observed_value=10)
     assert result["status"] == "WITHIN_RANGE"
     assert result["observation_count"] == 7
     assert result["median"] == 10.0
@@ -148,7 +148,7 @@ def test_bigquery_datetime_values_are_accepted_and_invalid_rows_excluded() -> No
 def test_invalid_baseline_settings_are_rejected(kwargs: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         evaluate_adaptive_volume(
-            [], domain="commerce", tested_date=date(2026, 12, 17), observed_value=1, **kwargs
+            [], domain="commerce", tested_date=date(2026, 12, 17), as_of_utc=datetime(2026, 12, 17, 23, tzinfo=timezone.utc), observed_value=1, **kwargs
         )
 
 
@@ -160,3 +160,21 @@ def test_live_adaptive_gate_waits_for_d7_and_respects_p3() -> None:
     assert require_live_adaptive_window(datetime(2026, 12, 17, 3, 16, tzinfo=timezone.utc)) == date(
         2026, 12, 17
     )
+
+
+def test_future_completions_are_excluded_before_duplicate_selection() -> None:
+    tested = date(2026, 12, 17)
+    cutoff = datetime(2026, 12, 17, 4, tzinfo=timezone.utc)
+    rows = _baseline(tested, [10] * 7)
+    future = _row(tested - timedelta(days=1), 99, attempt=2)
+    future["ended_at"] = "2027-01-01T00:00:00Z"
+    malformed = _row(tested - timedelta(days=2), 99, attempt=2)
+    malformed["ended_at"] = "invalid"
+    result = evaluate_adaptive_volume(rows + [future, malformed], domain="commerce", tested_date=tested,
+                                      observed_value=10, as_of_utc=cutoff)
+    assert result["status"] == "WITHIN_RANGE" and result["observation_count"] == 7
+    rows[0]["ended_at"] = "2027-01-01T00:00:00Z"
+    assert evaluate_adaptive_volume(rows, domain="commerce", tested_date=tested, observed_value=10,
+                                    as_of_utc=cutoff)["status"] == "INSUFFICIENT_BASELINE"
+    with pytest.raises(ValueError, match="timezone aware"):
+        select_daily_observations(rows, domain="commerce", tested_date=tested, as_of_utc=datetime(2026, 12, 17))

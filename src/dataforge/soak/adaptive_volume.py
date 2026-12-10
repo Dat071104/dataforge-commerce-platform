@@ -62,6 +62,7 @@ def select_daily_observations(
     *,
     domain: str,
     tested_date: date,
+    as_of_utc: datetime,
     window_days: int = 28,
 ) -> dict[date, int]:
     """Select one valid scheduled observation per prior elapsed date and domain.
@@ -72,6 +73,8 @@ def select_daily_observations(
     """
     if domain not in METRIC_KEYS:
         raise ValueError(f"unsupported adaptive-volume domain: {domain!r}")
+    if as_of_utc.tzinfo is None or as_of_utc.utcoffset() is None:
+        raise ValueError("as_of_utc must be timezone aware")
     if isinstance(window_days, bool) or window_days < 1 or window_days > 90:
         raise ValueError("window_days must be between 1 and 90")
     metric_key = METRIC_KEYS[domain]
@@ -86,7 +89,7 @@ def select_daily_observations(
             continue
         logical_date = _parse_date(row.get("logical_date"))
         ended_at = _parse_timestamp(row.get("ended_at"))
-        if logical_date is None or ended_at is None or not first_day <= logical_date < tested_date:
+        if logical_date is None or ended_at is None or ended_at > as_of_utc or not first_day <= logical_date < tested_date:
             continue
         attempt_value = row.get("attempt")
         if isinstance(attempt_value, bool) or not isinstance(attempt_value, (int, str)):
@@ -127,6 +130,7 @@ def evaluate_adaptive_volume(
     domain: str,
     tested_date: date,
     observed_value: int,
+    as_of_utc: datetime,
     window_days: int = 28,
     min_observations: int = 7,
     k: float = 3.5,
@@ -143,7 +147,7 @@ def evaluate_adaptive_volume(
         raise ValueError("observed_value must be a non-negative integer")
 
     selected = select_daily_observations(
-        rows, domain=domain, tested_date=tested_date, window_days=window_days
+        rows, domain=domain, tested_date=tested_date, as_of_utc=as_of_utc, window_days=window_days
     )
     expected_days = [tested_date - timedelta(days=offset) for offset in range(window_days, 0, -1)]
     missing_days = [day.isoformat() for day in expected_days if day not in selected]

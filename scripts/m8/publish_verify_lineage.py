@@ -14,6 +14,7 @@ from typing import Any
 from dataforge.soak.m8_lineage import CI_FIXTURE_NAMESPACE, TASK_DATASETS
 
 DAG_ID = "dataforge_daily_platform"
+JOB_NAMESPACE = "dataforge_m8_ci_fixture"
 
 
 def _read_events(path: Path) -> list[dict[str, Any]]:
@@ -97,29 +98,39 @@ def _event_task(event: dict[str, Any]) -> tuple[str, str, str]:
     return dag_id, task_id, dag_run_id
 
 
-def _verify_events(events: list[dict[str, Any]]) -> dict[str, Any]:
+def _verify_events(events: list[dict[str, Any]], *, expected_dag_run_id: str) -> dict[str, Any]:
+    if not expected_dag_run_id:
+        raise ValueError("expected fixture DAG run ID is required")
     task_events: dict[str, set[str]] = {task_id: set() for task_id in TASK_DATASETS}
     task_run_ids: dict[str, set[str]] = {task_id: set() for task_id in TASK_DATASETS}
     observed_edges: set[tuple[str, str, str]] = set()
     dag_run_ids: set[str] = set()
     dag_events: set[str] = set()
+    run_owners: dict[str, str] = {}
     for event in events:
         event_type = str(event.get("eventType", ""))
         if event_type not in {"START", "COMPLETE", "FAIL"}:
             continue
         airflow = _airflow_facet(event)
         dag, task_id, dag_run_id = _event_task(event)
-        if dag != DAG_ID or not dag_run_id:
+        if dag != DAG_ID or dag_run_id != expected_dag_run_id:
             raise ValueError("OpenLineage event does not identify the expected DAG run")
         dag_run_ids.add(dag_run_id)
+        job = event.get("job") or {}
+        expected_job = f"{DAG_ID}.{task_id}" if task_id else DAG_ID
+        if job.get("namespace") != JOB_NAMESPACE or job.get("name") != expected_job:
+            raise ValueError("OpenLineage job identity differs from the Airflow facet")
         if not task_id:
             dag_events.add(event_type)
             continue
         if task_id not in task_events:
-            continue
+            raise ValueError("unexpected fixture task identity")
         run_id = str((event.get("run") or {}).get("runId") or "")
         if not run_id:
             raise ValueError(f"task event {task_id!r} omitted its OpenLineage run ID")
+        if run_id in run_owners and run_owners[run_id] != task_id:
+            raise ValueError("OpenLineage run ID reused across tasks")
+        run_owners[run_id] = task_id
         task_run_ids[task_id].add(run_id)
         task_events[task_id].add(event_type)
         for direction in ("inputs", "outputs"):
@@ -188,11 +199,12 @@ def main() -> int:
     parser.add_argument("--events", type=Path, required=True)
     parser.add_argument("--sanitized-output", type=Path, required=True)
     parser.add_argument("--summary-output", type=Path, required=True)
+    parser.add_argument("--expected-dag-run-file", type=Path, required=True)
     parser.add_argument("--marquez-api", default=os.environ.get("M8_MARQUEZ_API_URL", ""))
     args = parser.parse_args()
     try:
         events = _read_events(args.events)
-        summary = _verify_events(events)
+        summary = _verify_events(events, expected_dag_run_id=args.expected_dag_run_file.read_text(encoding="utf-8").strip())
         sanitized = [_sanitize_event(event) for event in events]
         if args.marquez_api:
             for event in sanitized:
