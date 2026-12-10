@@ -1,0 +1,46 @@
+{
+  "commit_timestamp_source": "Debezium source.ts_ms preserved as source_ts_ms",
+  "consumer_lag": {
+    "sample_count": 296,
+    "total_offset_lag": {
+      "max": 4617,
+      "p50": 3231.0,
+      "p95": 4338.0
+    }
+  },
+  "lag_samples": "docs/evidence/m7/m72-feasible-50-r1-lag.json",
+  "latency": {
+    "latency_ms": {
+      "max": 93446.0,
+      "method": "nearest-rank",
+      "p50": 68092.0,
+      "p95": 86258.0,
+      "p99": 90261.0
+    },
+    "sample_count": 15000,
+    "source_events_per_second": 50.0
+  },
+  "measurement_window_utc_ms": {
+    "end_exclusive": 1796883387809,
+    "start_inclusive": 1796883087809
+  },
+  "poll_interval_seconds": 1.0,
+  "raw_samples": "docs/evidence/m7/m72-feasible-50-r1-latency.jsonl.gz",
+  "run_id": "m72-feasible-50-r1",
+  "schema_version": 1,
+  "stream_settings": {
+    "max_offsets_per_trigger": 1000,
+    "order_topic_partition_target": 3,
+    "trigger_interval": "1 second",
+    "watermark_duration": "10 minutes"
+  },
+  "topic_partition_count": 3,
+  "visibility_timestamp_source": "latest Delta Silver MERGE history timestamp",
+  "workload": {
+    "batch_size": 25,
+    "inserted_rows": 18000,
+    "measurement_seconds": 300,
+    "target_events_per_second": 50,
+    "warmup_seconds": 60
+  }
+}

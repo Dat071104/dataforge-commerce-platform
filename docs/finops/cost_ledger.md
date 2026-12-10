@@ -82,3 +82,18 @@ Rates checked 2026-12-09: [n2-standard-8 on-demand compute](https://cloud.google
 [Measured report](../perf/bigquery_partition_cluster.md) and [cost receipt](../evidence/m6/bigquery_cost_estimate.json) cover 63,208,161,280 bytes billed (58.867 GiB) across the 20.2M-row partitioning/clustering experiment and six dbt runs. At the published $6.25/TiB on-demand analysis rate, query usage is **$0.359297 gross estimate**. The four retained tables total 31.529 GiB logical; their 14-day active logical storage is **$0.333777 forecast**, for **$0.693074 combined**. This is an estimate, not invoice-settled; shared free-tier use, credits, discounts and taxes are not assumed.
 
 Rates checked 2026-12-09: [Google Cloud BigQuery pricing](https://cloud.google.com/bigquery/pricing), including $6.25/TiB on-demand analysis and active logical storage published at $0.000031507 per GiB-hour. The 14-day storage forecast converts directly from the published unit: 31.528973 GiB x 336 hours x $0.000031507/GiB-hour = $0.333777. The page's 1 TiB monthly example is consistent with the hourly rate. The dataset and tables remain in `m6_perf` with a 14-day expiration until owner acceptance; M6.2 used no VM. The private ledger records all submitted jobs, including one zero-billed failed metadata attempt; its 200 GiB cap was not approached.
+
+## M7 streaming latency and labs (2026-12-10)
+
+[Sanitized receipt](../evidence/m7/cost_estimate.json) records two ephemeral e2-standard-4 VMs (Debian 12, 50-GiB balanced boot disk, one in-use external IPv4 each; pseudonymous VM1 and VM2) with UTC creation and deletion times and their precision. Used **2 of 4** approved VMs and **6.585 of 12** approved VM-hours (VM1 0.13 h, an idle bring-up VM deleted before any code transfer; VM2 6.455 h, which carried the M7.2 latency runs, the late-data fixture and the M7.3 labs).
+
+| Component | Formula | USD |
+|---|---|---:|
+| Compute | 6.585 h x 0.13402284 | 0.882540 |
+| Boot disk | 6.585 h x 50 GiB x 0.000136986 | 0.045103 |
+| External IPv4 | 6.585 h x 0.005 | 0.032925 |
+| **Estimate** | | **0.960568 (reported as $0.961)** |
+
+Rates checked 2026-12-09: [E2 standard 4](https://cloud.google.com/products/compute/pricing/general-purpose) $0.13402284/hour (Iowa); [balanced persistent disk](https://cloud.google.com/compute/disks-image-pricing) $0.000136986/GiB-hour; [in-use external IPv4](https://cloud.google.com/vpc/network-pricing) $0.005/hour. The 12-hour ceiling forecast was $1.7505. The estimate excludes network transfer, taxes, discounts and credits and is not an invoice reconciliation.
+
+Timestamp precision is disclosed in the receipt: VM2's creation time was logged to the minute, so its duration is within 0.017 h of the figure; VM1's deletion time is approximate and the 0.13 h used is rounded up from 0.126 h (difference under USD 0.001). Teardown was verified by the orchestrator on 2026-12-10 16:50:19 ICT: no M7 instance, disk or firewall rule remained and project SSH-key metadata was unchanged. The raw inventory stays private because it names project resources. Reports: [M7.2 latency report](../perf/streaming_latency.md#cost).

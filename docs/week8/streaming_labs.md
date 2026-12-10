@@ -69,4 +69,4 @@ The command requires at least 6,144 MiB of host RAM available and the full 5,376
 
 ## Cost and teardown
 
-The Protobuf and Pub/Sub emulator receipts were produced on the same ephemeral M7 VM as the M7.2 latency runs; the corrected Kafka lab ran on the CI runner and used no VM. The VM was deleted after the receipts were copied back. Usage, the price-page estimate and its exclusions are recorded in the [cost ledger](../finops/cost_ledger.md) (M7 entry); no cloud Pub/Sub, BigQuery or GCS resource was used.
+The Protobuf and Pub/Sub emulator receipts were produced on the same ephemeral M7 VM as the M7.2 latency runs; the corrected Kafka lab ran on the CI runner and used no VM. The VM was deleted after the receipts were copied back. Usage, the price-page estimate and its exclusions are recorded in the [cost receipt](../evidence/m7/cost_estimate.json) and [M7 cost ledger entry](../finops/cost_ledger.md#m7-streaming-latency-and-labs-2026-12-10); no cloud Pub/Sub, BigQuery or GCS resource was used.
