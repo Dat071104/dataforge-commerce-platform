@@ -1,0 +1,101 @@
+{
+  "method": "distinct Delta commit timestamps (visible_at_ms) among the measured samples and the gaps between adjacent commits; recomputed offline from retained raw samples",
+  "runs": [
+    {
+      "commit_gap_seconds": {
+        "max": 27.839,
+        "median": 21.359,
+        "min": 20.229
+      },
+      "configured_trigger": "1 second",
+      "distinct_commit_count": 17,
+      "max_offsets_per_trigger": 1000,
+      "measured_sample_count": 15000,
+      "observed_source_events_per_second": 50.0,
+      "run_id": "m72-feasible-50-r1",
+      "topic_partition_count": 3,
+      "total_offset_lag": {
+        "max": 4617,
+        "p50": 3231.0,
+        "p95": 4338.0
+      }
+    },
+    {
+      "commit_gap_seconds": {
+        "max": 31.611,
+        "median": 27.506,
+        "min": 23.27
+      },
+      "configured_trigger": "1 second",
+      "distinct_commit_count": 12,
+      "max_offsets_per_trigger": 5000,
+      "measured_sample_count": 15000,
+      "observed_source_events_per_second": 50.0,
+      "run_id": "m72-offset-50-r1",
+      "topic_partition_count": 3,
+      "total_offset_lag": {
+        "max": 3475,
+        "p50": 2050.0,
+        "p95": 3000.0
+      }
+    },
+    {
+      "commit_gap_seconds": {
+        "max": 28.246,
+        "median": 21.383,
+        "min": 18.285
+      },
+      "configured_trigger": "1 second",
+      "distinct_commit_count": 17,
+      "max_offsets_per_trigger": 1000,
+      "measured_sample_count": 15000,
+      "observed_source_events_per_second": 50.0,
+      "run_id": "m72-partition-50-r1",
+      "topic_partition_count": 6,
+      "total_offset_lag": {
+        "max": 5511,
+        "p50": 4006.0,
+        "p95": 5211.0
+      }
+    },
+    {
+      "commit_gap_seconds": {
+        "max": 28.458,
+        "median": 22.422,
+        "min": 20.698
+      },
+      "configured_trigger": "1 second",
+      "distinct_commit_count": 14,
+      "max_offsets_per_trigger": 5000,
+      "measured_sample_count": 7500,
+      "observed_source_events_per_second": 25.0,
+      "run_id": "m72-selected-25-r1",
+      "topic_partition_count": 3,
+      "total_offset_lag": {
+        "max": 1752,
+        "p50": 912.0,
+        "p95": 1260.0
+      }
+    },
+    {
+      "commit_gap_seconds": {
+        "max": 28.886,
+        "median": 22.3,
+        "min": 17.449
+      },
+      "configured_trigger": "3 seconds",
+      "distinct_commit_count": 17,
+      "max_offsets_per_trigger": 1000,
+      "measured_sample_count": 15000,
+      "observed_source_events_per_second": 50.0,
+      "run_id": "m72-trigger-50-r1",
+      "topic_partition_count": 3,
+      "total_offset_lag": {
+        "max": 6815,
+        "p50": 5037.0,
+        "p95": 6542.0
+      }
+    }
+  ],
+  "schema_version": 1
+}
