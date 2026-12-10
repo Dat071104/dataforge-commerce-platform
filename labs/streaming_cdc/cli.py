@@ -17,6 +17,7 @@ from typing import Sequence
 import requests
 
 from labs.streaming_cdc.connectors import register_or_update_connector
+from labs.streaming_cdc.dlq import CUSTOMERS_DLQ_TOPIC, CUSTOMERS_TOPIC
 from labs.streaming_cdc.preflight import assert_stack_memory_budget
 from labs.streaming_cdc.registry import set_global_compatibility
 
@@ -35,6 +36,7 @@ TOPICS = (
     "dataforge.dataforge_operational.payment_events",
     "dataforge.dataforge_operational.change_journal",
 )
+CDC_TOPICS = TOPICS + (CUSTOMERS_TOPIC, CUSTOMERS_DLQ_TOPIC)
 ORDERS_TOPIC = TOPICS[0]
 TRANSACTION_TOPIC = "dataforge.transaction"
 HEARTBEAT_TOPIC = "__debezium-heartbeat.dataforge"
@@ -144,7 +146,7 @@ def _ensure_local_env() -> None:
 
 
 def _create_topics(*, timeout_seconds: int = 30) -> None:
-    topics = [(topic, 3, False) for topic in TOPICS] + [
+    topics = [(topic, 3, False) for topic in CDC_TOPICS] + [
         (TRANSACTION_TOPIC, 1, False),
         (HEARTBEAT_TOPIC, 1, True),
         ("_schemas", 1, True),
@@ -177,7 +179,7 @@ def _create_topics(*, timeout_seconds: int = 30) -> None:
             check=True,
             timeout=timeout_seconds,
         )
-    for topic in TOPICS:
+    for topic in CDC_TOPICS:
         described = subprocess.run(
             _compose_command(
                 "exec",
@@ -576,6 +578,25 @@ def collect_consumer_offsets() -> tuple[str, str, str]:
     return consume.stdout, topic_description.stdout, describe.stdout
 
 
+def replay_dlq(corrections_path: Path) -> dict:
+    """Submit corrected quarantined records to the running local stream app."""
+    status_url = os.environ.get("DATAFORGE_W8_STATUS_URL")
+    if not status_url:
+        raise RuntimeError("DATAFORGE_W8_STATUS_URL must point to the running Week 8 status API")
+    corrections = json.loads(corrections_path.read_text(encoding="utf-8"))
+    if isinstance(corrections, list):
+        corrections = {"corrections": corrections}
+    if not isinstance(corrections, dict) or not isinstance(corrections.get("corrections"), list):
+        raise ValueError("correction file must contain a corrections list")
+    response = requests.post(
+        f"{status_url.rstrip('/')}/admin/replay/dlq",
+        json=corrections,
+        timeout=60,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 def health_check() -> int:
     health_path = STATE_DIR / "health.json"
     if not health_path.exists():
@@ -606,6 +627,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     subparsers.add_parser("offsets", help="capture a Kafka consumer-group offset/lag report")
     subparsers.add_parser("reset", help="stop Week 8 and clear its volumes and ignored state")
     subparsers.add_parser("health", help="check the local Spark application health file")
+    replay_parser = subparsers.add_parser(
+        "replay-dlq", help="replay corrected customer records from the Delta quarantine table"
+    )
+    replay_parser.add_argument("corrections", type=Path, help="JSON file containing corrections")
 
     args = parser.parse_args(argv)
     try:
@@ -628,9 +653,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             reset_stack()
         elif args.command == "health":
             return health_check()
+        elif args.command == "replay-dlq":
+            print(json.dumps(replay_dlq(args.corrections), sort_keys=True, indent=2))
         else:  # pragma: no cover - argparse enforces the command set
             parser.error(f"unsupported command: {args.command}")
-    except (OSError, RuntimeError, requests.RequestException, subprocess.CalledProcessError, TimeoutError) as exc:
+    except (
+        OSError,
+        RuntimeError,
+        ValueError,
+        requests.RequestException,
+        subprocess.CalledProcessError,
+        TimeoutError,
+    ) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return 0

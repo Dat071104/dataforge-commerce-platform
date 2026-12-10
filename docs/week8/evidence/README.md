@@ -24,3 +24,7 @@
 - [`connector_setup.json`](connector_setup.json) records connector, publication, slot, Avro subjects, and topic partition readiness. [`stack_startup.json`](stack_startup.json) records CI stack health and startup timing.
 
 These small JSON/text files are copied from the final exact-head workflow artifact. Synthetic fixture IDs are retained as emitted. The large Compose log and full progress JSONL were omitted; no credentials or secrets are included.
+
+## M7.1 SCD2, DLQ, and replay
+
+The [Week 8 CI run 48259244484](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/48259244484) passed Spark parity and T1-T11 on the M7.1 head. Its artifact `week8-cdc-evidence-bc43e6bac0ef3f4899d0533a323b7677dddf6ef1` contains `m7_scd2_parity.json`, `m7_scd2_replay.json`, `m7_customer_dlq.json`, and `m7_dlq_replay.json`. The design and measured results are summarized in [the SCD2/DLQ/replay report](../scd2_dlq_replay.md).

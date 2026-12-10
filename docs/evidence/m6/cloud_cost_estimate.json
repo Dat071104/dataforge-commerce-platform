@@ -1,0 +1,54 @@
+{
+  "phase": "M6.1",
+  "activity": "Spark skew and tuning benchmark",
+  "captured_at_utc": "2026-12-09T15:44:53.412053+00:00",
+  "usage": {
+    "vm_hours": 4.525580572028,
+    "vm_hours_by_vm": {
+      "vm1_confirmed": 1.559356,
+      "vm2_owner_reported_approx": 0.4,
+      "vm3_confirmed": 0.677004,
+      "vm4_fixture_failure_confirmed": 0.575124253889,
+      "vm5_fix1_confirmed": 1.314096318139
+    },
+    "vm_count_used": 5,
+    "machine_type": "n2-standard-8",
+    "boot_disk_type": "pd-ssd",
+    "boot_disk_gib": 100,
+    "external_ipv4_in_use": true,
+    "bigquery_billed_bytes": 0
+  },
+  "rates_usd": {
+    "compute_per_vm_hour": 0.388472,
+    "pd_ssd_per_gib_hour": 0.000232877,
+    "external_ipv4_per_hour": 0.005,
+    "checked_date": "2026-12-09",
+    "sources": {
+      "compute": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=en",
+      "disk": "https://cloud.google.com/compute/disks-image-pricing",
+      "external_ipv4": "https://cloud.google.com/vpc/pricing"
+    }
+  },
+  "components_usd_estimate": {
+    "compute": 1.758061335977,
+    "pd_ssd": 0.105390362687,
+    "external_ipv4": 0.02262790286,
+    "bigquery": 0.0,
+    "total": 1.886079601524
+  },
+  "basis": "VM1 hours use creation through confirmed deletion from codex/runs/M6.1/teardown.txt. VM2 is an owner-reported approximate 0.4 VM-hours before orchestrator deletion. VM3 and VM4 hours use creation through confirmed deletion from codex/runs/M6.1/teardown_vm3.txt and teardown_vm4.txt. All four used n2-standard-8, 100 GiB pd-ssd, and an in-use ephemeral IPv4. VM3 and VM4 generated no dataset or benchmark results. VM5 used the same approved shape and completed the fixture-first fix1 run; its hours use creation through confirmed deletion in codex/runs/M6.1/teardown_vm5.txt. The fifth VM and both dedicated rules were deleted after the result archive was recovered and hash-verified.",
+  "estimate_only": true,
+  "exclusions": "Not invoice-settled; excludes network transfer, taxes, credits, discounts, and shared-bill adjustments.",
+  "teardown_verified": {
+    "vm_count": 0,
+    "disk_count_by_name": 0,
+    "disk_count_by_label": 0,
+    "firewall_count": 0,
+    "project_ssh_keys_unchanged": true
+  },
+  "caps": {
+    "vm_count": 5,
+    "vm_hours": 16,
+    "within_caps": true
+  }
+}
