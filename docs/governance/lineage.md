@@ -23,6 +23,8 @@ The fixture is opt-in through `DATAFORGE_M8_CI_FIXTURE=1`. It refuses authorized
 
 Every fixture dataset uses the namespace `urn:dataforge:m8:ci_fixture`. A custom OpenLineage extractor attaches these edges to the existing Airflow TaskFlow operators; the CI verifier requires one consistent DAG-run ID and START/COMPLETE events for all ten task IDs, plus every expected input/output edge.
 
+Airflow's `dags test` starts the DAG run in the running state and emits a DAG COMPLETE event but no DAG START in this fixture. The verifier requires that DAG COMPLETE and both lifecycle events for every task; it does not manufacture a DAG START.
+
 ## Isolated image and workflow
 
 The separate CI image uses the reviewed Airflow 3.4.0 / Python 3.11 base digest. The OpenLineage provider lock pins provider 2.21.0 and the versions aligned to the Airflow 3.4.0 Python 3.11 constraints. The image runs `pip check` and import/runtime assertions. It does not modify or deploy the M5 image.

@@ -134,8 +134,10 @@ def _verify_events(events: list[dict[str, Any]]) -> dict[str, Any]:
         raise ValueError(f"tasks lack START/COMPLETE events: {missing_tasks}")
     if len(dag_run_ids) != 1:
         raise ValueError(f"expected one matching DAG run id, found {sorted(dag_run_ids)}")
-    if not {"START", "COMPLETE"} <= dag_events:
-        raise ValueError("DAG run lacks START/COMPLETE events")
+    # Airflow's dags test creates the run already RUNNING; the provider emits its
+    # DAG COMPLETE but no DAG START. Every task still requires both lifecycle events.
+    if "COMPLETE" not in dag_events:
+        raise ValueError("DAG run lacks a COMPLETE event")
 
     expected_edges = {
         (task_id, "inputs", name)
