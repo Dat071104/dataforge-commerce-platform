@@ -182,7 +182,7 @@ def test_unknown_key_delete_then_insert_replays_to_identical_rows():
     first = apply_changes([], batches)
 
     assert [row["customer_id"] for row in first] == ["C001"]
-    assert first[0]["__source_event_hashes"].count("[") == 1  # only the applied identity
+    assert set(json.loads(first[0]["__source_event_hashes"])) == {"[2,1]"}
 
     replayed = apply_changes(first, batches)
 
@@ -225,6 +225,7 @@ def test_stale_event_leaves_the_stored_rows_untouched():
 def test_conflicting_identity_is_detected_only_for_recorded_events():
     batches = _unknown_key_delete_then_insert()
     state = apply_changes([], batches)
+    state = apply_changes(state, batches)
 
     # [2,1] was applied and recorded: a different payload at that identity fails closed.
     conflict = _change(lsn=2, event_time=2000, segment="enterprise")
