@@ -31,11 +31,14 @@ def _parse_date(value: Any) -> date | None:
 
 
 def _parse_timestamp(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
         return None
     if parsed.tzinfo is None:
         return None
@@ -108,8 +111,8 @@ def select_daily_observations(
             continue
         if value < 0 or (isinstance(raw_value, float) and not math.isfinite(raw_value)):
             continue
-        run_id = str(row.get("run_id", ""))
-        if not run_id:
+        run_id = row.get("run_id")
+        if not isinstance(run_id, str) or not run_id.strip():
             continue
         rank = (attempt, ended_at, run_id)
         previous = chosen.get(logical_date)
