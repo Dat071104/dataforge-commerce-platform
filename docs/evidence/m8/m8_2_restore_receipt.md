@@ -15,8 +15,13 @@
 | Row count | 24 source / 24 clone |
 | Duplicate-preserving row-hash multiset | Equal; SHA-256 prefix `9dfe082c5d43` |
 | Clone DDL bytes processed | 0 reported |
+| Copy bytes reported by job / billed bytes | 0 / 0 |
 | Logical bytes | 1,083 source / 1,083 clone |
 | Physical storage bytes | 2,766 from Tables API metadata |
+| Clone submitted | 2026-12-10 08:20:23.132 UTC |
+| Clone started | 2026-12-10 08:20:23.421 UTC |
+| Clone ended | 2026-12-10 08:20:24.194 UTC |
+| Verification completed | 2026-12-10 08:33:03.051990 UTC |
 | Clone submit to verification | 759.92 seconds |
 
 The storage view query was denied to the current identity; it was not enabled and no IAM was changed. Physical bytes were returned later by the Tables API metadata read. The M8.1+M8.2 ledger records the read query jobs and zero-billed failed dry-run attempts by exact job ID. The shared ledger at this receipt totals 367,001,600 billed bytes (350 MiB); on-demand estimate USD 0.002086 at the published USD 6.25/TiB query rate, not an invoice. See the [BigQuery pricing page](https://cloud.google.com/bigquery/pricing), retrieved 2026-12-10.
