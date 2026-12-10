@@ -252,6 +252,20 @@ def _append_version(
     return version
 
 
+def _require_later_start(key: str, event_time: int, prior: Mapping[str, Any]) -> None:
+    """Reject any transition that would close the current version at its own start.
+
+    Closing a version at `event_time` is only representable when the interval
+    `[valid_from, event_time)` is non-empty. An upsert that changes attributes, a
+    delete, and a re-insert after a delete all open a new version, so they share
+    this one timestamp-tie policy: the transition is refused (fail closed) before
+    any row is built, so no zero-length interval or duplicate `(key, valid_from)`
+    MERGE key can reach the sink.
+    """
+    if event_time <= prior["valid_from"]:
+        raise ValueError(f"new SCD2 version for {key} must start after the current version")
+
+
 def apply_changes(
     rows: Sequence[Mapping[str, Any]],
     batches: Sequence[Sequence[Mapping[str, Any]]],
@@ -261,6 +275,10 @@ def apply_changes(
     The input rows are copied. Each micro-batch contributes at most its newest
     `(source_lsn, transaction_order)` event per key. Event fingerprints stored
     on the current row reject a reused source identity with a different payload.
+    Ignored events (stale versions, or a DELETE for a key the sink never saw)
+    leave the stored rows untouched, so replaying a recorded range is a no-op
+    for every stored column. Identities of ignored events are therefore not
+    retained, and a conflicting payload at such an identity is not detected.
     """
     state = _normalize_existing(rows)
     for raw_batch in batches:
@@ -320,11 +338,9 @@ def apply_changes(
                     and current_hashes[identity] != event["__payload_hash"]
                 ):
                     raise ValueError(f"conflicting payload for {key} at source identity {identity}")
-                # The event fingerprints are retained to catch conflicts if this key advances later.
-                if stored_hashes != current_hashes:
-                    updated = dict(prior)
-                    updated[_EVENT_HASHES_COLUMN] = _serialize_event_hashes(stored_hashes)
-                    state[current_index] = updated
+                # A stale event is ignored without touching the stored rows. Its identity is
+                # never added to the ledger here: a replay of the same range must leave every
+                # stored column, including the ledger, exactly as the first pass left it.
                 continue
 
             prior_event_time = prior.get("source_ts_ms", prior["valid_from"])
@@ -345,6 +361,7 @@ def apply_changes(
                     )
                     state[current_index] = updated
                     continue
+                _require_later_start(key, event["source_ts_ms"], prior)
                 deleted = dict(prior)
                 deleted["valid_to"] = event["source_ts_ms"]
                 deleted["is_current"] = False
@@ -376,8 +393,7 @@ def apply_changes(
                 continue
 
             event_time = event["source_ts_ms"]
-            if event_time <= prior["valid_from"]:
-                raise ValueError(f"new SCD2 version for {key} must start after the current version")
+            _require_later_start(key, event_time, prior)
             closed = dict(prior)
             closed["valid_to"] = event_time
             closed["is_current"] = False
@@ -475,7 +491,11 @@ def apply_changes_spark(
             row.asDict(recursive=True) for row in spark.read.format("delta").load(path).collect()
         ]
         new_rows = apply_changes(old_rows, [batch])
-        old_by_identity = {(row[CUSTOMER_KEY], row["valid_from"]): row for row in old_rows}
+        # Compare against the normalized stored rows (dates as ISO strings), so an
+        # untouched row is not rewritten and a replay commits nothing to the table.
+        old_by_identity = {
+            (row[CUSTOMER_KEY], row["valid_from"]): row for row in _normalize_existing(old_rows)
+        }
         changed_rows = [
             row
             for row in new_rows
