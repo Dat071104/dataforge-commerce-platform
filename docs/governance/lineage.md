@@ -31,7 +31,7 @@ The separate CI image uses the reviewed Airflow 3.4.0 / Python 3.11 base digest.
 
 The `m8-lineage.yml` workflow has `contents: read` only. It does not request `id-token`, configure ADC or WIF, authenticate to GCP, ingest cloud metadata, or send notifications. Postgres, Marquez API, and Marquez UI images are pinned by digest. OpenLineage events are written to a local file, reduced to the fields needed for the fixture lineage, and posted to the ephemeral Marquez service. The headless browser captures the actual Marquez lineage UI with an overlay that identifies it as **CI_FIXTURE lineage**.
 
-The workflow uploads sanitized events, a verifier summary, and the screenshot as an artifact. The executor reviews and commits those artifacts after CI runs. Until then, the repo tests establish offline contracts only; they do not prove that the CI image, Airflow runtime, Marquez API, or browser capture succeeded.
+The workflow uploads sanitized events, a verifier summary, and the screenshot as an artifact. The [reviewed CI fixture evidence](../evidence/m8/m8_2_ci_fixture_lineage.md) records the successful image, Airflow, Marquez and browser run.
 
 ## Evidence and sources
 
@@ -40,4 +40,4 @@ The workflow uploads sanitized events, a verifier summary, and the screenshot as
 - Dependency versions: [Apache Airflow 3.4.0 / Python 3.11 constraints](https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.11.txt), retrieved 2026-12-10.
 - UI/API behavior: [Marquez quickstart](https://marquezproject.ai/docs/quickstart/), [Marquez lineage API](https://marquezproject.ai/docs/api/get-lineage/), and [Marquez 0.50.0 release](https://github.com/MarquezProject/marquez/releases/tag/0.50.0).
 
-Evidence level before the M8.2 workflow completes: local code and fixture tests. CI runtime and UI screenshot remain pending.
+The captured result is CI fixture evidence; it is not a record of the live M5 soak.
