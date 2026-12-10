@@ -22,6 +22,11 @@ RUN python -m pip install --no-cache-dir --disable-pip-version-check \
       pytest==9.2.0
 
 WORKDIR /workspace
+ENV HOME=/home/spark
 USER 10001:10001
+
+# Resolve the pinned Delta JVM artifacts at image-build time so fixture runs
+# do not need Maven access after the image is built.
+RUN python -c "from delta import configure_spark_with_delta_pip; from pyspark.sql import SparkSession; b=SparkSession.builder.master('local[1]').appName('delta-cache-warmup').config('spark.ui.enabled','false').config('spark.driver.host','127.0.0.1').config('spark.driver.bindAddress','127.0.0.1').config('spark.sql.extensions','io.delta.sql.DeltaSparkSessionExtension').config('spark.sql.catalog.spark_catalog','org.apache.spark.sql.delta.catalog.DeltaCatalog'); s=configure_spark_with_delta_pip(b, extra_packages=[]).getOrCreate(); s.stop()"
 
 ENTRYPOINT ["python"]

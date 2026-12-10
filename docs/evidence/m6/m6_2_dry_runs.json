@@ -1,0 +1,82 @@
+{
+  "captured_at_utc": "2026-12-09T07:07:11.130548+00:00",
+  "query_repetitions": 3,
+  "use_query_cache": false,
+  "maximum_bytes_billed_per_query": 21474836480,
+  "ctas_and_sample_billed_bytes_already_recorded": 29190258688,
+  "query_runs_planned_dry_run_bytes": 19625881044,
+  "dbt_full_refresh_dry_run_bytes": 4675500758,
+  "dbt_incremental_dry_run_bytes": 21359688,
+  "dbt_runs_planned_dry_run_bytes": 14090581338,
+  "safety_reserve_bytes": 2147483648,
+  "projected_total_after_planned_runs": 65054204718,
+  "cumulative_cap_bytes": 214748364800,
+  "variants": {
+    "unpartitioned": {
+      "q1_point_lookup": {
+        "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+        "dry_run_bytes": 969726336
+      },
+      "q2_date_range": {
+        "description": "Seven-day date-range scan aggregated by province.",
+        "dry_run_bytes": 572951066
+      },
+      "q3_cluster_filter": {
+        "description": "Ninety-day product-id filter with a date partition bound.",
+        "dry_run_bytes": 666686856
+      },
+      "q4_monthly_aggregate": {
+        "description": "Thirty-day monthly/status aggregate.",
+        "dry_run_bytes": 708507516
+      },
+      "q5_dimension_join": {
+        "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+        "dry_run_bytes": 3187859310
+      }
+    },
+    "partitioned": {
+      "q1_point_lookup": {
+        "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+        "dry_run_bytes": 1180656
+      },
+      "q2_date_range": {
+        "description": "Seven-day date-range scan aggregated by province.",
+        "dry_run_bytes": 6343414
+      },
+      "q3_cluster_filter": {
+        "description": "Ninety-day product-id filter with a date partition bound.",
+        "dry_run_bytes": 81855576
+      },
+      "q4_monthly_aggregate": {
+        "description": "Thirty-day monthly/status aggregate.",
+        "dry_run_bytes": 29076168
+      },
+      "q5_dimension_join": {
+        "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+        "dry_run_bytes": 99658818
+      }
+    },
+    "partitioned_clustered": {
+      "q1_point_lookup": {
+        "description": "Point lookup by exact item id inside its date partition and product cluster key.",
+        "dry_run_bytes": 1180656
+      },
+      "q2_date_range": {
+        "description": "Seven-day date-range scan aggregated by province.",
+        "dry_run_bytes": 6343414
+      },
+      "q3_cluster_filter": {
+        "description": "Ninety-day product-id filter with a date partition bound.",
+        "dry_run_bytes": 81855576
+      },
+      "q4_monthly_aggregate": {
+        "description": "Thirty-day monthly/status aggregate.",
+        "dry_run_bytes": 29076168
+      },
+      "q5_dimension_join": {
+        "description": "Fourteen-day fact slice joined to product and customer dimensions by surrogate key.",
+        "dry_run_bytes": 99658818
+      }
+    }
+  }
+}
