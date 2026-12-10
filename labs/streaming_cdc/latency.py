@@ -409,6 +409,9 @@ def run_benchmark(
         ),
         "trigger_interval": os.environ.get("DATAFORGE_W8_TRIGGER_INTERVAL", "1 second"),
         "watermark_duration": os.environ.get("DATAFORGE_W8_WATERMARK_DURATION", "10 minutes"),
+        "order_topic_partition_target": int(
+            os.environ.get("DATAFORGE_W8_ORDER_TOPIC_PARTITIONS", "3")
+        ),
     }
     receipt = {
         "schema_version": 1,
