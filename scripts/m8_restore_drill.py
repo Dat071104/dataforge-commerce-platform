@@ -212,7 +212,7 @@ def _save_job_record(job: Any, purpose: str, status: str) -> None:
     record.update(
         {
             "status": status,
-            "submitted_at_utc": _utc_iso(getattr(job, "created", None)),
+            "submitted_at_utc": _utc_iso(job.created) if getattr(job, "created", None) else None,
             "started_at_utc": _utc_iso(getattr(job, "started", None)) if getattr(job, "started", None) else None,
             "ended_at_utc": _utc_iso(getattr(job, "ended", None)) if getattr(job, "ended", None) else None,
             "estimated_bytes": int(getattr(job, "total_bytes_processed", 0) or 0),
@@ -578,6 +578,35 @@ def _recover_clone_job(client: Any, job_id: str, location: str, destination_ref:
     return job
 
 
+def _complete_clone_receipt(receipt: dict[str, Any], job: Any, *, destination_ref: str,
+                            source_ref: str, source_timestamp: datetime) -> None:
+    """Fill each missing timestamp from the exact job, rejecting contradictions."""
+    values: dict[str, str] = {}
+    times: list[datetime] = []
+    for field, attribute in (("submitted_at_utc", "created"),
+                             ("clone_started_at_utc", "started"),
+                             ("clone_ended_at_utc", "ended")):
+        value = getattr(job, attribute, None)
+        if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+            raise RestoreDrillError(f"terminal clone job lacks an aware {attribute} timestamp")
+        value = value.astimezone(timezone.utc)
+        if receipt.get(field) is not None and _parse_utc(str(receipt[field])) != value:
+            raise RestoreDrillError(f"receipt {field} contradicts terminal clone job metadata")
+        values[field] = _utc_iso(value)
+        times.append(value)
+    if not times[0] <= times[1] <= times[2]:
+        raise RestoreDrillError("terminal clone job timestamps are out of order")
+    for field, value in (("destination_table", destination_ref), ("source_table", source_ref)):
+        if receipt.get(field) is not None and receipt[field] != value:
+            raise RestoreDrillError(f"receipt {field} contradicts frozen clone")
+    if (receipt.get("source_timestamp_utc") is not None
+            and _parse_utc(str(receipt["source_timestamp_utc"])) != source_timestamp):
+        raise RestoreDrillError("receipt source timestamp contradicts frozen clone")
+    receipt.update(values)
+    receipt.update({"destination_table": destination_ref, "source_table": source_ref,
+                    "source_timestamp_utc": _utc_iso(source_timestamp), "clone_job_state": "DONE"})
+
+
 def _apply() -> None:
     manifest = _read_json(M8_FREEZE_PATH)
     project = str(manifest.get("project_id", ""))
@@ -642,16 +671,10 @@ def _apply() -> None:
                                  location=location, estimated=MAX_QUERY_BYTES, clone=True)
         restore_job_id = job.job_id
         receipt = _read_json(RESTORE_RECEIPT_PATH)
-        receipt.update({"destination_table": destination_ref, "source_table": str(frozen["source_table"]),
-                        "source_timestamp_utc": _utc_iso(timestamp),
-                        "submitted_at_utc": _utc_iso(getattr(job, "created", None))})
-        _write_json(RESTORE_RECEIPT_PATH, receipt)
-        receipt = _read_json(RESTORE_RECEIPT_PATH)
-        receipt["clone_job_state"] = "DONE"
-        receipt["clone_started_at_utc"] = _utc_iso(getattr(job, "started", None))
-        receipt["clone_ended_at_utc"] = _utc_iso(getattr(job, "ended", None))
+        _complete_clone_receipt(receipt, job, destination_ref=destination_ref,
+                                source_ref=str(frozen["source_table"]), source_timestamp=timestamp)
         receipt["copied_bytes_reported_by_job"] = int(getattr(job, "total_bytes_processed", 0) or 0)
-        receipt["clone_job_billed_bytes"] = int(getattr(job, "total_bytes_billed", 0) or 0)
+        receipt["clone_job_billed_bytes"] = job.total_bytes_billed
         _write_json(RESTORE_RECEIPT_PATH, receipt)
     elif not restore_job_id:
         raise RestoreDrillError("destination exists without this run's recorded clone job; adoption is refused")
@@ -661,10 +684,8 @@ def _apply() -> None:
             timestamp.strftime("%Y-%m-%d %H:%M:%S.%f UTC"),
         )
 
-    if not receipt.get("submitted_at_utc"):
-        receipt["submitted_at_utc"] = _utc_iso(previous_job.created)
-        receipt["clone_started_at_utc"] = _utc_iso(previous_job.started)
-        receipt["clone_ended_at_utc"] = _utc_iso(previous_job.ended)
+        _complete_clone_receipt(receipt, previous_job, destination_ref=destination_ref,
+                                source_ref=str(frozen["source_table"]), source_timestamp=timestamp)
         _write_json(RESTORE_RECEIPT_PATH, receipt)
     destination = client.get_table(destination_ref)
     if destination.table_type != "TABLE" or destination.clone_definition is None:
