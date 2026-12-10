@@ -3,7 +3,7 @@ FROM apache/airflow:3.4.0-python3.11@sha256:be92e15d57c5be726fc39a91cd09cce8f748
 
 USER airflow
 COPY --chown=airflow:root deploy/airflow_vm/m5_soak/requirements-m8-lineage.lock /tmp/requirements-m8-lineage.lock
-RUN pip install --no-cache-dir --user -r /tmp/requirements-m8-lineage.lock
+RUN pip install --no-cache-dir -r /tmp/requirements-m8-lineage.lock
 
 COPY --chown=airflow:root src/dataforge /opt/dataforge/src/dataforge
 COPY --chown=airflow:root dags/dataforge_daily_platform.py /opt/dataforge/dags/dataforge_daily_platform.py
