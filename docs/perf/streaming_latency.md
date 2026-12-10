@@ -15,7 +15,7 @@ Each run has a one-minute warm-up and a five-minute measurement window. It recor
 | Run | Target rate (events/s) | Max offsets | Trigger | Partitions | Actual rows/s | p50 ms | p95 ms | p99 ms | Lag p95 / max |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---|
 | Control, 200/s ([incomplete receipt](../evidence/m7/m72-control-200-r3-incomplete.json)) | 200 | 1,000 | 1 s | 3 | no complete result | — | — | — | drain timeout |
-| Offset sweep, 50/s | 50 | 5,000 | 1 s | 3 | pending | pending | pending | pending | pending |
+| Offset sweep, 50/s ([receipt](../evidence/m7/m72-offset-50-r1.json)) | 50 | 5,000 | 1 s | 3 | 50.0 | 33,311 | 47,863 | 52,363 | 3,000 / 3,475 |
 | Trigger sweep, 50/s | 50 | 1,000 | 3 s | 3 | pending | pending | pending | pending | pending |
 | Partition sweep, 50/s | 50 | 1,000 | 1 s | 6 requested | pending | pending | pending | pending | pending |
 | Feasibility, 50/s ([receipt](../evidence/m7/m72-feasible-50-r1.json)) | 50 | 1,000 | 1 s | 3 | 50.0 | 68,092 | 86,258 | 90,261 | 4,338 / 4,617 |
@@ -29,6 +29,8 @@ The exact source rates, realized event counts, actual partition count, and measu
 The 200 events/s control `m72-control-200-r3` did not drain Kafka within the harness's 300-second post-workload deadline. Its partial visibility count and log hashes are recorded in [`m72-control-200-r3-incomplete.json`](../evidence/m7/m72-control-200-r3-incomplete.json). The 28,956 visible rows are diagnostic only; no latency percentiles, achieved rate, or lag summary are reported for this incomplete run.
 
 The 50 events/s feasibility run drained all 18,000 rows and recorded 15,000 samples in its 5-minute measurement window. Its p95 latency was 86,258 ms and p95 total offset lag was 4,338. Those values show substantial backlog at the baseline settings and will guide the one-variable sweeps.
+
+The 5,000-offset run also drained all 18,000 rows. Against the 1,000-offset baseline at the same 50 events/s, p95 latency fell from 86,258 to 47,863 ms and p95 total offset lag fell from 4,338 to 3,000. This is the best completed setting so far; trigger and partition comparisons remain pending.
 
 ### Measurement plan adjustment
 
