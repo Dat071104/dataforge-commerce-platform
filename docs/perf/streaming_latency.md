@@ -2,9 +2,9 @@
 
 ## Measurement hypothesis (written before the first run)
 
-The current Week 8 defaults are a 1-second trigger, 1,000 maximum offsets per trigger, and three partitions for CDC topics. At 200 events/s, raising `maxOffsetsPerTrigger` to 5,000 may reduce per-batch scheduling and Delta MERGE overhead, although larger batches may increase p95/p99. Raising the trigger interval to 3 seconds may reduce scheduling overhead but is expected to increase commit-to-visible latency. Raising the order topic from three to six partitions may reduce Kafka backlog when source partitions limit parallelism; Spark runs with `local[2]`, so additional partitions may not help if Delta MERGE or CPU is the bottleneck.
+The current Week 8 defaults are a 1-second trigger, 1,000 maximum offsets per trigger, and three partitions for CDC topics. The 200 events/s control is below the default offset cap, so the offset sweep uses a 2,000 events/s workload with a batch size near the 1,000-offset control. Raising `maxOffsetsPerTrigger` to 5,000 may reduce consumer lag if the default cap binds, although larger batches may increase p95/p99. Raising the trigger interval to 3 seconds may reduce scheduling overhead but is expected to increase commit-to-visible latency. Raising the order topic from three to six partitions may reduce Kafka backlog when source partitions limit parallelism; Spark runs with `local[2]`, so additional partitions may not help if Delta MERGE or CPU is the bottleneck.
 
-The sweep changes one variable at a time against the 200 events/s control. The selected setting is the one with the lowest p95 latency among settings whose consumer lag remains bounded; ties use p99, then p50. A 50/200/1,000 events/s rate sweep then checks that selection. Results below will be populated only from saved receipts.
+The offset sweep changes only the offset cap between 1,000 and 5,000 at 2,000 events/s. The trigger and partition sweeps each change one variable at a time against the 200 events/s, 1-second, 1,000-offset, three-partition control. The selected setting is the one with the lowest p95 latency among settings whose consumer lag remains bounded; ties use p99, then p50. A 50/200/1,000 events/s rate sweep then checks that selection. Results below will be populated only from saved receipts.
 
 ## Method
 
@@ -15,7 +15,8 @@ Each run has a one-minute warm-up and a five-minute measurement window. It recor
 | Run | Target rate (events/s) | Max offsets | Trigger | Partitions | Actual rows/s | p50 ms | p95 ms | p99 ms | Lag p95 / max |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---|
 | Control, 200/s | — | 1,000 | 1 s | 3 | pending | pending | pending | pending | pending |
-| Offset sweep, 200/s | — | 5,000 | 1 s | 3 | pending | pending | pending | pending | pending |
+| Offset-cap control, 2,000/s | — | 1,000 | 1 s | 3 | pending | pending | pending | pending | pending |
+| Offset sweep, 2,000/s | — | 5,000 | 1 s | 3 | pending | pending | pending | pending | pending |
 | Trigger sweep, 200/s | — | 1,000 | 3 s | 3 | pending | pending | pending | pending | pending |
 | Partition sweep, 200/s | — | 1,000 | 1 s | 6 requested | pending | pending | pending | pending | pending |
 | Selected settings, 50/s | — | pending | pending | pending | pending | pending | pending | pending | pending |
