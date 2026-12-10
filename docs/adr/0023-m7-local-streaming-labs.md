@@ -6,7 +6,7 @@
 
 ## Context
 
-M7.3 requires Kafka delivery-semantics experiments, Protobuf compatibility checks, and Pub/Sub behavior without using the production Pub/Sub service. The Pub/Sub emulator and Schema Registry have different feature coverage.
+The streaming labs require Kafka delivery-semantics experiments, Protobuf compatibility checks, and Pub/Sub behavior without using the production Pub/Sub service. The Pub/Sub emulator and Schema Registry have different feature coverage.
 
 ## Decision
 
@@ -14,7 +14,7 @@ Run the Kafka semantics experiments against the Week 8 local broker. Demonstrate
 
 Run Protobuf BACKWARD compatibility checks against the local Schema Registry. Run ordering, acknowledgment deadline/redelivery, and dead-letter forwarding against a separate local Pub/Sub emulator service. Generate an ephemeral emulator project label at runtime and do not save it in receipts. Never call the production Pub/Sub API.
 
-The emulator test output labels every mapping row and result `Pub/Sub emulator`. The documented mapping covers the four behavior areas listed in RUN_M7. The mentor workbook referenced as sheet-07 is not present in this repository, so no additional P1-P4 criteria are inferred beyond the RUN_M7 acceptance list.
+The emulator test output labels every mapping row and result `Pub/Sub emulator`. The mentor workbook referenced during planning is not present in this repository, so the lab implements only the behavior areas specified for this exercise and does not infer extra workbook requirements.
 
 ## Consequences
 

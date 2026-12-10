@@ -34,7 +34,7 @@ The lab checks ordering for one synthetic ordering key, waits past a 10-second a
 
 The official [Pub/Sub emulator documentation](https://cloud.google.com/pubsub/docs/emulator) lists ordering and dead-letter forwarding as supported features, and documents that emulator IAM is not supported. The emulator also does not support Protobuf schema registration; therefore, the Protobuf compatibility lab uses the local Schema Registry and does not claim Pub/Sub Protobuf support.
 
-The RUN_M7 acceptance list covers ordering keys, acknowledgment-deadline redelivery, a dead-letter topic, and the Kafka mapping table. The repository references the mentor workbook's sheet-07 P1-P4 checks but does not contain that workbook; the lab implements the four acceptance elements listed in RUN_M7 and does not infer additional worksheet requirements.
+The mentor workbook referenced during planning is not present in this repository. This lab documents and tests the four behavior areas explicitly defined for the streaming exercise and does not infer extra workbook requirements.
 
 | Environment label | Kafka concept | Pub/Sub emulator concept | Mapping note |
 |---|---|---|---|
@@ -52,4 +52,4 @@ When the owner laptop is free, run:
 python -m labs.streaming_cdc.cli laptop-receipt
 ```
 
-The command requires at least 6,144 MiB of host RAM available and the full 5,376 MiB Docker Compose cap. It does not start containers when either preflight fails or when a Week 8 stack is already active. On success it starts the stack, runs T1 and the Kafka per-key ordering lab (T4), writes a timestamped sanitized receipt, and removes the stack and its volumes. If the command has not run successfully, W8-01 remains PARTIAL with the receipt's concrete reason; VM evidence does not count as an owner-laptop receipt.
+The command requires at least 6,144 MiB of host RAM available and the full 5,376 MiB Docker Compose cap. It does not start containers when either preflight fails or when a Week 8 stack is already active. On success it starts the stack, runs the source-to-silver parity test and the Kafka per-key ordering test, writes a timestamped sanitized receipt, and removes the stack and its volumes. Until that owner-laptop receipt exists, the laptop evidence remains incomplete; VM evidence is recorded separately.
