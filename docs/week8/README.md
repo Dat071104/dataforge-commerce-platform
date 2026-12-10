@@ -37,7 +37,7 @@ Stop the stack with `python -m labs.streaming_cdc.cli down`. GNU Make aliases ar
 
 For a fresh run, `python -m labs.streaming_cdc.cli reset` stops the project, removes its Kafka/Postgres volumes, and clears only the ignored Week 8 checkpoint/state directory.
 
-The Compose project is `dataforge-w8`. Host ports are PostgreSQL `55433`, Kafka `19093`, Schema Registry `18081`, Connect REST `18083`, Spark UI `14040`, and the local Spark status API `17079`. The stack caps container memory at 5,376 MiB and checks for at least 6,144 MiB free host RAM before `up`. On Windows it refuses to start while the shared `DOCKER_LOCK` exists.
+The Compose project is `dataforge-w8`. Host ports are PostgreSQL `55433`, Kafka `19093`, Schema Registry `18081`, Connect REST `18083`, Spark UI `14040`, and the local Spark status API `17079`. The stack caps container memory at 5,376 MiB and checks for at least 6,144 MiB free host RAM before `up`. On Windows it checks the shared Docker lock in the platform temporary directory; set `DATAFORGE_W8_DOCKER_LOCK` when the coordinating environment provides a lock file elsewhere.
 
 The CLI generates a random local PostgreSQL password in the ignored `labs/streaming_cdc/w8.env` file. All published host ports bind to loopback.
 

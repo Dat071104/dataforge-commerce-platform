@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
@@ -35,7 +37,6 @@ EVIDENCE_DIR = REPO_ROOT / "docs" / "week8" / "evidence"
 LOCAL_ENV_FILE = REPO_ROOT / "labs" / "streaming_cdc" / "w8.env"
 PROJECT_NAME = "dataforge-w8"
 CONNECTOR_NAME = "dataforge-w8-postgres"
-DOCKER_LOCK = Path(r"D:\DATA_ENGINEER\DataForge_D_Week7_Final\DOCKER_LOCK")
 REGISTRY_URL = "http://127.0.0.1:18081"
 CONNECT_URL = "http://127.0.0.1:18083"
 TOPICS = (
@@ -108,9 +109,18 @@ def _capture_startup_compose_logs() -> str:
     return _redact_local_secrets(output)
 
 
+def _docker_lock_path() -> Path:
+    """Resolve the optional cross-checkout lock without embedding a machine path."""
+    configured = os.environ.get("DATAFORGE_W8_DOCKER_LOCK", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path(tempfile.gettempdir()) / "dataforge-w8-docker.lock"
+
+
 def _check_shared_docker_lock() -> None:
-    if os.name == "nt" and DOCKER_LOCK.exists():
-        owner = DOCKER_LOCK.read_text(encoding="utf-8", errors="replace").strip()
+    lock_path = _docker_lock_path()
+    if os.name == "nt" and lock_path.exists():
+        owner = lock_path.read_text(encoding="utf-8", errors="replace").strip()
         raise RuntimeError(
             "Docker lock is present; Week 8 will not start or build containers. "
             f"Lock: {owner}"
@@ -153,7 +163,10 @@ def _ensure_local_env() -> None:
 
 
 def _create_topics(*, timeout_seconds: int = 30) -> None:
-    topics = [(topic, 3, False) for topic in CDC_TOPICS] + [
+    order_partitions = configured_order_topic_partitions()
+    topics = [
+        (topic, order_partitions if topic == ORDERS_TOPIC else 3, False) for topic in CDC_TOPICS
+    ] + [
         (TRANSACTION_TOPIC, 1, False),
         (HEARTBEAT_TOPIC, 1, True),
         ("_schemas", 1, True),
@@ -205,8 +218,68 @@ def _create_topics(*, timeout_seconds: int = 30) -> None:
             text=True,
             timeout=timeout_seconds,
         )
-        if "PartitionCount: 3" not in described.stdout:
-            raise RuntimeError(f"CDC topic {topic} does not have exactly three partitions")
+        actual = partition_count_from_description(described.stdout)
+        desired = order_partitions if topic == ORDERS_TOPIC else 3
+        if topic == ORDERS_TOPIC and actual < desired:
+            subprocess.run(
+                _compose_command(
+                    "exec",
+                    "--no-TTY",
+                    "kafka",
+                    "kafka-topics",
+                    "--bootstrap-server",
+                    "kafka:9092",
+                    "--alter",
+                    "--topic",
+                    topic,
+                    "--partitions",
+                    str(desired),
+                ),
+                cwd=REPO_ROOT,
+                check=True,
+                timeout=timeout_seconds,
+            )
+            described = subprocess.run(
+                _compose_command(
+                    "exec",
+                    "--no-TTY",
+                    "kafka",
+                    "kafka-topics",
+                    "--bootstrap-server",
+                    "kafka:9092",
+                    "--describe",
+                    "--topic",
+                    topic,
+                ),
+                cwd=REPO_ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+            )
+            actual = partition_count_from_description(described.stdout)
+        if actual < desired or (topic != ORDERS_TOPIC and actual != desired):
+            raise RuntimeError(
+                f"CDC topic {topic} has {actual} partitions; expected at least {desired}"
+            )
+
+
+def configured_order_topic_partitions(environ: dict[str, str] | None = None) -> int:
+    settings = os.environ if environ is None else environ
+    try:
+        partitions = int(settings.get("DATAFORGE_W8_ORDER_TOPIC_PARTITIONS", "3"))
+    except ValueError as exc:
+        raise ValueError("DATAFORGE_W8_ORDER_TOPIC_PARTITIONS must be an integer") from exc
+    if partitions < 1:
+        raise ValueError("DATAFORGE_W8_ORDER_TOPIC_PARTITIONS must be positive")
+    return partitions
+
+
+def partition_count_from_description(description: str) -> int:
+    match = re.search(r"\bPartitionCount:\s*(\d+)\b", description)
+    if match is None:
+        raise ValueError("Kafka topic description did not contain a partition count")
+    return int(match.group(1))
 
 
 def _wait_for_topic_schemas(timeout_seconds: int = 90) -> list[str]:
@@ -311,6 +384,22 @@ def register_connector(
     return status
 
 
+def _startup_component_wait_seconds(
+    remaining_seconds: int, environ: dict[str, str] | None = None
+) -> int:
+    """Choose a bounded Compose health wait; M7 VM pulls can take longer than a laptop warm cache."""
+    settings = os.environ if environ is None else environ
+    try:
+        component_wait = int(settings.get("DATAFORGE_W8_STARTUP_COMPONENT_WAIT_SEC", "180"))
+    except ValueError as exc:
+        raise ValueError("DATAFORGE_W8_STARTUP_COMPONENT_WAIT_SEC must be an integer") from exc
+    if component_wait <= 0:
+        raise ValueError("DATAFORGE_W8_STARTUP_COMPONENT_WAIT_SEC must be positive")
+    if remaining_seconds <= 0:
+        raise TimeoutError("Week 8 startup budget expired before a Compose health wait")
+    return min(component_wait, remaining_seconds)
+
+
 def start_stack() -> None:
     _check_shared_docker_lock()
     available_mib, docker_mib = assert_stack_memory_budget()
@@ -340,7 +429,7 @@ def start_stack() -> None:
             "--build",
             "--wait",
             "--wait-timeout",
-            str(min(180, core_timeout)),
+            str(_startup_component_wait_seconds(core_timeout)),
             "postgres",
             "kafka",
             timeout_seconds=core_timeout,
@@ -353,7 +442,7 @@ def start_stack() -> None:
             "--build",
             "--wait",
             "--wait-timeout",
-            str(min(180, services_timeout)),
+            str(_startup_component_wait_seconds(services_timeout)),
             "schema-registry",
             "connect",
             timeout_seconds=services_timeout,
@@ -367,7 +456,7 @@ def start_stack() -> None:
             "--build",
             "--wait",
             "--wait-timeout",
-            str(min(180, spark_timeout)),
+            str(_startup_component_wait_seconds(spark_timeout)),
             "spark",
             timeout_seconds=spark_timeout,
         )

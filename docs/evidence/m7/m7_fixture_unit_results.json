@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "run_date_utc": "2026-12-10",
+  "worktree_branch": "m7.2/latency-late-data",
+  "code_head": "2e3df1659493819e79860ab609d855aa6a3afaba",
+  "environment_label": "M7 ephemeral VM, Spark container",
+  "docker_engine_version": "29.10.1",
+  "docker_compose_version": "5.8.1",
+  "spark_image_id": "sha256:c83191569db48810d367a7a92b962f0d8319e5b9f588b36376340cf3535640ba",
+  "command": "scripts/m7/run_fixture_tests_in_compose.sh",
+  "test_summary": {
+    "collected": 68,
+    "passed": 66,
+    "failed": 0,
+    "skipped": 2,
+    "skip_reason": "The live Compose integration modules are opt-in; the Spark/Delta unit and fixture tests ran in the container.",
+    "duration_seconds": 241.904
+  },
+  "warning": "Pytest could not create the cache under the read-only repo mount; the test run still exited 0.",
+  "raw_receipt_hashes": {
+    "junit_xml_sha256": "fe24eddc31ccd74e3820ae6fca76a5fdfdf6b61c2b45caec2a1bce8d1faaa046",
+    "console_log_sha256": "799f0f47f4d7bebe6a561d219bde8837dee09b26bc4b1a12f2267088b1353599"
+  },
+  "cloud_services_used": 0
+}

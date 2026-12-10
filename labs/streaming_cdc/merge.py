@@ -110,7 +110,7 @@ def _add_missing_delta_columns(spark: Any, target_path: str, source_df: Any) -> 
     from delta.tables import DeltaTable
 
     existing = {field.name for field in DeltaTable.forPath(spark, target_path).toDF().schema.fields}
-    reserved = {"op", "source_ts_ms"}
+    reserved = {"op"}
     missing = [field for field in source_df.schema.fields if field.name not in existing and field.name not in reserved]
     if not missing:
         return
@@ -167,7 +167,7 @@ def merge_order_changes(
         if last_batch is not None and last_batch >= batch_id:
             return False
 
-        source = prepared.drop("source_ts_ms") if "source_ts_ms" in prepared.columns else prepared
+        source = prepared
         from pyspark.sql import functions as F
 
         source = source.withColumn("is_deleted", F.col("op") == F.lit(OP_DELETE))
