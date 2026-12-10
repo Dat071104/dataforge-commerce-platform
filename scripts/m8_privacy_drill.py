@@ -385,6 +385,8 @@ def _ledger_entries(ledger_path: Path) -> list[dict[str, Any]]:
         if estimated_bytes < 0 or reserved_bytes < 0:
             raise M8CloudGuardError("M8 billed-bytes ledger byte values cannot be negative")
         if status in _LEDGER_PENDING_STATUSES:
+            if len(cells) == 6 and (billed_text != "PENDING" or reserved_bytes <= 0):
+                raise M8CloudGuardError("M8 pending ledger row must retain a positive reservation")
             if len(cells) == 5:
                 reserved_bytes = max(reserved_bytes, estimated_bytes)
             entries.append(
@@ -398,6 +400,8 @@ def _ledger_entries(ledger_path: Path) -> list[dict[str, Any]]:
                 }
             )
         elif status in _LEDGER_TERMINAL_STATUSES:
+            if len(cells) == 6 and reserved_bytes != 0:
+                raise M8CloudGuardError("M8 terminal ledger row cannot retain a reservation")
             try:
                 billed_bytes = int(billed_text)
             except ValueError as exc:
