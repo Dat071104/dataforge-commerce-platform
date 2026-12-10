@@ -14,7 +14,7 @@ Each run has a one-minute warm-up and a five-minute measurement window. It recor
 
 | Run | Target rate (events/s) | Max offsets | Trigger | Partitions | Actual rows/s | p50 ms | p95 ms | p99 ms | Lag p95 / max |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---|
-| Control, 200/s ([incomplete receipt](../evidence/m7/m72-control-200-r3-incomplete.json)) | 200 | 1,000 | 1 s | 3 | no complete result | — | — | — | drain timeout |
+| Control, 200/s ([incomplete receipt](../evidence/m7/m72-control-200-r3-incomplete.json)) | 200 | 1,000 | 1 s | 3 | no complete result | n/a | n/a | n/a | drain timeout |
 | Offset sweep, 50/s ([receipt](../evidence/m7/m72-offset-50-r1.json)) | 50 | 5,000 | 1 s | 3 | 50.0 | 33,311 | 47,863 | 52,363 | 3,000 / 3,475 |
 | Trigger sweep, 50/s ([receipt](../evidence/m7/m72-trigger-50-r1.json)) | 50 | 1,000 | 3 s | 3 | 50.0 | 112,509 | 128,323 | 131,656 | 6,542 / 6,815 |
 | Partition sweep, 50/s ([receipt](../evidence/m7/m72-partition-50-r1.json)) | 50 | 1,000 | 1 s | 6 | 50.0 | 87,238 | 104,486 | 108,986 | 5,211 / 5,511 |
@@ -23,6 +23,8 @@ Each run has a one-minute warm-up and a five-minute measurement window. It recor
 | Selected settings, 25/s ([receipt](../evidence/m7/m72-selected-25-r1.json)) | 25 | 5,000 | 1 s | 3 | 25.0 | 29,270 | 40,290 | 42,710 | 1,260 / 1,752 |
 
 The exact source rates, realized event counts, actual partition count, and measurements will be linked to JSON receipts in `docs/evidence/m7/`. The Week 8 CI unit job includes an explicit short smoke for latency/lag helpers, tuning configuration, and partition-target validation; CI is not used for primary performance numbers.
+
+![M7.2 p95 latency, Kafka lag, and selected-rate latency chart](streaming_latency.svg)
 
 ### Incomplete runs
 
@@ -48,8 +50,19 @@ The approved M7 ceiling is 12 VM-hours total across M7.2 and M7.3, with an eight
 
 ## Late-data watermark sweep
 
-The deterministic fixture first advances event time with an anchor, then submits unique events aged one, five, and twenty minutes. The sweep uses 0-, 2-, 10-, and 30-minute watermarks and records accepted rows, `numRowsDroppedByWatermark`, and the Spark progress receipt for each setting. Fixture results will be linked to `docs/evidence/m7/`. The two rows dropped by Week 8 T5 are specific to that existing fixture and are not a general drop rate.
+The deterministic fixture first advances event time with an anchor, then submits unique events aged one, five, and twenty minutes. The 0/2/10/30-minute sweep recorded accepted rows, `numRowsDroppedByWatermark`, and Spark progress for each setting in [`m72_late_data_sweep.json`](../evidence/m7/m72_late_data_sweep.json).
+
+| Watermark | Input rows | Kept | Dropped | Spark `numRowsDroppedByWatermark` |
+|---|---:|---:|---:|---:|
+| 0 minutes | 4 | 1 | 3 | 3 |
+| 2 minutes | 4 | 2 | 2 | 2 |
+| 10 minutes | 4 | 3 | 1 | 1 |
+| 30 minutes | 4 | 4 | 0 | 0 |
+
+The two rows dropped by Week 8 T5 are specific to that existing fixture and are not a general drop rate.
 
 ## Results and hardware
 
-The measured VM used E2 standard-4 (4 vCPU, 16 GiB RAM) and Debian 12. Week 8 Compose was capped at 5,376 MiB; the streaming Spark session used `local[2]` with a 1-GiB driver. The first M7 VM created on 2026-12-09 was deleted idle before code transfer and produced no measurements. Remaining sweep results, charts, and the cost ledger will be added from their receipts. No result is inferred from the hypotheses above.
+Among the complete 50 events/s comparisons, 5,000 max offsets, a 1-second trigger, and three partitions had the lowest p95 latency. The 25/s and 50/s selected-setting runs both drained and recorded their p50/p95/p99 and lag summaries. The 200/s control exceeded the 300-second drain deadline and has no complete percentiles.
+
+The measured VM used E2 standard-4 (4 vCPU, 16 GiB RAM) and Debian 12. Docker Engine was 29.10.1 with Compose 5.8.1; the stack used Kafka 7.9.11 and Spark 3.5.9 with Delta 3.3.3. Week 8 Compose was capped at 5,376 MiB; the streaming Spark session used `local[2]` with a 1-GiB driver. The first M7 VM created on 2026-12-09 was deleted idle before code transfer and produced no measurements. Actual VM-hours and cost will be finalized from the teardown timestamp and the pricing sources above.
