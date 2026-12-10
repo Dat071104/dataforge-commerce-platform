@@ -304,6 +304,7 @@ def apply_crash_harness(tmp_path, monkeypatch):
     from google.api_core.exceptions import NotFound
     from google.cloud import bigquery
 
+    from dataforge.privacy import bigquery_jobs
     from scripts import m8_restore_drill as runner
 
     class FixedDatetime(datetime):
@@ -340,6 +341,8 @@ def apply_crash_harness(tmp_path, monkeypatch):
     class Client:
         job = None
         submissions = 0
+        read_submissions = 0
+        jobs = {}
         def get_table(self, name):
             if name == source_ref:
                 return source
@@ -347,34 +350,51 @@ def apply_crash_harness(tmp_path, monkeypatch):
                 return destination
             raise NotFound("not present")
         def query(self, sql, **kwargs):
-            self.submissions += 1
-            assert self.submissions == 1 and sql.startswith("CREATE TABLE")
-            self.job = SimpleNamespace(
+            config = kwargs["job_config"]
+            if config.dry_run:
+                return SimpleNamespace(total_bytes_processed=1)
+            is_clone = sql.startswith("CREATE TABLE")
+            if is_clone:
+                self.submissions += 1
+                assert self.submissions == 1
+            else:
+                self.read_submissions += 1
+                assert self.read_submissions <= 2
+            job = SimpleNamespace(
                 job_id=kwargs["job_id"], state="DONE", error_result=None,
-                labels={"team": "dataforge", "phase": "m8", "purpose": "m8-restore"},
+                labels=dict(config.labels),
                 job_type="query", query=sql, created=parse("2026-12-10T08:20:23.132Z"),
-                started=parse("2026-12-10T08:20:23.421Z"), ended=parse("2026-12-10T08:20:24.194Z"),
-                total_bytes_billed=0, total_bytes_processed=0, result=lambda **kw: [],
+                started=parse("2026-12-10T08:20:23.421Z"),
+                ended=parse("2026-12-10T08:20:24.194Z" if is_clone else "2026-12-10T08:20:28.626Z"),
+                total_bytes_billed=0, total_bytes_processed=0,
+                result=lambda **kw: [] if is_clone else [{"row_count": 24, "multiset_sha256": "fixture-hash"}],
             )
-            return self.job
+            self.jobs[job.job_id] = job
+            if is_clone:
+                self.job = job
+            return job
         def get_job(self, job_id, **kwargs):
-            assert self.job is not None and job_id == self.job.job_id
-            return self.job
+            return self.jobs[job_id]
     client = Client()
-    parity = SimpleNamespace(job_id="parity", ended=parse("2026-12-10T08:20:28.626Z"))
     monkeypatch.setattr(runner, "datetime", FixedDatetime)
     monkeypatch.setattr(runner, "M8_FREEZE_PATH", manifest)
     monkeypatch.setattr(runner, "LEDGER_PATH", ledger)
     monkeypatch.setattr(runner, "RESTORE_RECEIPT_PATH", receipt_path)
     monkeypatch.setattr(runner, "_assert_outside_p3", lambda: 600000)
     monkeypatch.setattr(bigquery, "Client", lambda **kw: client)
-    monkeypatch.setattr(runner, "_reuse_recorded_read_query", lambda *a, **kw: (
-        [{"row_count": 24, "multiset_sha256": "fixture-hash"}], parity))
+    clock = SimpleNamespace(value=0.0)
+    def sleep(seconds):
+        clock.value += seconds
+    timing = {"drain_timeout_seconds": 2, "sleep_fn": sleep, "monotonic_fn": lambda: clock.value}
+    monkeypatch.setattr(runner, "settle_m8_query", lambda *a, **kw:
+                        bigquery_jobs.settle_m8_query(*a, **{**kw, **timing}))
+    monkeypatch.setattr(runner, "reconcile_m8_job", lambda *a, **kw:
+                        bigquery_jobs.reconcile_m8_job(*a, **{**kw, **timing}))
     return SimpleNamespace(runner=runner, client=client, receipt=receipt_path,
                            source=source_ref, destination=destination_ref, timestamp=source_time)
 
 
-@pytest.mark.parametrize("write_boundary", range(1, 6))
+@pytest.mark.parametrize("write_boundary", range(1, 10))
 def test_apply_resumes_after_each_receipt_write_boundary(apply_crash_harness, monkeypatch, write_boundary):
     h = apply_crash_harness
     original_write = h.runner._write_json
@@ -401,6 +421,7 @@ def test_apply_resumes_after_each_receipt_write_boundary(apply_crash_harness, mo
     receipt = h.runner._read_json(h.receipt)
     assert receipt["status"] == "RESTORED_AND_VERIFIED"
     assert h.client.submissions == 1
+    assert h.client.read_submissions == 2
     assert receipt["submitted_at_utc"] == "2026-12-10T08:20:23.132000Z"
     assert receipt["clone_started_at_utc"] == "2026-12-10T08:20:23.421000Z"
     assert receipt["clone_ended_at_utc"] == "2026-12-10T08:20:24.194000Z"
