@@ -65,8 +65,25 @@ def test_same_millisecond_delete_is_rejected_and_leaves_the_table_unchanged(spar
     _assert_unique_merge_keys(before)
 
 
-def test_same_millisecond_update_and_reinsert_are_rejected_without_partial_writes(spark, tmp_path):
-    target = str(tmp_path / "tie_update_reinsert")
+def test_same_millisecond_changed_update_is_rejected_without_partial_writes(spark, tmp_path):
+    target = str(tmp_path / "tie_update")
+    apply_changes_spark(spark, target, [[_event(op=OP_UPSERT, lsn=1, ts=1000)]])
+    before = _stored(spark, target)
+    hashes_before = _delta_row_hashes(spark, target)
+    commits_before = _commit_count(spark, target)
+
+    with pytest.raises(ValueError, match="must start after the current version"):
+        apply_changes_spark(
+            spark, target, [[_event(op=OP_UPSERT, lsn=2, ts=1000, segment="smb")]]
+        )
+
+    assert _stored(spark, target) == before
+    assert _delta_row_hashes(spark, target) == hashes_before
+    assert _commit_count(spark, target) == commits_before
+
+
+def test_same_millisecond_reinsert_is_rejected_without_partial_writes(spark, tmp_path):
+    target = str(tmp_path / "tie_reinsert")
     apply_changes_spark(
         spark,
         target,
@@ -117,14 +134,13 @@ def test_unknown_key_delete_then_insert_replays_to_identical_full_rows(spark, tm
 
 def test_conflicting_identity_after_the_replay_still_fails_closed(spark, tmp_path):
     target = str(tmp_path / "conflict")
-    apply_changes_spark(
-        spark,
-        target,
-        [
-            [_event(op=OP_DELETE, lsn=1, ts=1000)],
-            [_event(op=OP_UPSERT, lsn=2, ts=2000)],
-        ],
-    )
+    batches = [
+        [_event(op=OP_DELETE, lsn=1, ts=1000)],
+        [_event(op=OP_UPSERT, lsn=2, ts=2000)],
+    ]
+    apply_changes_spark(spark, target, batches)
+    for batch in batches:
+        apply_changes_spark(spark, target, [batch])
     before = _stored(spark, target)
 
     with pytest.raises(ValueError, match="conflicting payload"):

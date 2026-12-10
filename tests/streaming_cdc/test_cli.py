@@ -20,3 +20,14 @@ def test_startup_log_redaction_removes_local_passwords(tmp_path, monkeypatch):
     assert "local-password-value" not in redacted
     assert "local-token-value" not in redacted
     assert redacted == "password=[REDACTED] token=[REDACTED]"
+
+
+def test_docker_lock_path_is_portable_and_can_be_shared(tmp_path, monkeypatch):
+    configured = tmp_path / "shared-docker-lock"
+    monkeypatch.setenv("DATAFORGE_W8_DOCKER_LOCK", str(configured))
+
+    assert cli._docker_lock_path() == configured
+
+    monkeypatch.delenv("DATAFORGE_W8_DOCKER_LOCK")
+    default = cli._docker_lock_path()
+    assert default.name == "dataforge-w8-docker.lock"
