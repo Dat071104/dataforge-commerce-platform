@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "run_id": "m72-control-200-r3",
+  "status": "incomplete",
+  "workload": {
+    "target_events_per_second": 200,
+    "warmup_seconds": 60,
+    "measurement_seconds": 300,
+    "max_offsets_per_trigger": 1000,
+    "trigger_interval": "1 second",
+    "topic_partition_count": 3
+  },
+  "failure": {
+    "class": "TimeoutError",
+    "message": "Spark did not catch up to Kafka offsets before the 300-second drain timeout",
+    "final_latency_receipt_created": false,
+    "consumer_lag_summary_created": false
+  },
+  "partial_visibility": {
+    "rows": 28956,
+    "raw_file_sha256": "4a84ba3abc94957ea8788e07370e654b22b0a03d53691e48611ac3e3b2ad2245"
+  },
+  "run_log_sha256": "34eda72c1e75c59aa1b363c07b19f75581bd3d890f0d8ceb33137743e1a2ed0a",
+  "interpretation": "Partial visibility samples are diagnostic only; they are not a complete latency or throughput result."
+}

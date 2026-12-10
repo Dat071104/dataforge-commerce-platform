@@ -1,0 +1,1119 @@
+{
+  "fixture": [
+    {
+      "event_time": "2026-12-01T12:00:00+00:00",
+      "order_id": "watermark-anchor",
+      "source_lsn": 1,
+      "transaction_order": 1
+    },
+    {
+      "event_time": "2026-12-01T11:59:00+00:00",
+      "order_id": "watermark-late-1m",
+      "source_lsn": 2,
+      "transaction_order": 1
+    },
+    {
+      "event_time": "2026-12-01T11:55:00+00:00",
+      "order_id": "watermark-late-5m",
+      "source_lsn": 3,
+      "transaction_order": 1
+    },
+    {
+      "event_time": "2026-12-01T11:40:00+00:00",
+      "order_id": "watermark-late-20m",
+      "source_lsn": 4,
+      "transaction_order": 1
+    }
+  ],
+  "fixture_description": "one event-time anchor followed by unique events aged 1, 5, and 20 minutes",
+  "historical_note": "Week 8 T5's two dropped rows are specific to its own fixture.",
+  "results": [
+    {
+      "accepted_order_ids": [
+        "watermark-anchor"
+      ],
+      "expected_rows_kept": 1,
+      "input_rows": 4,
+      "progress": [
+        {
+          "batchId": 1,
+          "durationMs": {
+            "addBatch": 375,
+            "commitOffsets": 57,
+            "getBatch": 1,
+            "latestOffset": 6,
+            "queryPlanning": 27,
+            "triggerExecution": 539,
+            "walCommit": 56
+          },
+          "eventTime": {
+            "watermark": "2026-12-01T12:00:00.000Z"
+          },
+          "id": "1114754d-9e49-4392-ae04-b96fc23743d5",
+          "inputRowsPerSecond": 0.0,
+          "name": "watermark_sweep_0_minutes",
+          "numInputRows": 0,
+          "processedRowsPerSecond": 0.0,
+          "runId": "3583540e-33e9-4bf5-b1c6-feafedc20e31",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/0_minutes/input]",
+              "endOffset": {
+                "logOffset": 0
+              },
+              "inputRowsPerSecond": 0.0,
+              "latestOffset": null,
+              "numInputRows": 0,
+              "processedRowsPerSecond": 0.0,
+              "startOffset": {
+                "logOffset": 0
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 29,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 188,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 2,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 240
+              },
+              "memoryUsedBytes": 1136,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 1,
+              "numRowsTotal": 0,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:42.212Z"
+        },
+        {
+          "batchId": 2,
+          "durationMs": {
+            "addBatch": 377,
+            "commitOffsets": 60,
+            "getBatch": 25,
+            "latestOffset": 67,
+            "queryPlanning": 27,
+            "triggerExecution": 622,
+            "walCommit": 56
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:59:00.000Z",
+            "max": "2026-12-01T11:59:00.000Z",
+            "min": "2026-12-01T11:59:00.000Z",
+            "watermark": "2026-12-01T12:00:00.000Z"
+          },
+          "id": "1114754d-9e49-4392-ae04-b96fc23743d5",
+          "inputRowsPerSecond": 22.72727272727273,
+          "name": "watermark_sweep_0_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 1.607717041800643,
+          "runId": "3583540e-33e9-4bf5-b1c6-feafedc20e31",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/0_minutes/input]",
+              "endOffset": {
+                "logOffset": 1
+              },
+              "inputRowsPerSecond": 22.72727272727273,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 1.607717041800643,
+              "startOffset": {
+                "logOffset": 0
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 160,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 4,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 240
+              },
+              "memoryUsedBytes": 896,
+              "numRowsDroppedByWatermark": 1,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 0,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:42.801Z"
+        },
+        {
+          "batchId": 3,
+          "durationMs": {
+            "addBatch": 361,
+            "commitOffsets": 59,
+            "getBatch": 22,
+            "latestOffset": 58,
+            "queryPlanning": 24,
+            "triggerExecution": 589,
+            "walCommit": 57
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:55:00.000Z",
+            "max": "2026-12-01T11:55:00.000Z",
+            "min": "2026-12-01T11:55:00.000Z",
+            "watermark": "2026-12-01T12:00:00.000Z"
+          },
+          "id": "1114754d-9e49-4392-ae04-b96fc23743d5",
+          "inputRowsPerSecond": 13.88888888888889,
+          "name": "watermark_sweep_0_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 1.697792869269949,
+          "runId": "3583540e-33e9-4bf5-b1c6-feafedc20e31",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/0_minutes/input]",
+              "endOffset": {
+                "logOffset": 2
+              },
+              "inputRowsPerSecond": 13.88888888888889,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 1.697792869269949,
+              "startOffset": {
+                "logOffset": 1
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 180,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 6,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 240
+              },
+              "memoryUsedBytes": 896,
+              "numRowsDroppedByWatermark": 1,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 0,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:43.500Z"
+        },
+        {
+          "batchId": 4,
+          "durationMs": {
+            "addBatch": 395,
+            "commitOffsets": 65,
+            "getBatch": 20,
+            "latestOffset": 64,
+            "queryPlanning": 27,
+            "triggerExecution": 630,
+            "walCommit": 51
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:40:00.000Z",
+            "max": "2026-12-01T11:40:00.000Z",
+            "min": "2026-12-01T11:40:00.000Z",
+            "watermark": "2026-12-01T12:00:00.000Z"
+          },
+          "id": "1114754d-9e49-4392-ae04-b96fc23743d5",
+          "inputRowsPerSecond": 43.47826086956522,
+          "name": "watermark_sweep_0_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 1.5873015873015872,
+          "runId": "3583540e-33e9-4bf5-b1c6-feafedc20e31",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/0_minutes/input]",
+              "endOffset": {
+                "logOffset": 3
+              },
+              "inputRowsPerSecond": 43.47826086956522,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 1.5873015873015872,
+              "startOffset": {
+                "logOffset": 2
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 203,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 8,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 240
+              },
+              "memoryUsedBytes": 896,
+              "numRowsDroppedByWatermark": 1,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 0,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:44.118Z"
+        }
+      ],
+      "rows_dropped": 3,
+      "rows_kept": 1,
+      "state_operator_rows_dropped_by_watermark": 3,
+      "watermark": "0 minutes"
+    },
+    {
+      "accepted_order_ids": [
+        "watermark-anchor",
+        "watermark-late-1m"
+      ],
+      "expected_rows_kept": 2,
+      "input_rows": 4,
+      "progress": [
+        {
+          "batchId": 1,
+          "durationMs": {
+            "addBatch": 285,
+            "commitOffsets": 53,
+            "getBatch": 1,
+            "latestOffset": 5,
+            "queryPlanning": 14,
+            "triggerExecution": 412,
+            "walCommit": 49
+          },
+          "eventTime": {
+            "watermark": "2026-12-01T11:58:00.000Z"
+          },
+          "id": "af89735e-adec-4a53-96c7-8436b83a65e1",
+          "inputRowsPerSecond": 0.0,
+          "name": "watermark_sweep_2_minutes",
+          "numInputRows": 0,
+          "processedRowsPerSecond": 0.0,
+          "runId": "b1017919-9f07-4727-96c7-762a390ed4aa",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/2_minutes/input]",
+              "endOffset": {
+                "logOffset": 0
+              },
+              "inputRowsPerSecond": 0.0,
+              "latestOffset": null,
+              "numInputRows": 0,
+              "processedRowsPerSecond": 0.0,
+              "startOffset": {
+                "logOffset": 0
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 236,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 2,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 448
+              },
+              "memoryUsedBytes": 1168,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 1,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:45.549Z"
+        },
+        {
+          "batchId": 2,
+          "durationMs": {
+            "addBatch": 284,
+            "commitOffsets": 97,
+            "getBatch": 15,
+            "latestOffset": 47,
+            "queryPlanning": 13,
+            "triggerExecution": 505,
+            "walCommit": 43
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:59:00.000Z",
+            "max": "2026-12-01T11:59:00.000Z",
+            "min": "2026-12-01T11:59:00.000Z",
+            "watermark": "2026-12-01T11:58:00.000Z"
+          },
+          "id": "af89735e-adec-4a53-96c7-8436b83a65e1",
+          "inputRowsPerSecond": 28.57142857142857,
+          "name": "watermark_sweep_2_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 1.976284584980237,
+          "runId": "b1017919-9f07-4727-96c7-762a390ed4aa",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/2_minutes/input]",
+              "endOffset": {
+                "logOffset": 1
+              },
+              "inputRowsPerSecond": 28.57142857142857,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 1.976284584980237,
+              "startOffset": {
+                "logOffset": 0
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 16,
+              "commitTimeMs": 132,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 4,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 672
+              },
+              "memoryUsedBytes": 1360,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 2,
+              "numRowsUpdated": 1,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:46.000Z"
+        },
+        {
+          "batchId": 3,
+          "durationMs": {
+            "addBatch": 421,
+            "commitOffsets": 49,
+            "getBatch": 14,
+            "latestOffset": 54,
+            "queryPlanning": 19,
+            "triggerExecution": 606,
+            "walCommit": 44
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:55:00.000Z",
+            "max": "2026-12-01T11:55:00.000Z",
+            "min": "2026-12-01T11:55:00.000Z",
+            "watermark": "2026-12-01T11:58:00.000Z"
+          },
+          "id": "af89735e-adec-4a53-96c7-8436b83a65e1",
+          "inputRowsPerSecond": 11.235955056179776,
+          "name": "watermark_sweep_2_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 1.6501650165016502,
+          "runId": "b1017919-9f07-4727-96c7-762a390ed4aa",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/2_minutes/input]",
+              "endOffset": {
+                "logOffset": 2
+              },
+              "inputRowsPerSecond": 11.235955056179776,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 1.6501650165016502,
+              "startOffset": {
+                "logOffset": 1
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 1,
+              "commitTimeMs": 275,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 6,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 688
+              },
+              "memoryUsedBytes": 1416,
+              "numRowsDroppedByWatermark": 1,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 2,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:46.600Z"
+        },
+        {
+          "batchId": 4,
+          "durationMs": {
+            "addBatch": 244,
+            "commitOffsets": 44,
+            "getBatch": 15,
+            "latestOffset": 48,
+            "queryPlanning": 17,
+            "triggerExecution": 414,
+            "walCommit": 42
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:40:00.000Z",
+            "max": "2026-12-01T11:40:00.000Z",
+            "min": "2026-12-01T11:40:00.000Z",
+            "watermark": "2026-12-01T11:58:00.000Z"
+          },
+          "id": "af89735e-adec-4a53-96c7-8436b83a65e1",
+          "inputRowsPerSecond": 11.11111111111111,
+          "name": "watermark_sweep_2_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 2.4154589371980677,
+          "runId": "b1017919-9f07-4727-96c7-762a390ed4aa",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/2_minutes/input]",
+              "endOffset": {
+                "logOffset": 3
+              },
+              "inputRowsPerSecond": 11.11111111111111,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 2.4154589371980677,
+              "startOffset": {
+                "logOffset": 2
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 112,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 8,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 688
+              },
+              "memoryUsedBytes": 1432,
+              "numRowsDroppedByWatermark": 1,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 2,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:47.300Z"
+        }
+      ],
+      "rows_dropped": 2,
+      "rows_kept": 2,
+      "state_operator_rows_dropped_by_watermark": 2,
+      "watermark": "2 minutes"
+    },
+    {
+      "accepted_order_ids": [
+        "watermark-anchor",
+        "watermark-late-1m",
+        "watermark-late-5m"
+      ],
+      "expected_rows_kept": 3,
+      "input_rows": 4,
+      "progress": [
+        {
+          "batchId": 1,
+          "durationMs": {
+            "addBatch": 179,
+            "commitOffsets": 60,
+            "getBatch": 0,
+            "latestOffset": 4,
+            "queryPlanning": 10,
+            "triggerExecution": 307,
+            "walCommit": 50
+          },
+          "eventTime": {
+            "watermark": "2026-12-01T11:50:00.000Z"
+          },
+          "id": "10721942-20a0-4cc6-89a0-f3058f8c3baa",
+          "inputRowsPerSecond": 0.0,
+          "name": "watermark_sweep_10_minutes",
+          "numInputRows": 0,
+          "processedRowsPerSecond": 0.0,
+          "runId": "3396887d-efd4-43fe-a349-aed20c87f390",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/10_minutes/input]",
+              "endOffset": {
+                "logOffset": 0
+              },
+              "inputRowsPerSecond": 0.0,
+              "latestOffset": null,
+              "numInputRows": 0,
+              "processedRowsPerSecond": 0.0,
+              "startOffset": {
+                "logOffset": 0
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 119,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 2,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 448
+              },
+              "memoryUsedBytes": 1168,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 1,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:48.375Z"
+        },
+        {
+          "batchId": 2,
+          "durationMs": {
+            "addBatch": 269,
+            "commitOffsets": 43,
+            "getBatch": 20,
+            "latestOffset": 49,
+            "queryPlanning": 17,
+            "triggerExecution": 445,
+            "walCommit": 45
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:59:00.000Z",
+            "max": "2026-12-01T11:59:00.000Z",
+            "min": "2026-12-01T11:59:00.000Z",
+            "watermark": "2026-12-01T11:50:00.000Z"
+          },
+          "id": "10721942-20a0-4cc6-89a0-f3058f8c3baa",
+          "inputRowsPerSecond": 55.55555555555556,
+          "name": "watermark_sweep_10_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 2.242152466367713,
+          "runId": "3396887d-efd4-43fe-a349-aed20c87f390",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/10_minutes/input]",
+              "endOffset": {
+                "logOffset": 1
+              },
+              "inputRowsPerSecond": 55.55555555555556,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 2.242152466367713,
+              "startOffset": {
+                "logOffset": 0
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 17,
+              "commitTimeMs": 129,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 4,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 672
+              },
+              "memoryUsedBytes": 1360,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 2,
+              "numRowsUpdated": 1,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:48.703Z"
+        },
+        {
+          "batchId": 3,
+          "durationMs": {
+            "addBatch": 259,
+            "commitOffsets": 58,
+            "getBatch": 13,
+            "latestOffset": 46,
+            "queryPlanning": 15,
+            "triggerExecution": 438,
+            "walCommit": 43
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:55:00.000Z",
+            "max": "2026-12-01T11:55:00.000Z",
+            "min": "2026-12-01T11:55:00.000Z",
+            "watermark": "2026-12-01T11:50:00.000Z"
+          },
+          "id": "10721942-20a0-4cc6-89a0-f3058f8c3baa",
+          "inputRowsPerSecond": 20.833333333333332,
+          "name": "watermark_sweep_10_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 2.2831050228310503,
+          "runId": "3396887d-efd4-43fe-a349-aed20c87f390",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/10_minutes/input]",
+              "endOffset": {
+                "logOffset": 2
+              },
+              "inputRowsPerSecond": 20.833333333333332,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 2.2831050228310503,
+              "startOffset": {
+                "logOffset": 1
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 25,
+              "commitTimeMs": 123,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 6,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 904
+              },
+              "memoryUsedBytes": 1632,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 3,
+              "numRowsUpdated": 1,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:49.200Z"
+        },
+        {
+          "batchId": 4,
+          "durationMs": {
+            "addBatch": 200,
+            "commitOffsets": 44,
+            "getBatch": 11,
+            "latestOffset": 45,
+            "queryPlanning": 13,
+            "triggerExecution": 357,
+            "walCommit": 41
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:40:00.000Z",
+            "max": "2026-12-01T11:40:00.000Z",
+            "min": "2026-12-01T11:40:00.000Z",
+            "watermark": "2026-12-01T11:50:00.000Z"
+          },
+          "id": "10721942-20a0-4cc6-89a0-f3058f8c3baa",
+          "inputRowsPerSecond": 16.949152542372882,
+          "name": "watermark_sweep_10_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 2.801120448179272,
+          "runId": "3396887d-efd4-43fe-a349-aed20c87f390",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/10_minutes/input]",
+              "endOffset": {
+                "logOffset": 3
+              },
+              "inputRowsPerSecond": 16.949152542372882,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 2.801120448179272,
+              "startOffset": {
+                "logOffset": 2
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 92,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 8,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 936
+              },
+              "memoryUsedBytes": 1712,
+              "numRowsDroppedByWatermark": 1,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 3,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:49.700Z"
+        }
+      ],
+      "rows_dropped": 1,
+      "rows_kept": 3,
+      "state_operator_rows_dropped_by_watermark": 1,
+      "watermark": "10 minutes"
+    },
+    {
+      "accepted_order_ids": [
+        "watermark-anchor",
+        "watermark-late-1m",
+        "watermark-late-20m",
+        "watermark-late-5m"
+      ],
+      "expected_rows_kept": 4,
+      "input_rows": 4,
+      "progress": [
+        {
+          "batchId": 1,
+          "durationMs": {
+            "addBatch": 184,
+            "commitOffsets": 51,
+            "getBatch": 0,
+            "latestOffset": 3,
+            "queryPlanning": 10,
+            "triggerExecution": 295,
+            "walCommit": 44
+          },
+          "eventTime": {
+            "watermark": "2026-12-01T11:30:00.000Z"
+          },
+          "id": "bc13a878-c8e1-4067-ad42-4aa46152ed13",
+          "inputRowsPerSecond": 0.0,
+          "name": "watermark_sweep_30_minutes",
+          "numInputRows": 0,
+          "processedRowsPerSecond": 0.0,
+          "runId": "98af9469-5aff-4f7a-8ca9-4de0f80e3e94",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/30_minutes/input]",
+              "endOffset": {
+                "logOffset": 0
+              },
+              "inputRowsPerSecond": 0.0,
+              "latestOffset": null,
+              "numInputRows": 0,
+              "processedRowsPerSecond": 0.0,
+              "startOffset": {
+                "logOffset": 0
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 0,
+              "commitTimeMs": 119,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 2,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 448
+              },
+              "memoryUsedBytes": 1168,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 1,
+              "numRowsUpdated": 0,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:50.633Z"
+        },
+        {
+          "batchId": 2,
+          "durationMs": {
+            "addBatch": 213,
+            "commitOffsets": 41,
+            "getBatch": 12,
+            "latestOffset": 45,
+            "queryPlanning": 14,
+            "triggerExecution": 371,
+            "walCommit": 42
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:59:00.000Z",
+            "max": "2026-12-01T11:59:00.000Z",
+            "min": "2026-12-01T11:59:00.000Z",
+            "watermark": "2026-12-01T11:30:00.000Z"
+          },
+          "id": "bc13a878-c8e1-4067-ad42-4aa46152ed13",
+          "inputRowsPerSecond": 14.285714285714285,
+          "name": "watermark_sweep_30_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 2.6954177897574123,
+          "runId": "98af9469-5aff-4f7a-8ca9-4de0f80e3e94",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/30_minutes/input]",
+              "endOffset": {
+                "logOffset": 1
+              },
+              "inputRowsPerSecond": 14.285714285714285,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 2.6954177897574123,
+              "startOffset": {
+                "logOffset": 0
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 11,
+              "commitTimeMs": 103,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 4,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 672
+              },
+              "memoryUsedBytes": 1360,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 2,
+              "numRowsUpdated": 1,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:51.000Z"
+        },
+        {
+          "batchId": 3,
+          "durationMs": {
+            "addBatch": 232,
+            "commitOffsets": 40,
+            "getBatch": 10,
+            "latestOffset": 47,
+            "queryPlanning": 13,
+            "triggerExecution": 387,
+            "walCommit": 43
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:55:00.000Z",
+            "max": "2026-12-01T11:55:00.000Z",
+            "min": "2026-12-01T11:55:00.000Z",
+            "watermark": "2026-12-01T11:30:00.000Z"
+          },
+          "id": "bc13a878-c8e1-4067-ad42-4aa46152ed13",
+          "inputRowsPerSecond": 38.46153846153846,
+          "name": "watermark_sweep_30_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 2.5839793281653747,
+          "runId": "98af9469-5aff-4f7a-8ca9-4de0f80e3e94",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/30_minutes/input]",
+              "endOffset": {
+                "logOffset": 2
+              },
+              "inputRowsPerSecond": 38.46153846153846,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 2.5839793281653747,
+              "startOffset": {
+                "logOffset": 1
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 24,
+              "commitTimeMs": 126,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 6,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 904
+              },
+              "memoryUsedBytes": 1632,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 3,
+              "numRowsUpdated": 1,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:51.400Z"
+        },
+        {
+          "batchId": 4,
+          "durationMs": {
+            "addBatch": 220,
+            "commitOffsets": 54,
+            "getBatch": 12,
+            "latestOffset": 45,
+            "queryPlanning": 13,
+            "triggerExecution": 387,
+            "walCommit": 41
+          },
+          "eventTime": {
+            "avg": "2026-12-01T11:40:00.000Z",
+            "max": "2026-12-01T11:40:00.000Z",
+            "min": "2026-12-01T11:40:00.000Z",
+            "watermark": "2026-12-01T11:30:00.000Z"
+          },
+          "id": "bc13a878-c8e1-4067-ad42-4aa46152ed13",
+          "inputRowsPerSecond": 62.5,
+          "name": "watermark_sweep_30_minutes",
+          "numInputRows": 1,
+          "processedRowsPerSecond": 2.5839793281653747,
+          "runId": "98af9469-5aff-4f7a-8ca9-4de0f80e3e94",
+          "sink": {
+            "description": "ForeachBatchSink",
+            "numOutputRows": -1
+          },
+          "sources": [
+            {
+              "description": "FileStreamSource[file:/workspace/labs/streaming_cdc/_state/m72-late-data-run1/30_minutes/input]",
+              "endOffset": {
+                "logOffset": 3
+              },
+              "inputRowsPerSecond": 62.5,
+              "latestOffset": null,
+              "numInputRows": 1,
+              "processedRowsPerSecond": 2.5839793281653747,
+              "startOffset": {
+                "logOffset": 2
+              }
+            }
+          ],
+          "stateOperators": [
+            {
+              "allRemovalsTimeMs": 0,
+              "allUpdatesTimeMs": 18,
+              "commitTimeMs": 147,
+              "customMetrics": {
+                "loadedMapCacheHitCount": 8,
+                "loadedMapCacheMissCount": 0,
+                "numDroppedDuplicateRows": 0,
+                "stateOnCurrentVersionSizeBytes": 1152
+              },
+              "memoryUsedBytes": 1928,
+              "numRowsDroppedByWatermark": 0,
+              "numRowsRemoved": 0,
+              "numRowsTotal": 4,
+              "numRowsUpdated": 1,
+              "numShufflePartitions": 2,
+              "numStateStoreInstances": 2,
+              "operatorName": "dedupeWithinWatermark"
+            }
+          ],
+          "timestamp": "2026-12-10T07:45:51.806Z"
+        }
+      ],
+      "rows_dropped": 0,
+      "rows_kept": 4,
+      "state_operator_rows_dropped_by_watermark": 0,
+      "watermark": "30 minutes"
+    }
+  ],
+  "schema_version": 1
+}

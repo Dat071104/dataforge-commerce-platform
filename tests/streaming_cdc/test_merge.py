@@ -9,6 +9,7 @@ pytest.importorskip("pyspark", reason="Week 8 CI installs the lane's Spark test 
 from pyspark.sql.types import DecimalType, LongType, StringType, StructField, StructType
 
 from labs.streaming_cdc.envelopes import decode_debezium_envelope, to_order_change_row
+from labs.streaming_cdc.latency import record_silver_batch_visibility
 from labs.streaming_cdc.merge import (
     build_merge_condition,
     build_newer_version_condition,
@@ -185,3 +186,45 @@ def test_decoded_delete_flows_through_shared_operation_into_soft_delete(spark, t
     assert stored.order_id == "ord-decoded-delete"
     assert stored.is_deleted is True
     assert spark.table("silver_orders_cdc_current").count() == 0
+
+
+def test_delta_sink_preserves_debezium_source_commit_timestamp(spark, tmp_path):
+    schema = StructType(
+        [
+            StructField("order_id", StringType(), False),
+            StructField("status", StringType(), True),
+            StructField("order_net_amount", DecimalType(18, 2), True),
+            StructField("source_lsn", LongType(), True),
+            StructField("transaction_order", LongType(), True),
+            StructField("source_ts_ms", LongType(), True),
+            StructField("op", StringType(), False),
+        ]
+    )
+    source_ts_ms = 1_765_000_000_000
+    order_id = "latency-run-001"
+    batch = spark.createDataFrame(
+        [(order_id, "created", Decimal("1.00"), 9001, 2, source_ts_ms, OP_UPSERT)],
+        schema,
+    )
+    target = tmp_path / "silver-with-source-time"
+    assert merge_order_changes(batch, target, batch_id=0, transaction_app_id="latency-query")
+
+    stored = spark.read.format("delta").load(str(target)).first()
+    assert stored.source_ts_ms == source_ts_ms
+
+    receipt_path = tmp_path / "latency-samples.jsonl"
+    assert (
+        record_silver_batch_visibility(
+            batch,
+            silver_path=target,
+            order_prefix="latency-run-",
+            receipt_path=receipt_path,
+        )
+        == 1
+    )
+    import json
+
+    sample = json.loads(receipt_path.read_text(encoding="utf-8").strip())
+    assert sample["order_id"] == order_id
+    assert sample["source_commit_ts_ms"] == source_ts_ms
+    assert sample["visible_at_ms"] >= sample["source_commit_ts_ms"]
