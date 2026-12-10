@@ -170,7 +170,8 @@ def _submit_settled(client: Any, *, sql: str, config: Any, purpose: str, locatio
                     estimated: int, clone: bool = False) -> tuple[list[Any], Any]:
     _require_no_pending_jobs(LEDGER_PATH)
     timeout_ms = _assert_outside_p3()
-    if timeout_ms < 90000:
+    # Reserve time for the lost-response lookup, final polling, and bounded RPCs.
+    if timeout_ms < 165000:
         raise RestoreDrillError("insufficient time before P3 for submission and settlement")
     reservation = int(config.maximum_bytes_billed)
     job_id = "m8_" + uuid4().hex
@@ -192,7 +193,7 @@ def _submit_settled(client: Any, *, sql: str, config: Any, purpose: str, locatio
         if job is not None:
             _save_job_record(job, purpose, record["status"])
     result = settle_m8_query(_BoundedClient(client), sql=sql, job_config=config, job_id=job_id, location=location,
-                             result_timeout_seconds=max(1, min(int(config.job_timeout_ms), timeout_ms - 65000) // 1000),
+                             result_timeout_seconds=max(1, min(int(config.job_timeout_ms), timeout_ms - 140000) // 1000),
                              reserved_bytes=reservation, drain_timeout_seconds=60, on_status=persist)
     if result.status != TERMINAL_SUCCESS or result.job is None:
         raise RestoreDrillError("M8 job not settled successfully; reservation retained if unknown")
