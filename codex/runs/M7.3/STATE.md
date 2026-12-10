@@ -1,11 +1,11 @@
 # M7.3 state
 
 batch: RUN_M7
-current: M7.3 / Pub/Sub emulator retry after cleanup-fix fixture passed
-attempt: 1/3
-last: PASS - M7.3 fixture suite on cleanup-fix head `4d818ec` collected 63 tests: 61 passed, 2 skipped, 0 failed in 233.615 seconds. JUnit SHA256 `a983f2173f279835a51c62649bd034b44353d0a443fb800301067bf942a1a01d`; console log SHA256 `89789818a59b07d170e721b9d62587f39b96b2f498530226174eee183898b9a2`. Sanitized fixture summary updated; `PublisherClient.close()` removal is covered by this refreshed suite.
+current: M7.3 / final gates, PR retry, cost, and teardown
+attempt: 3/3
+last: PASS - Kafka semantics, Protobuf compatibility, and Pub/Sub emulator live labs all produced verified receipts. Pub/Sub receipt SHA256 `2de4e1fd7b70ceb494341f9cb6046c8325257c6c491e520abc60f4991e45a50c` verifies five ordered messages, 10-second ack-deadline redelivery, and DLQ forwarding after five attempts; all five mapping rows carry the emulator label. Cleanup-fixed fixture suite: 61 passed, 2 opt-in skips, 0 failed. W8-02 is MET; W8-01 remains PARTIAL pending owner laptop receipt. Sheet-07 P1-P4 remain unverified because the workbook is unavailable. Local gates are being finalized; GitHub operations remain parked after port-443 failures.
 parked: OWNER_ITEM C-R2 laptop receipt remains pending the owner's laptop run.
-next: retry the isolated Pub/Sub emulator on the verified `4d818ec` head. If successful, record receipt and update W8 coverage, then run final gates and teardown the VM and firewall rules with proof. Retry GitHub only after network recovery.
+next: complete final full gates/link checks, try plain-git fetch/push/PR/CI if network is restored, otherwise send handoffs with PR/CI parked. Then delete the VM and firewall rules, verify project ssh-keys hash unchanged and resources empty, compute actual usage/cost, record teardown proof, and end turn. Controller review/report/STATUS remain orchestrator-owned.
 
 PR: not created; base `main`
-cloud: VM `m7-stream-20261210` running since 10:23 ICT; no stack active; two approved firewall rules remain. At 16:28 ICT, cumulative usage is about 6.22/12 VM-hours including prior 0.13; budget 2/4. TTL expires 18:23 ICT, leaving about 1h55m. Final cost/teardown pending.
+cloud: VM `m7-stream-20261210` running since 10:23 ICT; M7 Compose/emulator containers are down; two approved firewall rules remain. At 16:40 ICT cumulative use is about 6.41/12 VM-hours including prior 0.13; estimate about $0.94 using recorded E2/disk/IP rates. TTL is 18:23 ICT; 2/4 VM slots used. Delete and verify before TTL.
