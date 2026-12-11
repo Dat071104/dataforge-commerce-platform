@@ -1,0 +1,6 @@
+{
+  "required": ["id", "scope", "requirement", "status", "evidence", "remaining_gap", "source_revision", "human_override"],
+  "scopes": ["syllabus", "goal", "deliverable", "checkpoint", "later_scope"],
+  "statuses": ["MET", "PARTIAL", "NOT_RUN", "MENTOR_CONFIRMATION_PENDING", "OUT_OF_SCOPE"],
+  "syllabus_count": 57
+}
