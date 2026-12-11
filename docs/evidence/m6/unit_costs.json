@@ -1,0 +1,16 @@
+{
+  "status": "ESTIMATE_NOT_INVOICE",
+  "observed_ict": "2026-12-11",
+  "soak": {
+    "D0": {"date": "2026-12-10", "status": "SUCCESS", "metadata_billed_bytes": 262144000, "matched_jobs": 19, "matched_phase_m5_jobs": 0, "matched_non_script_billed_bytes": 178257920, "matched_slot_ms": 41871, "run_execution_proxy_seconds": 128.529, "subtotal_usd": 0.555478},
+    "D1": {"date": "2026-12-11", "status": "SUCCESS", "metadata_billed_bytes": 262144000, "matched_jobs": 19, "matched_phase_m5_jobs": 0, "matched_non_script_billed_bytes": 178257920, "matched_slot_ms": 35417, "run_execution_proxy_seconds": 104.938, "subtotal_usd": 0.555007},
+    "later_days": "pending",
+    "formula": "3*0.06701142 + 60*0.10*24/730 + 24*0.0064 + matched_bytes/2^40*6.25 + execution_proxy_seconds*(0.000018+0.000002)",
+    "limitations": "Metadata job IDs, not phase label, link jobs; SCRIPT parents excluded. VM, storage, NAT and Cloud Run use proxies. Unmatched work, traffic and other services excluded."
+  },
+  "m4_backfill": {"partitions": 30, "rows": 2827, "script_parent_billed_bytes": 3774873600, "query_usd": 0.021458},
+  "m6_spark": {"median_seconds": 12.760, "input_rows": 20222836, "per_million_usd": 0.0000730452},
+  "m6_bq": {"experiment_billed_bytes": 63208161280, "source_rows": 20202632, "per_million_usd": 0.017784653},
+  "m6_3_queries": {"successful_jobs": 3, "failed_parse_jobs": 1, "billed_bytes": 73400320, "usd": 0.000417233, "prior_m6_billed_bytes": 63208161280, "cumulative_billed_bytes": 63281561600, "cap_bytes": 214748364800},
+  "prices_and_sources": "See unit_costs.md for dated official price citations, formulas and limitations."
+}
