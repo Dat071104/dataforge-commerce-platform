@@ -1,0 +1,6 @@
+{
+  "python": "3.11.9",
+  "node": "24.22.1",
+  "artifact_tool": "2.8.134",
+  "pdf_backend": "Word COM ExportAsFixedFormat"
+}
