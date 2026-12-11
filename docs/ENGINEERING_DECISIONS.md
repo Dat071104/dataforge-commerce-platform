@@ -1,83 +1,58 @@
 # Engineering decisions
 
-AUTHOR REVIEW REQUIRED
+These records describe technical decisions and their evidence. Owner review remains pending.
 
-This is an AI-assisted first-person draft assembled from repository files and retained CI or receipt evidence. The author must review the wording before presenting it as personal reflection. This document is not mentor approval, an independent review, or a course-completion record.
+The [earlier narrative](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md) remains available as dated repository history.
 
-## Decisions I can defend from the repository
+- [ADR-0001: Commit Terraform provider lockfiles for every root](adr/0001-terraform-provider-lockfiles.md)
+- [ADR-0002: Use the existing Week 9 Terraform state prefix](adr/0002-week9-dataops-state-prefix.md)
+- [ADR-0003: Require explicit HTTP source rate limits](adr/0003-http-source-rate-limits.md)
+- [ADR-0004: Keep the standalone developer lock on Python 3.11](adr/0004-requirements-dev-lock.md)
+- [ADR-0005: Define a deterministic CDC reference dedupe contract](adr/0005-cdc-reference-dedupe.md)
+- [ADR-0006: Keep generator v2 separate and freeze the small profile](adr/0006-generator-v2-separate-package.md)
+- [ADR-0007: Keep delivery anomalies additive to the legacy schema](adr/0007-generator-anomalies-and-legacy-compatibility.md)
+- [ADR-0008: Meet the hot-seller share without flattening product popularity](adr/0008-generator-hot-seller-share.md)
+- [ADR-0009: Measure peak memory with the platform's standard-library counter](adr/0009-generator-peak-memory-receipts.md)
+- [ADR-0010: Use one ephemeral VM for the M2 scale measurements](adr/0010-m2-ephemeral-vm.md)
+- [ADR-0011: Reduce EXPLAIN warm-ups when the matrix projects beyond six hours](adr/0011-postgres-matrix-warmups.md)
+- [ADR 0012: Allocate container shared memory for the scale benchmark](adr/0012-postgres-container-shared-memory.md)
+- [ADR 0013: Recover scale measurements with separate baselines](adr/0013-scale-measurement-recovery.md)
+- [ADR 0014: Isolated M3 Target (`m3_dev`), Ad-Hoc TTL Resources, and Direct Schema-Checked Raw Load](adr/0014-m3-isolated-target-and-ad-hoc-ttl.md)
+- [ADR 0015: Effective-Dated SCD2 History and Inferred-Member Key Retention](adr/0015-m3-scd2-effective-dates-and-inferred-keys.md)
+- [Customer history restatement](adr/0016-customer-history-restatement.md)
+- [Bound incremental correction guarantees](adr/0017-bounded-history-correction-guard.md)
+- [Preserve legacy model identities while relocating SQL](adr/0018-legacy-native-deprecation.md)
+- [Isolate the bounded updated-at experiment](adr/0019-bounded-updated-at-lab.md)
+- [ADR-0020: Preserve hard deletes as SCD2 history](adr/0020-m7-cdc-scd2-delete-history.md)
+- [ADR 0021: Streaming latency and watermark measurements](adr/0021-m7-streaming-measurements.md)
+- [ADR 0022: M7 VM access isolation](adr/0022-m7-iap-access-isolation.md)
+- [ADR 0023: Local streaming semantics labs](adr/0023-m7-local-streaming-labs.md)
+- [ADR-0024: M8 erasure, residency, and breach-notice controls](adr/0024-m8-erasure-residency-legal-controls.md)
+- [ADR 0025: Synthetic metric semantics](adr/0025-synthetic-metric-semantics.md)
 
-### 1. I keep the four workloads separate
+## Earlier decision links
 
-I keep the synthetic commerce baseline, the Week 4–7 GCP exercises, the local NYC taxi Spark lab, and Mini3 weather as separate domains. Their grains, operators, and cleanup rules differ. This keeps weather observations out of commerce facts and keeps the local benchmark distinct from a managed cluster.
-
-Evidence: [baseline architecture](architecture.md), [domain diagram](diagrams/architecture.mmd), and [Week 7 architecture and tradeoffs](demo/week7_checkpoint/architecture_and_tradeoffs.md).
-
-### 2. I preserve the local commerce model as a reference point
-
-I keep order items, payments, returns, and shipments at separate fact grains and define proxy metrics with explicit caveats. A join across those facts can multiply amounts, so order reconciliation aggregates each source grain before combining it. Fulfilled sales is not accounting revenue.
-
-Evidence: [metric contract](metric_contract.md), [SQL mart build](../sql/build/010_marts.sql), and [P6.2 local release record](releases/v1.0-local.md).
-
-### 3. I make file identity explicit before loading data
-
-For the local baseline, I use content-addressed Parquet files and an atomic active-manifest pointer. For cloud objects, receipts retain the object generation and content hash. These values help detect changed or missing bytes and make replay requests identifiable; they are integrity checks, not signatures against an actor who can rewrite both the object and manifest.
-
-Evidence: [local ingestion architecture](architecture.md), [Week 4 acceptance](cloud/week4_acceptance.md), and [Mini3 API-to-Gold receipt](cloud/week7/closure/api_to_gold_e2e_receipt.json).
-
-### 4. I use sequence order for the Week 5 journal
-
-I use the transactionally allocated change_seq as the journal cursor. A timestamp alone can miss a later event with the same updated_at value. The merged Lane D learning test demonstrates that counterexample and that a strictly newer sequence recovers the event. This is a learning fixture and does not replace the accepted journal implementation.
-
-Evidence: [Week 5 source](../src/dataforge/incremental/source.py), [Week 5 batch runtime](../src/dataforge/incremental/batch.py), and [Lane D cursor test](https://github.com/Dat071104/dataforge-commerce-platform/blob/3d3b4e47c015fe20b8f1e1e987bdca7388c48fc0/tests/learning/test_change_cursor_counterexample.py).
-
-### 5. I preserve source grains and aggregate before joining
-
-I keep item, payment-event, return, and shipment measures at their own grain. Where a report needs an order-level comparison, SQL aggregates each side first. This is more explicit than one wide join and makes fan-out and date-role choices visible.
-
-Evidence: [metric contract](metric_contract.md), [Week 5 report](cloud/week5/final_report.md), and [Week 7 model contract](cloud/week7/dbt_model_contract.md).
-
-### 6. I publish Gold through a tested boundary
-
-I build a candidate, validate it against tests and a reconciliation oracle, and only then move the current pointer. A failed candidate should not become the published version. The Week 5/7 receipts show this for the synthetic commerce simulator; Mini3 weather has a separate pointer and only a one-date, three-province observation.
-
-Evidence: [Week 7 acceptance matrix](cloud/week7/acceptance_matrix.md), [publication macro](../dbt/dataforge/macros/week7_publication.sql), and [Mini3 receipt](cloud/week7/closure/api_to_gold_e2e_receipt.json).
-
-### 7. I keep finite cloud jobs separate from scheduler ownership
-
-For bounded cloud tasks, Workflows calls finite Cloud Run Jobs. Airflow is a separate orchestration implementation. The merged Week 7 Airflow code passed Airflow 3.4 in a no-egress scheduler harness; it did not create a hosted scheduler or a recurring daily run.
-
-Evidence: [Airflow DAG](../labs/airflow_reference/dags/dataforge_week7_weather_cloud.py), [P7.5 Airflow closure](cloud/week7/closure/p75_airflow_correctness.md), and [PR #11 checks](https://github.com/Dat071104/dataforge-commerce-platform/pull/11/checks).
-
-### 8. I fail terminal work fast and bound each wait
-
-The earlier combined sensor used reschedule mode, but it ran after a synchronous Cloud Run wait and did not demonstrate a useful asynchronous wait. P7.5 removed that redundant sensor; the revised task owns a bounded operation poll and fails HTTP 403, terminal execution, identity, and receipt errors without retry. The no-egress scheduler harness checks retry, forbidden, gate-off, failure, deadline, and backfill scenarios. D PR #13 attempt 1 timed out on the fifth synthetic backfill date; unchanged attempt 2 passed all six scenarios. The exact failed task state and root cause were not captured, no code/assertion changed between attempts, and the retry budget is exhausted. The merged main base and Week 7 checks later passed on f4d340f; that does not explain the earlier timeout.
-
-Evidence: [P7.5 Airflow closure](cloud/week7/closure/p75_airflow_correctness.md), [PR #11 Airflow job](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43567547422/job/132364562675), [D PR #13 run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43584910006), and [merged Week 7 run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/43606510673), Airflow job 132482197676.
-
-### 9. I describe retry as at-least-once submission with idempotent effects
-
-Cloud Run does not accept the caller-provided idempotency token needed to guarantee one submission after an ambiguous timeout. The pipeline reuses a stable invocation identity and relies on immutable writes, exact-generation receipts, merge semantics, and publication checks to control data effects. I do not claim exactly-once execution or exactly-once API requests.
-
-Evidence: [Mini3 API contract](cloud/week7/closure/mini3_api_contract.md), [Airflow failure contract](cloud/week7/closure/p75_airflow_correctness.md), and [Week 7 recovery report](cloud/week7/failure_recovery.md).
-
-### 10. I use keyless identities and keep live permissions explicit
-
-The design uses workload identity or attached identities and does not include a service-account key. I did not add IAM bindings in Lane C. The latest checklist records H5/R1 reauthentication and inventory as blocked, so I have not verified current VM inventory or effective Artifact Registry permissions; the C4 amount remains a planning estimate.
-
-Evidence: [IAM matrix](cloud/iam_matrix.md), [Week 7 security notes](cloud/week7/security_iam.md), and [Lane C report](process/lanes/c.md).
-
-### 11. I keep measured negative results
-
-The local Spark benchmark processed 13.07 million rows. The broadcast candidate moved fewer shuffle and spill bytes but was 19.8% slower by median on this constrained host. I keep that result instead of describing the optimization as a speedup.
-
-Evidence: [Week 6 benchmark](cloud/week6/benchmark.md) and [final report](cloud/week6/final_report.md).
-
-### 12. I require a complete cost bound before starting paid cloud work
-
-The planned C4 fixed subtotal is USD 4.985947 for 120 hours, about USD 0.04155/hour, before NAT processing, egress, logging, and staging. That is a lower bound, not a worst-case estimate. C7 compute plus illustrative shuffle is USD 0.720548, but GCS and network costs are still unbounded. Lane D created no GCP resource and Lane E made no cloud call; no current resource is confirmed running, but inventory is not verified. The settled project bill and actual hourly run-rate remain unknown.
-
-Evidence: [Lane C cost and blocker report](process/lanes/c.md), [Week 7 operations notes](cloud/week7/ops/README.md), and the local D-pack checklist, which is not versioned in this repository.
-
-## AUTHOR REVIEW
-
-Author review is pending. Confirm that the first-person wording accurately reflects the author's decisions and revise any statement that does not.
+<a id="1-i-keep-the-four-workloads-separate"></a>
+- [1. I keep the four workloads separate](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#1-i-keep-the-four-workloads-separate)
+<a id="2-i-preserve-the-local-commerce-model-as-a-reference-point"></a>
+- [2. I preserve the local commerce model as a reference point](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#2-i-preserve-the-local-commerce-model-as-a-reference-point)
+<a id="3-i-make-file-identity-explicit-before-loading-data"></a>
+- [3. I make file identity explicit before loading data](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#3-i-make-file-identity-explicit-before-loading-data)
+<a id="4-i-use-sequence-order-for-the-week-5-journal"></a>
+- [4. I use sequence order for the Week 5 journal](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#4-i-use-sequence-order-for-the-week-5-journal)
+<a id="5-i-preserve-source-grains-and-aggregate-before-joining"></a>
+- [5. I preserve source grains and aggregate before joining](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#5-i-preserve-source-grains-and-aggregate-before-joining)
+<a id="6-i-publish-gold-through-a-tested-boundary"></a>
+- [6. I publish Gold through a tested boundary](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#6-i-publish-gold-through-a-tested-boundary)
+<a id="7-i-keep-finite-cloud-jobs-separate-from-scheduler-ownership"></a>
+- [7. I keep finite cloud jobs separate from scheduler ownership](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#7-i-keep-finite-cloud-jobs-separate-from-scheduler-ownership)
+<a id="8-i-fail-terminal-work-fast-and-bound-each-wait"></a>
+- [8. I fail terminal work fast and bound each wait](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#8-i-fail-terminal-work-fast-and-bound-each-wait)
+<a id="9-i-describe-retry-as-at-least-once-submission-with-idempotent-effects"></a>
+- [9. I describe retry as at-least-once submission with idempotent effects](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#9-i-describe-retry-as-at-least-once-submission-with-idempotent-effects)
+<a id="10-i-use-keyless-identities-and-keep-live-permissions-explicit"></a>
+- [10. I use keyless identities and keep live permissions explicit](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#10-i-use-keyless-identities-and-keep-live-permissions-explicit)
+<a id="11-i-keep-measured-negative-results"></a>
+- [11. I keep measured negative results](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#11-i-keep-measured-negative-results)
+<a id="12-i-require-a-complete-cost-bound-before-starting-paid-cloud-work"></a>
+- [12. I require a complete cost bound before starting paid cloud work](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#12-i-require-a-complete-cost-bound-before-starting-paid-cloud-work)
