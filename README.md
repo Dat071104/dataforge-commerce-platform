@@ -1,69 +1,48 @@
 # DataForge
 
-**Local commerce, bounded cloud work, a small weather pipeline, and local Spark.**
+An evidence-backed data engineering portfolio for synthetic commerce and weather, from ingestion to tested warehouse models and recovery.
 
-DataForge demonstrates ingestion, validation, modeling, publication, and recovery across separate learning workloads. Commerce data is synthetic. This is a portfolio, not a production service.
-
-## Portfolio map
-
-~~~mermaid
+```mermaid
 flowchart LR
-  subgraph Commerce["Local commerce"]
-    A["Synthetic CSV"] --> B["Python validation"] --> C["Parquet + manifest"] --> D["PostgreSQL + SQL marts"] --> E["Power BI"]
-  end
-  subgraph Cloud["Bounded cloud commerce"]
-    F["Synthetic extracts"] --> G["Private GCS"] --> H["BigQuery"] --> I["dbt models"] --> J["Versioned Gold"]
-  end
-  subgraph Weather["Weather"]
-    K["Open-Meteo ERA5"] --> L["Cloud Run"] --> M["GCS + BigQuery"] --> N["Weather Gold"]
-  end
-  subgraph Taxi["Local taxi lab"]
-    O["NYC TLC Parquet"] --> P["Docker + PySpark"] --> Q["Quality report + Parquet"]
-  end
-~~~
+  A[Synthetic commerce] --> B[Incremental extraction]
+  B --> C[Parquet and manifests]
+  C --> D[BigQuery and dbt]
+  W[Synthetic weather] --> D
+  D --> E[Dimensional facts and marts]
+  E --> F[Quality checks and publication]
+  F --> G[Power BI source pack]
+  A --> H[Debezium and Kafka lab]
+  H --> I[Spark CDC and SCD2]
+```
 
-These workloads share learning goals, not a data model. Weather and taxi data do not feed commerce facts.
-
-## Evidence at a glance
-
-| Workload | Result | Limit |
+| What this proves | Evidence | Scope |
 |---|---|---|
-| Local commerce | 3,000 synthetic orders, 10 SQL analyses, 40/40 SQL and DAX checks. [Release](docs/releases/v1.0-local.md) | Fulfilled sales is a proxy, not accounting revenue. |
-| Cloud commerce | Bounded transfer and recovery scenarios, dbt tests, guarded Gold publication. [Week 7 report](docs/cloud/week7/final_report.md) | Uses a small synthetic simulator; cost figures are estimates. |
-| Weather | One settled date, three locations, three rows; historical Workflow and local Airflow runs. [Receipts](docs/cloud/week7/closure/) | No hosted Airflow, daily schedule, or active alert. |
-| NYC taxi | 13.07 million rows processed locally; broadcast was 19.8% slower by median. [Benchmark](docs/cloud/week6/benchmark.md) | Managed Spark was not run. |
+| Dimensional models and controls | [Warehouse build and test receipts](docs/evidence/m3/tests_receipt.json) | Synthetic warehouse |
+| Skew and performance measurement | [Spark benchmark and UI](docs/perf/spark_skew_and_tuning.md) | Historical VM run |
+| Partition and cluster trade-offs | [BigQuery measurements](docs/perf/bigquery_partition_cluster.md) | Historical bounded queries |
+| Replay and CDC semantics | [Integration tests](tests/streaming_cdc/integration/) | CI fixture |
+| Traceable data lineage | [Marquez capture](docs/evidence/m8/marquez-ci-fixture-lineage.png) and [provenance](docs/evidence/m8/m8_2_ci_fixture_lineage.md) | CI fixture; not a live capture |
 
-## Run the local reference
+**Stack:** Python, PostgreSQL, Parquet, dbt, BigQuery, Airflow, Kafka, Debezium, Spark, Delta and Power BI.
 
-Docker Desktop and the Windows scripts run the synthetic commerce demo. They need no cloud credentials and do not write to GCP.
+## Offline quickstart
 
-~~~powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Set the local database password in .env.
-.\scripts\bootstrap_windows.ps1
-docker compose up -d --wait
-.\scripts\demo_windows.ps1
-.\.venv\Scripts\dataforge.exe reference-metrics
-~~~
+Requires Python 3.11 and a clone of this repository. No packages, container runtime or cloud credentials are required. From the repository root:
 
-See the [runbook](docs/architecture.md) and [metric contract](docs/metric_contract.md) for setup and grains.
+```powershell
+py -3.11 -m venv .venv
+$env:PYTHONPATH = 'src'
+.\.venv\Scripts\python.exe -c "from dataforge.cdc_reference import dedupe_cdc_events; e={'order_id':'example','source_lsn':1,'transaction_order':1}; assert len(dedupe_cdc_events([e,e])) == 1; print('Replay deduplicated: 2 events -> 1')"
+```
 
-### Set up with uv (alternative)
+This exercises the pure Python replay contract, not the streaming stack. The optional full stack is described in the [streaming lab](docs/week8/streaming_labs.md); its execution is covered by [CI](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/48627346950).
 
-From the repository root, create and install the Python 3.11 environment with:
+## Explore
 
-~~~bash
-uv venv .venv --python 3.11
-uv pip sync requirements-py311.lock
-uv pip install -e . --no-deps
-~~~
+[Bus matrix and diagram](docs/modeling/bus_matrix_diagram.md) · [Engineering decisions](docs/ENGINEERING_DECISIONS.md) · [Evidence index](docs/EVIDENCE_INDEX.md) · [Syllabus coverage](docs/SYLLABUS_COVERAGE.md) · [Metric contract](docs/metric_contract.md) · [Rubric crosswalk](docs/process/rubric_crosswalk.md)
 
-The [static dbt docs and exposure lineage](https://dat071104.github.io/dataforge-commerce-platform/) are generated from the offline manifest; the warehouse catalog is intentionally empty.
+## Limits
 
-## Verification
+Commerce data is synthetic; fulfilled sales is a proxy rather than accounting revenue. Fixture captures do not prove live operation. Daily unit costs and final soak reliability remain pending independent acceptance. Human reviews and course completions are recorded only when evidenced.
 
-The [evidence index](docs/EVIDENCE_INDEX.md) and [syllabus coverage](docs/SYLLABUS_COVERAGE.md) distinguish source, local checks, exact-head CI, historical cloud receipts, and human evidence. Check linked runs for the exact head; tests do not prove a live service.
-
-## Boundaries
-
-Commerce data is synthetic. Current GCP inventory and settled spend are unverified. No hosted Airflow schedule or managed Spark batch is claimed. Work beyond Week 7 is out of scope.
+The companion [Meterproof repository](https://github.com/Dat071104/Meterproof) is responsible for the later streaming and AI scope; see its [reviewed public revision](https://github.com/Dat071104/Meterproof/tree/2d89bc005d873bedb46cceee454fde7e0e26ac88) (11 December 2026) for its current evidence.
