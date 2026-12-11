@@ -29,3 +29,30 @@ The [earlier narrative](https://github.com/Dat071104/dataforge-commerce-platform
 - [ADR 0023: Local streaming semantics labs](adr/0023-m7-local-streaming-labs.md)
 - [ADR-0024: M8 erasure, residency, and breach-notice controls](adr/0024-m8-erasure-residency-legal-controls.md)
 - [ADR 0025: Synthetic metric semantics](adr/0025-synthetic-metric-semantics.md)
+
+## Earlier decision links
+
+<a id="1-i-keep-the-four-workloads-separate"></a>
+- [1. I keep the four workloads separate](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#1-i-keep-the-four-workloads-separate)
+<a id="2-i-preserve-the-local-commerce-model-as-a-reference-point"></a>
+- [2. I preserve the local commerce model as a reference point](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#2-i-preserve-the-local-commerce-model-as-a-reference-point)
+<a id="3-i-make-file-identity-explicit-before-loading-data"></a>
+- [3. I make file identity explicit before loading data](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#3-i-make-file-identity-explicit-before-loading-data)
+<a id="4-i-use-sequence-order-for-the-week-5-journal"></a>
+- [4. I use sequence order for the Week 5 journal](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#4-i-use-sequence-order-for-the-week-5-journal)
+<a id="5-i-preserve-source-grains-and-aggregate-before-joining"></a>
+- [5. I preserve source grains and aggregate before joining](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#5-i-preserve-source-grains-and-aggregate-before-joining)
+<a id="6-i-publish-gold-through-a-tested-boundary"></a>
+- [6. I publish Gold through a tested boundary](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#6-i-publish-gold-through-a-tested-boundary)
+<a id="7-i-keep-finite-cloud-jobs-separate-from-scheduler-ownership"></a>
+- [7. I keep finite cloud jobs separate from scheduler ownership](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#7-i-keep-finite-cloud-jobs-separate-from-scheduler-ownership)
+<a id="8-i-fail-terminal-work-fast-and-bound-each-wait"></a>
+- [8. I fail terminal work fast and bound each wait](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#8-i-fail-terminal-work-fast-and-bound-each-wait)
+<a id="9-i-describe-retry-as-at-least-once-submission-with-idempotent-effects"></a>
+- [9. I describe retry as at-least-once submission with idempotent effects](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#9-i-describe-retry-as-at-least-once-submission-with-idempotent-effects)
+<a id="10-i-use-keyless-identities-and-keep-live-permissions-explicit"></a>
+- [10. I use keyless identities and keep live permissions explicit](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#10-i-use-keyless-identities-and-keep-live-permissions-explicit)
+<a id="11-i-keep-measured-negative-results"></a>
+- [11. I keep measured negative results](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#11-i-keep-measured-negative-results)
+<a id="12-i-require-a-complete-cost-bound-before-starting-paid-cloud-work"></a>
+- [12. I require a complete cost bound before starting paid cloud work](https://github.com/Dat071104/dataforge-commerce-platform/blob/d2eb90ac2655d6640974dc394521388949951379/docs/ENGINEERING_DECISIONS.md#12-i-require-a-complete-cost-bound-before-starting-paid-cloud-work)
