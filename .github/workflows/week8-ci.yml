@@ -78,6 +78,17 @@ jobs:
       - name: Install integration test dependencies
         run: python -m pip install --disable-pip-version-check -r labs/streaming_cdc/requirements-integration.txt
 
+      - name: Restore pinned connector archive
+        uses: actions/cache@v4
+        with:
+          path: labs/streaming_cdc/connect/cache/*.tar.gz
+          key: debezium-${{ hashFiles('labs/streaming_cdc/connect/Dockerfile') }}
+
+      - name: Prefetch and verify cold or restored connector, then verify warm reuse
+        run: |
+          bash labs/streaming_cdc/connect/prefetch.sh
+          bash labs/streaming_cdc/connect/prefetch.sh
+
       - name: Start the pinned Compose stack
         run: python -m labs.streaming_cdc.cli up
 
