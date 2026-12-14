@@ -78,6 +78,8 @@ crash.log
 
 # Week-6 NYC TLC downloads, generated Spark outputs, event logs, and scratch receipts
 /labs/spark_nyc_taxi/data/
+/labs/streaming_cdc/connect/cache/*.tar.gz
+/labs/streaming_cdc/connect/cache/*.part
 
 # Week-7 local dbt profile/artifacts and Airflow reference state
 /dbt/dataforge/profiles.yml
