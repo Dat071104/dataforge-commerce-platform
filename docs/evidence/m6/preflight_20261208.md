@@ -19,4 +19,4 @@ Read-only inventory captured before creating any M6 cloud resources, using the i
 - **Firewall rules (6):** 4 default VPC rules and 2 M5-tagged rules.
 - **BigQuery datasets (22):** 16 legacy/baseline datasets (`dataforge_dq`, `dbt_*`, `gold*`, `ops`, `pii_safe`, `restricted_pii`, `silver`, `staging`, `weather_mini3`), `m3_dev` (`phase=m3`), `dbt_ci_pr_77` (`phase=m5`), and 4 `m_soak_*` datasets (`phase=m5`).
 - **Cloud Storage buckets (7):** bronze, tfstate, cloudbuild, M3 bucket, 2 M5 soak buckets, and 1 EXTERNAL bucket.
-- **Cloud Run / Artifact Registry / Monitoring / APIs:** 5 Cloud Run jobs (4 Week 5/7 + 1 M5), 3 AR repos (2 Week 5/7 + 1 M5), 0 Cloud Scheduler jobs, 2 compute resource policies (`default-schedule-1`, `m5-m5soak01-window`), 11 log-based metrics, 10 alerting policies (9 enabled, 1 disabled), 45 enabled APIs.
+- **Cloud Run / Artifact Registry / Monitoring / APIs:** 5 Cloud Run jobs (4 Week 5/7 + 1 M5), 3 AR repos (2 Week 5/7 + 1 M5), 0 Cloud Scheduler jobs, 2 compute resource policies (`default-schedule-1`, `m5-<run-token>-window`), 11 log-based metrics, 10 alerting policies (9 enabled, 1 disabled), 45 enabled APIs.
