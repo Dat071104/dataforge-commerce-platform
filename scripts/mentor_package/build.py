@@ -1,13 +1,12 @@
-"""Build a draft mentor package from explicit, immutable inputs.
+"""Build a DRAFT mentor package v2 from pinned, immutable inputs.
 
-The workbook renderer is separate so that it uses the supplied artifact-tool runtime.
-This program never modifies the v1 package or the checkout's tracked files.
+The generator never modifies the v1 package or tracked repository files, and writes
+all generated binaries only to the explicit external output directory.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -16,56 +15,129 @@ import struct
 import subprocess
 import sys
 import tarfile
-import tempfile
-from collections import Counter
+from datetime import date
 from pathlib import Path
 
-import win32com.client
-from docx import Document
-from openpyxl import load_workbook
-
+from scripts.mentor_package.docx_build import build_docx, extract_docx_summary_counts
 from scripts.mentor_package.ledger import (
-    EXPECTED,
-    STATUSES,
+    COMPANION_URL,
+    COURSE_IDS,
+    DRAFT_DATE,
     Row,
+    counts,
+    milestone_rows,
     parse_coverage,
+    parse_coverage_summary,
+    scope_summary,
     serialise,
+    validate_rows,
     with_goal,
 )
+from scripts.mentor_package.package import (
+    HUMAN_REGISTER,
+    assert_status_table_matches,
+    manifest_record,
+    render_evidence_index,
+    render_human_register,
+    render_status_table,
+    sha256_bytes,
+    sha256_file,
+    summary_table_counts,
+    validate_manifest_files,
+)
+from scripts.mentor_package.pdf_backend import export_pdf, pdf_page_count, render_pdf_pages
+from scripts.mentor_package.workbook import edit_workbook, read_milestone_requirements
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_DIR = Path(__file__).resolve().parent
 TEMPLATE_DOCX = "00_BaoCao_TongHop_Syllabus_W1-W9.docx"
 TEMPLATE_XLSX = "01_BaoCao_TienDo_TongHop_W1-W9_DataForge.xlsx"
-STAT_ORDER = ("MET", "PARTIAL", "NOT_RUN", "MENTOR_CONFIRMATION_PENDING", "OUT_OF_SCOPE")
+V1_REVISION = "21a0bef933fc6b9a578326a4640521b5881c146d"
+V1_DATE = "2026-11-23"
+EXPECTED_IMAGE_COUNT = 54
+SELECTED_DOCS = (
+    "docs/SYLLABUS_COVERAGE.md",
+    "docs/EVIDENCE_INDEX.md",
+    "docs/ENGINEERING_DECISIONS.md",
+    "docs/architecture.md",
+    "docs/metric_contract.md",
+    "docs/MODELING_DECISIONS.md",
+    "docs/modeling/bus_matrix.md",
+    "docs/modeling/bus_matrix_diagram.md",
+    "docs/modeling/normalization_walkthrough.md",
+    "docs/process/rubric_crosswalk.md",
+    "docs/finops/cost_design.md",
+    "docs/finops/unit_costs.md",
+    "docs/incremental/backfill.md",
+    "docs/incremental/updated_at_vs_change_seq.md",
+    "docs/lakehouse/format_lab.md",
+    "docs/cloud/week6/final_report.md",
+    "docs/week8/README.md",
+    "docs/week8/adr_cdc_streaming.md",
+    "docs/ops/soak/runbook.md",
+    "docs/ops/soak/demo_script.md",
+    "docs/releases/v1.0-local.md",
+    "docs/releases/v1.0.0-platform.md",
+    "docs/evidence/m5/soak_day0_day1.md",
+    "docs/evidence/m6/unit_costs.json",
+)
+FORBIDDEN_PARTS = {".git", ".venv", "venv", "codex", ".env", "__pycache__"}
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", *args], cwd=REPO_ROOT, check=True, capture_output=True, text=True,
+        encoding="utf-8",
+    ).stdout.strip()
 
 
-def digest(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def git_bytes(*args: str) -> bytes:
+    return subprocess.run(["git", *args], cwd=REPO_ROOT, check=True, capture_output=True).stdout
 
 
-def archive_commit(revision: str, destination: Path) -> None:
-    destination.mkdir(parents=True)
-    with tempfile.TemporaryFile() as archive:
-        subprocess.run(["git", "archive", "--format=tar", revision], check=True, stdout=archive)
-        archive.seek(0)
-        with tarfile.open(fileobj=archive) as tar:
-            for member in tar.getmembers():
+def git_file(revision: str, path: str) -> bytes:
+    return git_bytes("show", f"{revision}:{path}")
+
+
+def archive_commit(revision: str, destination: Path) -> int:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.parent / (destination.name + ".archive.tmp")
+    try:
+        subprocess.run(
+            ["git", "archive", "--format=tar", f"--output={temporary}", revision],
+            cwd=REPO_ROOT, check=True,
+        )
+        destination.mkdir(parents=True)
+        with tarfile.open(temporary) as archive:
+            members = archive.getmembers()
+            for member in members:
                 if not member.isfile() and not member.isdir():
                     raise ValueError(f"unsupported archive member: {member.name}")
+                parts = Path(member.name).parts
+                if any(part in FORBIDDEN_PARTS for part in parts):
+                    raise ValueError(f"forbidden archive member: {member.name}")
                 target = (destination / member.name).resolve()
                 if not target.is_relative_to(destination.resolve()):
                     raise ValueError("archive path escapes destination")
-            tar.extractall(destination, filter="data")
+            archive.extractall(destination, filter="data")
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    file_count = sum(1 for path in destination.rglob("*") if path.is_file())
+    expected_files = [name for name in git("ls-tree", "-r", "--name-only", "-z", revision).split("\0")
+                      if name]
+    if file_count != len(expected_files):
+        raise ValueError(f"archive file count {file_count} != tracked files {len(expected_files)}")
+    for name in expected_files:
+        parts = Path(name).parts
+        if any(part in FORBIDDEN_PARTS for part in parts):
+            raise ValueError(f"forbidden tracked path in archive: {name}")
+    return file_count
 
 
 def copy_historical_images(v1: Path, output: Path) -> list[dict[str, str]]:
+    from openpyxl import load_workbook
+
     workbook = load_workbook(v1 / TEMPLATE_XLSX, data_only=True, read_only=True)
     records = []
     destination = output / "02_BangChung"
@@ -84,201 +156,252 @@ def copy_historical_images(v1: Path, output: Path) -> list[dict[str, str]]:
         label = "RENDERED" if "render" in kind.lower() else "REAL"
         target = destination / f"{source.stem}_{label}.png"
         shutil.copyfile(source, target)
-        observed = row[7].isoformat() if hasattr(row[7], "isoformat") else str(row[7] or "unknown")
-        records.append({"original": str(original), "path": target.relative_to(output).as_posix(),
-                        "sha256": digest(target), "source_sha256": digest(source), "scope": kind,
-                        "source_reference": str(row[5] or "unknown"), "date": observed,
-                        "transform": "byte-for-byte copy; v1 may document earlier masking or padding"})
-    if len(records) != 54 or len({r["path"] for r in records}) != 54:
+        observed = row[7]
+        if hasattr(observed, "strftime"):
+            observed = observed.strftime("%Y-%m-%d")
+        records.append(
+            {
+                "original": str(original),
+                "path": target.relative_to(output).as_posix(),
+                "sha256": sha256_file(target),
+                "source_sha256": sha256_file(source),
+                "kind": kind,
+                "source_reference": str(row[5] or "unknown"),
+                "date": str(observed or "unknown"),
+                "source_revision": V1_REVISION,
+                "transform": (
+                    f"byte-for-byte copy; historical v1 (21a0bef, {V1_DATE}); "
+                    f"v1 may document earlier masking or padding; kind: {kind}"
+                ),
+            }
+        )
+    if len(records) != EXPECTED_IMAGE_COUNT or len({r["path"] for r in records}) != EXPECTED_IMAGE_COUNT:
         raise ValueError("expected 54 uniquely catalogued historical images")
+    if len(list(destination.glob("*.png"))) != EXPECTED_IMAGE_COUNT:
+        raise ValueError("unexpected image count in output")
     return records
 
 
-def other_scopes(template: Path, syllabus: list[Row], revision: str) -> list[Row]:
-    workbook = load_workbook(template, data_only=True, read_only=True)
-    source = list(workbook["01_Milestone_BaoCao_Mentor"].iter_rows(min_row=2, values_only=True))
-    if len(source) != 16:
-        raise ValueError("unexpected milestone template")
-    by_id = {row.id: row for row in syllabus}
-    links = ("W1-05", "W2-05", "W3-06", "W3-07", "W4-06", "W5-04", "W6-01", "W7-06",
-             "W7-08", "W8-01", "W9-06", "W9-07")
-    result = []
-    for index, original in enumerate(source, start=1):
-        requirement = str(original[4] or original[2] or "")
-        if index <= len(links):
-            linked = by_id[links[index - 1]]
-            scope = "checkpoint" if index in (4, 9, 12) else "deliverable"
-            result.append(Row(f"{scope.upper()}-{index:02d}", scope, requirement, linked.status,
-                              f"Related syllabus row {linked.id}: {linked.evidence}",
-                              linked.remaining_gap, revision))
-        else:
-            result.append(Row(f"LATER-{index:02d}", "later_scope", requirement, "OUT_OF_SCOPE",
-                              "Companion Meterproof is responsible for this scope.",
-                              "Completion is not asserted by DataForge.", revision))
-    return result
+def render_run_md(input_sha: str, input_date: str) -> str:
+    short = input_sha[:7]
+    return f"""# Chạy lại nguồn DataForge — 03_Code_DataForge (BẢN NHÁP v2)
+
+- Nguồn: Git archive của `{input_sha}` ({input_date}); chỉ file tracked, không có `.git`, venv,
+  credential hay thư mục run private.
+- Yêu cầu: Python 3.11 (>=3.11,<3.14). Entry point offline dưới đây không cần cài package,
+  container hay cloud credential.
+- Hai file `RUN.md` và `STRUCTURE.md` do generator tạo (không nằm trong Git archive).
+
+## Entry point offline (đã được generator chạy trên đúng archive này)
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -c "from dataforge.cdc_reference import dedupe_cdc_events; e={{'order_id':'example','source_lsn':1,'transaction_order':1}}; assert len(dedupe_cdc_events([e,e])) == 1; print('Replay deduplicated: 2 events -> 1')"
+```
+
+Kỳ vọng: in ra `Replay deduplicated: 2 events -> 1` và exit 0. Kết quả chạy thật được ghi trong
+`DRAFT_MANIFEST.json` (`offline_entrypoint_check`). Đây là kiểm tra hợp đồng replay thuần Python,
+không phải chạy streaming stack.
+
+## Bộ test đầy đủ (không chạy bởi generator; cần cài dependencies)
+
+Từ thư mục `03_Code_DataForge`, tạo venv Python 3.11 ngoài gói và cài theo lock của repo:
+
+```powershell
+python -m venv .venv
+.\\.venv\\Scripts\\python.exe -m pip install -e ".[dev,powerbi,gcp]"
+$env:RUN_POSTGRES_TESTS = '0'
+.\\.venv\\Scripts\\python.exe -m pytest -q tests dashboards/P5/tests
+.\\\\.venv\\\\Scripts\\\\ruff.exe check src tests scripts dashboards/P5
+```
+
+Bản nháp này chỉ ghi lệnh tham chiếu từ repo; không tuyên bố bộ test đầy đủ đã chạy trong gói.
+
+## Đọc thêm
+
+- `README.md`: tổng quan, offline quickstart, giới hạn.
+- `docs/EVIDENCE_INDEX.md`: phân loại nguồn local/CI/live lịch sử.
+- `docs/SYLLABUS_COVERAGE.md`: nguồn trạng thái 57 ID đã ghim `{short}`.
+- `docs/process/rubric_crosswalk.md`: đối chiếu rubric M/P.
+"""
 
 
-def workbook_rows(path: Path) -> tuple[dict[str, int], dict[str, Counter[str]]]:
-    wb = load_workbook(path, data_only=False, read_only=True)
-    sheet = wb["02_Syllabus_vs_ThucHien"]
-    seen: dict[str, str] = {}
-    for row in sheet.iter_rows(min_row=2, values_only=True):
-        ident, status = row[0], row[6]
-        if ident in EXPECTED:
-            if ident in seen or status not in STATUSES:
-                raise ValueError(f"duplicate ID or invalid status: {ident}")
-            seen[ident] = status
-    if set(seen) != EXPECTED:
-        raise ValueError("sheet 02 does not contain all 57 syllabus IDs")
-    groups = {"W1–W7": Counter(), "W8": Counter(), "W9": Counter(), "total": Counter(seen.values())}
-    for ident, status in seen.items():
-        week = int(ident[1])
-        groups["W1–W7" if week <= 7 else f"W{week}"][status] += 1
-    return {key: groups["total"][key] for key in STAT_ORDER}, groups
-
-
-def replace_text(paragraph, text: str) -> None:
-    if paragraph.runs:
-        paragraph.runs[0].text = text
-        for run in paragraph.runs[1:]:
-            run.text = ""
-    else:
-        paragraph.add_run(text)
-
-
-def set_cell(cell, text: str) -> None:
-    replace_text(cell.paragraphs[0], text)
-    for paragraph in cell.paragraphs[1:]:
-        replace_text(paragraph, "")
-
-
-def evidence_brief(record: dict[str, str]) -> str:
-    links = re.findall(r"\[([^\]]+)\]\(([^)]+)\)", record["evidence"])
-    names = [label for label, _ in links[:2]]
-    return f"{record['id']}: " + ("; ".join(names) if names else "xem ledger và sheet 02")
-
-
-def display_status(status: str) -> str:
-    return "Chờ mentor" if status == "MENTOR_CONFIRMATION_PENDING" else status
-
-
-def build_docx(template: Path, target: Path, groups: dict[str, Counter[str]], revision: str,
-               row_by_id: dict[str, dict[str, str]]) -> None:
-    document = Document(template)
-    if len(document.tables) != 11 or len(document.paragraphs) < 38:
-        raise ValueError("v1 document structure changed")
-    values = {
-        1: "BÁO CÁO NHÁP — Tuần 1–9 so với Syllabus",
-        2: f"DRAFT · nguồn DataForge {revision} · Các xác nhận của người và kết quả soak còn chờ.",
-        4: "Nền tảng commerce synthetic có ingestion, kiểm thử chất lượng, mô hình warehouse và bằng chứng khôi phục.",
-        5: "CDC chạy trong CI fixture; ảnh lineage fixture không chứng minh quan sát soak trực tiếp.",
-        6: "Trạng thái từng yêu cầu được lấy từ sheet 02 và bằng chứng tại revision nguồn.",
-        7: "Tổng dưới đây chỉ đếm syllabus W1–W9; GOAL-OBJ và checkpoint được theo dõi riêng.",
-        8: "Kiểm thử và benchmark lịch sử có phạm vi, thời gian và revision riêng; xem mục bằng chứng.",
-        9: "Chi phí unit cost và báo cáo soak cuối còn chờ nghiệm thu; các số chi phí là ước tính, không phải hóa đơn.",
-        10: "Cần xác nhận các checkpoint, domain HR, khóa học, ADR và RFC theo danh sách việc của chủ sở hữu.",
-        11: "MET là bằng chứng kỹ thuật có phạm vi; 'Chờ mentor' tương ứng MENTOR_CONFIRMATION_PENDING.",
-        13: "Sheet 02 chứa từng ID, trạng thái, bằng chứng và phần còn thiếu; các checkpoint được đếm riêng.",
-        16: "3.2 Azure / Fabric → GCP (xác nhận bằng văn bản còn chờ)",
-        17: "Mapping là phương án kỹ thuật, không khẳng định tương đương hoặc xác nhận thay thế bằng văn bản.",
-        19: "Các phép đo Spark và BigQuery được liên kết từ tài liệu hiệu năng trong bản code nguồn.",
-        20: "CI và các test fixture chứng minh hành vi trong phạm vi runner; không khẳng định hệ thống production.",
-        21: "CDC có các phép thử replay, DLQ, latency và SCD2 parity; xem bằng chứng có ghi rõ phạm vi.",
-        22: "Mỗi pattern trong rubric có dòng đối chiếu; các điều kiện chưa có chứng cứ vẫn được đánh dấu chờ.",
-        23: "Báo cáo SLO 14 ngày, drill và unit cost cuối cùng chưa được nghiệm thu.",
-        24: "Metric contract phân biệt fulfilled sales proxy với doanh thu kế toán.",
-        25: "ADR có trạng thái kỹ thuật riêng với việc chủ sở hữu review (H-11).",
-        28: "Các mục còn thiếu và hành động của con người được liệt kê trong thanh ghi của gói.",
-        31: "H-18: quyết định domain HR hoặc chấp nhận phạm vi commerce; chưa có xác nhận.",
-        32: "H-13: bài SQL có chấm điểm và review checkpoint GĐ1 còn chờ.",
-        33: "H-7: demo trực tiếp và xác nhận mentor còn chờ; script là tài liệu chuẩn bị.",
-        34: "H-17: review RFC còn chờ; không ghi quyết định thay mentor.",
-        35: "W10–W12 và Capstone ngoài phạm vi DataForge; trách nhiệm companion Meterproof.",
-        37: "Ảnh trong gói là bản sao lịch sử có nguồn và hash trong manifest; không suy diễn là trạng thái hiện tại.",
-    }
-    for index, text in values.items():
-        replace_text(document.paragraphs[index], text)
-    summary = document.tables[0]
-    for idx, name in enumerate(("W1–W7", "W8", "W9", "total"), start=1):
-        set_cell(summary.rows[idx].cells[0], {"W1–W7": "W1–W7", "W8": "W8", "W9": "W9", "total": "Tổng 57 ID"}[name])
-        for col, status in enumerate(STAT_ORDER, start=1):
-            set_cell(summary.rows[idx].cells[col], str(groups[name][status]))
-        set_cell(summary.rows[idx].cells[6], "0")
-    for cell in summary.rows[5].cells:
-        set_cell(cell, "Theo dõi riêng trong sheet 01")
-    deliverables = document.tables[1]
-    for idx, row_id in {1: "W1-05", 2: "W2-05", 3: "W3-06", 4: "W3-07", 5: "W4-06",
-                        6: "W5-04", 7: "W6-01", 8: "W7-06", 9: "W7-08", 10: "W8-01",
-                        11: "W9-06", 12: "W9-07"}.items():
-        record = row_by_id[row_id]
-        set_cell(deliverables.rows[idx].cells[2], evidence_brief(record))
-        set_cell(deliverables.rows[idx].cells[3], display_status(record["status"]))
-        set_cell(deliverables.rows[idx].cells[5], record["remaining_gap"])
-    set_cell(deliverables.rows[13].cells[2], "Trách nhiệm companion Meterproof; không khẳng định đã hoàn thành.")
-    set_cell(deliverables.rows[13].cells[3], "OUT_OF_SCOPE")
-    set_cell(deliverables.rows[13].cells[5], "Theo phạm vi companion và quyết định mentor.")
-    changes = document.tables[2]
-    set_cell(changes.rows[3].cells[2], "change_seq và một lab updated_at riêng có đối chứng")
-    set_cell(changes.rows[3].cells[3], "Tách ngữ nghĩa và giới hạn; xem bằng chứng M4.")
-    platform = document.tables[3]
-    set_cell(platform.rows[3].cells[1], "WIF / service account gắn workload (không dùng key)")
-    set_cell(platform.rows[13].cells[2], "IAP và firewall giới hạn phạm vi truy cập; xem runbook.")
-    set_cell(platform.rows[14].cells[2], "Lab Kafka cục bộ và CI; không khẳng định dịch vụ managed.")
-    details = document.tables[4]
-    for index in range(1, 8):
-        record = row_by_id[f"W9-{index:02d}"]
-        set_cell(details.rows[index].cells[1], record["requirement"])
-        set_cell(details.rows[index].cells[2], evidence_brief(record))
-        set_cell(details.rows[index].cells[3], display_status(record["status"]))
-    for row in details.rows[8:]:
-        set_cell(row.cells[2], "Lịch sử v1, không đại diện inventory hay hóa đơn hiện tại.")
-        set_cell(row.cells[3], "HISTORICAL")
-    gaps = document.tables[5]
-    pending = [
-        ("H-13", "SQL test và review GĐ1", "Mentor chấm và xác nhận"),
-        ("H-7", "Demo và GĐ2", "Demo trong cửa sổ soak và lưu xác nhận mentor"),
-        ("H-17", "RFC review", "Chờ review của mentor"),
-        ("H-18", "Domain HR", "Chờ quyết định về phạm vi commerce"),
-        ("W9-04", "Erasure và retention", "Chờ receipt quan sát đúng đối tượng và review pháp lý"),
-        ("M8.3", "Soak và drill", "Chờ báo cáo cuối và receipt alert"),
-        ("M6.3", "Unit cost", "Chờ báo cáo và verifier độc lập"),
-        ("H-9", "Alert lịch sử", "Tìm 11 alert và xác nhận drill"),
-        ("H-11", "ADR", "Chủ sở hữu review các ADR"),
-        ("H-21", "Thay thế GCP", "Chờ xác nhận bằng văn bản"),
-        ("H-5", "Power BI", "Giữ waiver ảnh; Desktop refresh/DAX chưa kiểm chứng"),
-        ("H-14", "Khóa học", "Xác nhận sáu ID NOT_RUN khi có bằng chứng"),
-        ("W8-01", "Laptop CDC", "Receipt laptop với preflight 6,144 MiB"),
-        ("P-20", "Live lineage", "Chờ receipt live; ảnh hiện tại là CI fixture"),
-        ("M-11", "Demo video", "Chờ video hoặc disposition được phê duyệt"),
-        ("H-20", "Giao gói", "Chủ sở hữu phê duyệt gói cuối"),
-        ("W6-05/W7-07", "Khóa học ngoài phạm vi", "OUT_OF_SCOPE; không suy diễn đã hoàn thành"),
-        ("W10–W12", "Companion", "Theo dõi trách nhiệm tại Meterproof"),
+def render_structure_md(code: Path, input_sha: str, input_date: str) -> tuple[str, int]:
+    top: dict[str, int] = {}
+    total = 0
+    for path in code.rglob("*"):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(code).as_posix()
+        if relative in {"RUN.md", "STRUCTURE.md"}:
+            continue
+        total += 1
+        key = relative.split("/")[0] if "/" in relative else "(root files)"
+        top[key] = top.get(key, 0) + 1
+    lines = [
+        "# Cấu trúc 03_Code_DataForge — BẢN NHÁP v2",
+        "",
+        f"- Git archive của `{input_sha}` ({input_date}); {total} file tracked.",
+        "- Không có `.git`, venv, credential, binary ngoài tài nguyên tracked của repo, hay run private.",
+        "- `RUN.md` và `STRUCTURE.md` do generator tạo; mọi file khác lấy nguyên văn từ archive.",
+        "",
+        "## Số file theo thư mục gốc",
+        "",
+        "| Thư mục / nhóm | Số file |",
+        "|---|---:|",
     ]
-    for idx, (ident, item, action) in enumerate(pending, start=1):
-        for cell, value in zip(gaps.rows[idx].cells, (ident, item, "PENDING", "—", action)):
-            set_cell(cell, value)
-    for row in document.tables[6].rows[1:]:
-        set_cell(row.cells[2], "OUT_OF_SCOPE trong DataForge; trách nhiệm companion Meterproof.")
-        set_cell(row.cells[3], "Không suy diễn companion đã hoàn thành.")
-    document.save(target)
+    for name in sorted(top):
+        lines.append(f"| `{name}` | {top[name]} |")
+    lines += [
+        "",
+        "## Điểm vào chính",
+        "",
+        "- `README.md`, `RUN.md`: quickstart và giới hạn.",
+        "- `docs/SYLLABUS_COVERAGE.md`, `docs/EVIDENCE_INDEX.md`, "
+        "`docs/process/rubric_crosswalk.md`.",
+        "- `src/dataforge/`, `tests/`, `scripts/`, `dags/`, `dbt/`, `labs/`.",
+        "- `docs/releases/v1.0-local.md`, `docs/releases/v1.0.0-platform.md`.",
+        "",
+    ]
+    return "\n".join(lines), total
 
 
-def export_pdf(docx_path: Path, pdf_path: Path) -> str:
-    app = win32com.client.DispatchEx("Word.Application")
-    app.Visible = False
-    app.DisplayAlerts = 0
-    try:
-        version = app.Version
-        document = app.Documents.Open(str(docx_path.resolve()), ReadOnly=True)
-        try:
-            document.ExportAsFixedFormat(str(pdf_path.resolve()), 17)
-        finally:
-            document.Close(False)
-    finally:
-        app.Quit()
-    if not pdf_path.exists() or pdf_path.stat().st_size == 0:
-        raise ValueError("Word PDF export failed")
-    return str(version)
+def render_readme(all_rows: list[Row], input_sha: str, generator_sha: str, draft_display: str,
+                  draft_iso: str, pdf_pages: int, offline_check: dict[str, object]) -> str:
+    short = input_sha[:7]
+    draft_iso_str = draft_iso
+    table = render_status_table(all_rows)
+    return f"""# Hồ sơ nộp tổng hợp W1–W9 — BẢN NHÁP v2 (DRAFT, CHƯA GỬI MENTOR)
+
+- Ngày lập bản nháp: {draft_display} · Nguồn code: `{input_sha}` (`{short}`, 14/12/2026).
+- Generator commit: `{generator_sha}` · Gói v1 (21a0bef, 23/11/2026) chỉ giữ làm lịch sử.
+- **Không gửi gói này**: kết quả soak 14 ngày cuối, drill, unit cost cuối, xác nhận của người/
+  mentor và kiểm toán độc lập vẫn còn chờ (H-20).
+
+## Bảng trạng thái (tính từ sheet 02; asserted bằng generator)
+
+{table}
+
+- GOAL-OBJ là một hàng riêng, trạng thái PARTIAL (`pending: H-18`); không cộng vào 57 ID.
+- 12 deliverable/checkpoint đếm riêng; 4 hàng W10–W12/Capstone là OUT_OF_SCOPE trong DataForge.
+- W6-05 và W7-07 giữ OUT_OF_SCOPE (F13).
+- W10–W12/Capstone: trách nhiệm companion [Meterproof]({COMPANION_URL}); chỉ nêu trạng
+  thái có bằng chứng của companion, không import làm MET của DataForge.
+- Trạng thái từng ID lấy từ `docs/SYLLABUS_COVERAGE.md` @`{short}`; thanh ghi việc cần xác nhận
+  ở `HUMAN_EVIDENCE_PENDING.md`.
+
+## Đọc theo thứ tự
+
+1. Báo cáo tổng hợp ({pdf_pages} trang): `00_BaoCao_TongHop_Syllabus_W1-W9.pdf`
+   (bản Word `00_BaoCao_TongHop_Syllabus_W1-W9.docx`).
+2. `01_BaoCao_TienDo_TongHop_W1-W9_DataForge.xlsx`: sheet 00/01/02/11 là dữ liệu v2; sheet 09
+   cập nhật nguồn/hash ảnh lịch sử; các sheet 03–08 và 10 giữ nội dung lịch sử v1 (21a0bef).
+3. `02_BangChung/`: 54 ảnh lịch sử v1 (18–21/11/2026), tên `_REAL` / `_RENDERED`, nguồn và hash
+   ở `image_provenance.json`, sheet 09 và `DRAFT_MANIFEST.json`.
+4. `03_Code_DataForge/`: Git archive track-file của `{short}`; `RUN.md` / `STRUCTURE.md` được
+   làm mới. Entry point offline trong `RUN.md` đã được generator kiểm chứng trên archive:
+   exit code {offline_check['exit_code']}, output `{offline_check['stdout']}`.
+5. `04_TaiLieu/`: 24 tài liệu chọn lọc từ `docs/` @`{short}`; `EVIDENCE_INDEX_v2.md` là chỉ mục
+   bằng chứng v2; `history_v1/` là bản sao lịch sử v1 (21a0bef, 23/11/2026), không đại diện trạng
+   thái hiện tại.
+6. `HUMAN_EVIDENCE_PENDING.md`, `ledger.json`, `image_provenance.json`,
+   `DRAFT_MANIFEST.json` (hash nguồn/transform của mọi file trong gói).
+
+## Thay đổi so với v1
+
+- Thêm W8-05 (Confluent Kafka 101 / Schema Registry 101 / Flink 101): 57 ID, trạng thái NOT_RUN.
+- Trạng thái và gap lấy từ `docs/SYLLABUS_COVERAGE.md` @`{short}`; v1 giữ trong
+  `11_Changelog_v1_v2` khớp theo ID (W8-05 = MISSING ở v1), không khớp theo vị trí.
+- Docx mục 5 mục W9-03 được đối chiếu với sheet 02: Catalog and lineage (DataHub/OpenMetadata).
+- Counts ở docx bảng 1, sheet 00_TongQuan, README này và bảng summary của coverage được tính từ
+  sheet-02/ledger và asserted bằng nhau; lệch nhau thì generation fail.
+- Ảnh lịch sử v1 được đổi tên `_REAL` / `_RENDERED`; caption docx và sheet 09 trỏ tên mới.
+- Trạng thái soak/human-dependent giữ nguyên kèm `pending: <action, ngày>`; không pre-write kết
+  quả soak 14 ngày, drill, mentor, khóa học hay Desktop.
+- Các template docx/xlsx giữ style; mọi file trong gói có source path/revision/ngày/transform/
+  SHA-256 trong `DRAFT_MANIFEST.json`.
+
+## Chạy lại generator (từ checkout sạch của repo)
+
+```powershell
+python -m scripts.mentor_package.smoke --work-dir <scratch-smoke>
+python -m scripts.mentor_package.build --input-sha {input_sha} --v1 <v1-package-dir> --output <new-output-dir> --draft-date {draft_iso_str}
+python -m pytest -q tests/reporting tests/test_m9_hygiene.py
+```
+
+- Generator từ chối input SHA không đầy đủ/không phải commit, checkout có thay đổi tracked, output
+  đã tồn tại; không ghi vào thư mục v1.
+- Backend PDF: Word COM ExportAsFixedFormat (17), đã chạy smoke một trang trước khi generate.
+
+## Giới hạn
+
+- Dữ liệu commerce là synthetic; fulfilled sales là proxy, không phải doanh thu kế toán.
+- Ảnh/receipt/CI lịch sử chỉ chứng minh phạm vi ghi trong nguồn; không phải trạng thái production
+  hay inventory hiện tại. Ảnh render từ file repo có nguồn trong tiêu đề/sheet 09.
+- W9-04 vẫn PARTIAL (chưa quan sát expiry đúng từng đối tượng); W7-02/W7-06/W8-01 và các mục
+  người/khóa học còn pending theo thanh ghi.
+- Gói là bản nháp; chưa secret-scan/audit cuối trong manifest này và chưa được phép gửi.
+"""
+
+
+def render_human_register_checked(draft_display: str) -> str:
+    text = render_human_register(draft_display)
+    required = ("H-5", "W3-05", "W8-01", "6,144 MiB", "H-7", "H-9", "11 alert", "H-11",
+                "H-13", "H-14", *COURSE_IDS, "H-17", "H-18", "GOAL-OBJ", "H-21", "H-20",
+                "W6-05", "W7-07", "OUT_OF_SCOPE", "Meterproof")
+    for token in required:
+        if token not in text:
+            raise ValueError(f"human register missing required item: {token}")
+    if len(HUMAN_REGISTER) < 12:
+        raise ValueError("human register unexpectedly short")
+    return text
+
+
+def classify_manifest_record(path: Path, relative: str, output: Path, code: Path, docs: Path,
+                             images_by_rel: dict[str, dict[str, str]], input_sha: str,
+                             input_date: str, generator_sha: str, draft_iso: str) -> dict[str, str]:
+    digest_value = sha256_file(path)
+    if relative in images_by_rel:
+        image = images_by_rel[relative]
+        return manifest_record(
+            relative, digest_value, f"v1/02_BangChung/{image['original']}", V1_REVISION,
+            image["date"], image["transform"],
+        )
+    if relative.startswith("03_Code_DataForge/"):
+        inner = relative.removeprefix("03_Code_DataForge/")
+        if inner in {"RUN.md", "STRUCTURE.md"}:
+            return manifest_record(relative, digest_value, "generated", generator_sha, draft_iso,
+                                   "generator output for frozen Git archive")
+        return manifest_record(relative, digest_value, inner, input_sha, input_date,
+                               f"git archive {input_sha}")
+    if relative.startswith("04_TaiLieu/history_v1/"):
+        inner = relative.removeprefix("04_TaiLieu/history_v1/")
+        if inner == "README_HISTORY_V1.md":
+            return manifest_record(relative, digest_value, "generated", generator_sha, draft_iso,
+                                   "generator output describing historical v1 copies")
+        return manifest_record(relative, digest_value, f"v1/04_TaiLieu/{inner}", V1_REVISION,
+                               V1_DATE, "byte-for-byte copy; historical v1 (21a0bef, 23/11/2026)")
+    if relative.startswith("04_TaiLieu/"):
+        inner = relative.removeprefix("04_TaiLieu/")
+        if inner == "EVIDENCE_INDEX_v2.md":
+            return manifest_record(relative, digest_value, "generated", generator_sha, draft_iso,
+                                   "generator output from selected docs and image provenance")
+        return manifest_record(relative, digest_value, f"docs/{inner}", input_sha, input_date,
+                               f"byte-for-byte copy from git archive {input_sha}")
+    if relative == TEMPLATE_DOCX:
+        return manifest_record(relative, digest_value, f"v1/{TEMPLATE_DOCX}", V1_REVISION,
+                               V1_DATE, "v1 template edited to DRAFT v2; styles preserved")
+    if relative == TEMPLATE_XLSX:
+        return manifest_record(relative, digest_value, f"v1/{TEMPLATE_XLSX}", V1_REVISION,
+                               V1_DATE, "v1 template edited: sheets 00/01/02/09 v2, sheet 11 added")
+    if relative == TEMPLATE_DOCX.replace(".docx", ".pdf"):
+        return manifest_record(relative, digest_value, "generated DOCX", generator_sha, draft_iso,
+                               "Word COM ExportAsFixedFormat (17) from generated DOCX")
+    if relative in {"ledger.json", "image_provenance.json", "00_README.md",
+                    "HUMAN_EVIDENCE_PENDING.md"}:
+        return manifest_record(relative, digest_value, "generated", generator_sha, draft_iso,
+                               "generator output")
+    raise ValueError(f"unclassified packaged file: {relative}")
 
 
 def main() -> None:
@@ -286,104 +409,241 @@ def main() -> None:
     parser.add_argument("--input-sha", required=True)
     parser.add_argument("--v1", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--node", required=True)
+    parser.add_argument("--draft-date", default=DRAFT_DATE)
+    parser.add_argument("--render-dir", type=Path)
     args = parser.parse_args()
     revision = args.input_sha
-    if git("rev-parse", f"{revision}^{{commit}}") != revision:
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("input must be a full immutable commit SHA")
+    if git("rev-parse", f"{revision}^{{commit}}") != revision:
+        raise ValueError("input commit does not exist")
+    input_date = git("show", "-s", "--format=%cs", revision)
     generator = git("rev-parse", "HEAD")
+    if not re.fullmatch(r"[0-9a-f]{40}", generator):
+        raise ValueError("unable to pin generator commit")
     if git("status", "--porcelain", "--untracked-files=no"):
         raise ValueError("generator checkout has tracked changes")
-    if args.output.exists():
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.draft_date):
+        raise ValueError("draft date must be YYYY-MM-DD")
+    draft_display = date.fromisoformat(args.draft_date).strftime("%d/%m/%Y")
+    if sys.version_info[:2] != (3, 11):
+        raise ValueError("Python 3.11 is required for the report generator")
+    v1 = args.v1.resolve()
+    output = args.output.resolve()
+    if not (v1 / TEMPLATE_DOCX).is_file() or not (v1 / TEMPLATE_XLSX).is_file():
+        raise FileNotFoundError("v1 template files are missing")
+    if not (v1 / "04_TaiLieu").is_dir() or not (v1 / "02_BangChung").is_dir():
+        raise FileNotFoundError("v1 package directories are missing")
+    if output.exists():
         raise FileExistsError("output must be a new directory; never replace an existing package")
-    coverage = subprocess.run(["git", "show", f"{revision}:docs/SYLLABUS_COVERAGE.md"],
-                              capture_output=True, check=True, text=True, encoding="utf-8").stdout
-    rows = parse_coverage(coverage, revision)
-    args.output.mkdir(parents=True)
-    ledger_path = args.output / "ledger.json"
-    all_rows = with_goal(rows, revision) + other_scopes(args.v1 / TEMPLATE_XLSX, rows, revision)
-    ledger_path.write_text(json.dumps(serialise(all_rows), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    archive_commit(revision, args.output / "03_Code_DataForge")
-    code = args.output / "03_Code_DataForge"
-    (code / "RUN.md").write_text("# Offline replay example\n\nSee the offline quickstart in README.md. "
-                                  "Python 3.11 is required; no credentials or containers are needed.\n", encoding="utf-8")
-    (code / "STRUCTURE.md").write_text("# Source snapshot\n\nThis directory is a tracked-file Git archive of "
-                                        f"`{revision}` plus this file and RUN.md. See README.md for navigation.\n", encoding="utf-8")
-    docs = args.output / "04_TaiLieu"
-    docs.mkdir()
-    selected = ("docs/SYLLABUS_COVERAGE.md", "docs/EVIDENCE_INDEX.md", "docs/metric_contract.md",
-                "docs/modeling/bus_matrix.md", "docs/process/rubric_crosswalk.md", "docs/finops/cost_design.md")
-    for name in selected:
-        source = code / name
-        dest = docs / name.removeprefix("docs/")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, dest)
-    images = copy_historical_images(args.v1, args.output)
-    image_path = args.output / "image_provenance.json"
-    image_path.write_text(json.dumps(images, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    workbook = args.output / TEMPLATE_XLSX
-    subprocess.run([args.node, str(Path(__file__).with_name("workbook.mjs")),
-                    str(args.v1 / TEMPLATE_XLSX), str(ledger_path), str(workbook), str(image_path)], check=True)
-    totals, groups = workbook_rows(workbook)
-    docx_path = args.output / TEMPLATE_DOCX
-    build_docx(args.v1 / TEMPLATE_DOCX, docx_path, groups, revision,
-               {row.id: record for row, record in zip(rows, serialise(rows))})
-    pdf = args.output / TEMPLATE_DOCX.replace(".docx", ".pdf")
-    word_version = export_pdf(docx_path, pdf)
-    lines = ["# DRAFT — Gói mentor W1–W9", "", f"Nguồn code: `{revision}`; generator: `{generator}`.",
-             "", "Tổng từ sheet 02; GOAL-OBJ và deliverable/checkpoint đếm riêng:", ""]
-    lines.extend(f"- {key}: {totals[key]}" for key in STAT_ORDER)
-    lines += ["", "Soak, unit cost, xác nhận khóa học, mentor và domain HR còn chờ. Không gửi gói này.",
-              "W10–W12 / Capstone ngoài phạm vi DataForge; xem https://github.com/Dat071104/Meterproof.", ""]
-    (args.output / "00_README.md").write_text("\n".join(lines), encoding="utf-8")
-    human = """# Thanh ghi việc cần xác nhận — DRAFT
+    if output == v1 or v1 in output.parents:
+        raise ValueError("output must be outside the v1 package")
+    template_docx_sha = sha256_file(v1 / TEMPLATE_DOCX)
+    template_xlsx_sha = sha256_file(v1 / TEMPLATE_XLSX)
 
-- H-5 / W3-05: giữ miễn ảnh đã được đồng ý và bằng chứng SQL/schema thay thế; Desktop refresh/DAX chưa kiểm chứng.
-- W8-01: chờ receipt laptop của chủ sở hữu với preflight 6,144 MiB; không hạ ngưỡng.
-- H-7 / W7-08: demo trực tiếp và xác nhận mentor; H-9: receipt drill và tìm 11 alert lịch sử.
-- H-11: chủ sở hữu review ADR; H-13: bài SQL có mentor chấm; H-14: xác nhận sáu khóa học còn NOT_RUN.
-- H-17: mentor review RFC; H-18 / GOAL-OBJ: quyết định domain HR hoặc phạm vi commerce.
-- H-21: xác nhận bằng văn bản về GCP, synthetic và change-seq; H-20: phê duyệt gửi gói cuối.
-- W6-05 và W7-07 giữ OUT_OF_SCOPE. W10–W12 / Capstone là trách nhiệm companion, không tính hoàn thành ở DataForge.
-"""
-    (args.output / "HUMAN_EVIDENCE_PENDING.md").write_text(human, encoding="utf-8")
-    env = dict(os.environ, PYTHONPATH=str(code / "src"))
-    smoke = subprocess.run([sys.executable, "-c",
-        "from dataforge.cdc_reference import dedupe_cdc_events; e={'order_id':'example','source_lsn':1,'transaction_order':1}; assert len(dedupe_cdc_events([e,e]))==1"],
-        cwd=code, env=env, capture_output=True, text=True)
-    if smoke.returncode:
+    coverage_bytes = git_file(revision, "docs/SYLLABUS_COVERAGE.md")
+    coverage_text = coverage_bytes.decode("utf-8")
+    rows = parse_coverage(coverage_text, revision)
+    declared_summary = parse_coverage_summary(coverage_text)
+    if declared_summary != counts(rows):
+        raise ValueError("coverage summary table does not match parsed rows")
+    requirements = read_milestone_requirements(v1 / TEMPLATE_XLSX)
+    all_rows = [*with_goal(rows, revision), *milestone_rows(requirements, rows, revision)]
+    schema = json.loads((SCRIPT_DIR / "row_schema.json").read_text(encoding="utf-8"))
+    validate_rows(all_rows, schema)
+    summary = scope_summary(all_rows)
+    expected_table = summary_table_counts(all_rows)
+
+    output.mkdir(parents=True)
+    ledger_path = output / "ledger.json"
+    ledger_path.write_text(
+        json.dumps(serialise(all_rows), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    images = copy_historical_images(v1, output)
+    image_path = output / "image_provenance.json"
+    image_path.write_text(
+        json.dumps(images, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    images_by_rel = {item["path"]: item for item in images}
+
+    code = output / "03_Code_DataForge"
+    archived_files = archive_commit(revision, code)
+    (code / "RUN.md").write_text(render_run_md(revision, input_date), encoding="utf-8")
+    structure_text, structure_total = render_structure_md(code, revision, input_date)
+    if structure_total != archived_files:
+        raise ValueError("structure summary file count mismatch")
+    (code / "STRUCTURE.md").write_text(structure_text, encoding="utf-8")
+    entry_code = (
+        "from dataforge.cdc_reference import dedupe_cdc_events; "
+        "e={'order_id':'example','source_lsn':1,'transaction_order':1}; "
+        "assert len(dedupe_cdc_events([e,e])) == 1; "
+        "print('Replay deduplicated: 2 events -> 1')"
+    )
+    smoke = subprocess.run(
+        [sys.executable, "-c", entry_code], cwd=code,
+        env=dict(os.environ, PYTHONPATH="src"), capture_output=True, text=True,
+        encoding="utf-8",
+    )
+    if smoke.returncode != 0:
         raise RuntimeError(f"archived offline quickstart failed: {smoke.stderr}")
-    image_map = {record["path"]: record for record in images}
-    records = []
-    for path in sorted(args.output.rglob("*")):
-        if not path.is_file():
+    offline_check = {
+        "command": "PYTHONPATH=src python -c <README.md offline quickstart>",
+        "exit_code": smoke.returncode,
+        "stdout": smoke.stdout.strip(),
+    }
+
+    docs = output / "04_TaiLieu"
+    docs.mkdir()
+    selected_records = []
+    for name in SELECTED_DOCS:
+        source = code / name
+        if not source.is_file():
+            raise FileNotFoundError(f"selected doc missing in archive: {name}")
+        relative_doc = name.removeprefix("docs/")
+        target = docs / relative_doc
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        selected_records.append(
+            {
+                "path": f"04_TaiLieu/{relative_doc}",
+                "source": name,
+                "sha256": sha256_file(target),
+            }
+        )
+    history_source = v1 / "04_TaiLieu"
+    history_target = docs / "history_v1"
+    history_count = 0
+    for source in sorted(history_source.rglob("*")):
+        if not source.is_file():
             continue
-        relative = path.relative_to(args.output).as_posix()
-        image = image_map.get(relative)
-        if image:
-            source, source_revision, transform = f"v1/02_BangChung/{image['original']}", "21a0bef", image["transform"]
-            source_date = image["date"]
-        elif path.is_relative_to(code):
-            source, source_revision, transform = path.relative_to(code).as_posix(), revision, "git archive"
-            source_date = "revision date"
-            if path.name in {"RUN.md", "STRUCTURE.md"}:
-                source, source_revision, transform = "generated", generator, "generator output"
-        elif path.is_relative_to(docs):
-            source, source_revision, transform = "docs/" + path.relative_to(docs).as_posix(), revision, "byte copy"
-            source_date = "revision date"
-        elif path.name in {TEMPLATE_DOCX, TEMPLATE_XLSX}:
-            source, source_revision, transform, source_date = "v1/" + path.name, "21a0bef", "template edited", "2026-11-23"
-        else:
-            source, source_revision, transform, source_date = "generated", generator, "generator output", "generation time"
-        records.append({"path": relative, "sha256": digest(path), "source": source,
-                        "source_revision": source_revision, "source_date": source_date, "transform": transform})
-    (args.output / "DRAFT_MANIFEST.json").write_text(json.dumps({
-        "status": "DRAFT_INCOMPLETE", "input_sha": revision, "generator_sha": generator,
-        "template_docx_sha256": digest(args.v1 / TEMPLATE_DOCX),
-        "template_xlsx_sha256": digest(args.v1 / TEMPLATE_XLSX), "word_version": word_version,
-        "reason": "PDF rendering, separate secret scan and complete payload validation required",
+        relative = source.relative_to(history_source)
+        target = history_target / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        history_count += 1
+    history_note = (
+        "# Tài liệu lịch sử v1 (21a0bef, 23/11/2026)\n\n"
+        f"- Bản sao nguyên văn của `04_TaiLieu/` trong gói v1 (revision `{V1_REVISION}`, "
+        f"{V1_DATE}); {history_count} file.\n"
+        "- Chỉ là lịch sử có ngày/revision gốc; không đại diện trạng thái hiện tại của "
+        f"`{revision[:7]}`.\n"
+        "- Tài liệu v2 cập nhật nằm ở thư mục cha `04_TaiLieu/` và `EVIDENCE_INDEX_v2.md`.\n"
+    )
+    (history_target / "README_HISTORY_V1.md").write_text(history_note, encoding="utf-8")
+    (docs / "EVIDENCE_INDEX_v2.md").write_text(
+        render_evidence_index(selected_records, images, revision[:7], input_date), encoding="utf-8"
+    )
+
+    xlsx_path = output / TEMPLATE_XLSX
+    workbook_result = edit_workbook(
+        v1 / TEMPLATE_XLSX, xlsx_path, all_rows, images, revision, generator, args.draft_date
+    )
+    if workbook_result["counts"] != declared_summary or workbook_result["counts"] != counts(rows):
+        raise ValueError("sheet-02 counts differ from coverage summary")
+    if workbook_result["groups"]["total"] != summary["syllabus"]["total"]:
+        raise ValueError("sheet-02 grouped counts differ from ledger")
+
+    docx_path = output / TEMPLATE_DOCX
+    image_map = {item["original"]: item["path"] for item in images}
+    docx_result = build_docx(
+        v1 / TEMPLATE_DOCX, docx_path, all_rows, revision, generator, draft_display, image_map
+    )
+    docx_counts = extract_docx_summary_counts(docx_path)
+    if docx_counts != expected_table:
+        raise ValueError("docx summary counts differ from sheet 02")
+    pdf_path = output / TEMPLATE_DOCX.replace(".docx", ".pdf")
+    export_info = export_pdf(docx_path, pdf_path)
+    pdf_pages = pdf_page_count(pdf_path)
+    if args.render_dir:
+        rendered = render_pdf_pages(pdf_path, args.render_dir)
+        if len(rendered) != pdf_pages:
+            raise ValueError("rendered page count mismatch")
+    else:
+        rendered = []
+
+    readme_text = render_readme(
+        all_rows, revision, generator, draft_display, args.draft_date, pdf_pages, offline_check
+    )
+    assert_status_table_matches(readme_text, expected_table, "README")
+    (output / "00_README.md").write_text(readme_text, encoding="utf-8")
+    human_text = render_human_register_checked(draft_display)
+    (output / "HUMAN_EVIDENCE_PENDING.md").write_text(human_text, encoding="utf-8")
+
+    if sha256_file(v1 / TEMPLATE_DOCX) != template_docx_sha or sha256_file(
+        v1 / TEMPLATE_XLSX
+    ) != template_xlsx_sha:
+        raise ValueError("v1 template files changed during generation")
+
+    records = []
+    paths = [path for path in output.rglob("*") if path.is_file()]
+    for path in sorted(paths, key=lambda item: item.relative_to(output).as_posix()):
+        relative = path.relative_to(output).as_posix()
+        records.append(
+            classify_manifest_record(
+                path, relative, output, code, docs, images_by_rel, revision, input_date,
+                generator, args.draft_date,
+            )
+        )
+    validate_manifest_files(records)
+    manifest = {
+        "status": "DRAFT",
+        "draft": True,
+        "ready_to_send": False,
+        "reason": (
+            "Bản nháp trong thời gian soak: kết quả soak 14 ngày cuối, unit cost cuối, xác nhận "
+            "người/mentor, secret scan độc lập và kiểm toán còn chờ; không gửi mentor (H-20)."
+        ),
+        "input_sha": revision,
+        "input_short": revision[:7],
+        "input_date": input_date,
+        "generator_sha": generator,
+        "generator_branch": git("branch", "--show-current"),
+        "draft_date": args.draft_date,
+        "template_docx_sha256": template_docx_sha,
+        "template_xlsx_sha256": template_xlsx_sha,
+        "coverage_source_sha256": sha256_bytes(coverage_bytes),
+        "counts": {
+            "syllabus": summary["syllabus"]["total"],
+            "deliverable_checkpoint": summary["deliverable_checkpoint"],
+            "later_scope": summary["later_scope"],
+            "goal_status": workbook_result["goal_status"],
+            "changelog_rows": workbook_result["changelog_rows"],
+        },
+        "packaged_file_count": len(records),
+        "code_archive_files": archived_files,
+        "historical_image_count": len(images),
+        "selected_doc_count": len(selected_records),
+        "history_v1_file_count": history_count,
+        "offline_entrypoint_check": offline_check,
+        "runtime": {
+            "python": sys.version.split()[0],
+            "pdf_backend": export_info["pdf_backend"],
+            "word_version": export_info["word_version"],
+            "word_build": export_info["word_build"],
+            "pdf_pages": pdf_pages,
+            "docx_tables": docx_result["tables"],
+            "docx_paragraphs": docx_result["paragraphs"],
+            "rendered_pages": len(rendered),
+        },
         "files": records,
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    }
+    (output / "DRAFT_MANIFEST.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        json.dumps(
+            {
+                "output": str(output),
+                "input_sha": revision,
+                "generator_sha": generator,
+                "files": len(records),
+                "pdf_pages": pdf_pages,
+                "counts": manifest["counts"],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

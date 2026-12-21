@@ -1,6 +1,11 @@
 {
   "python": "3.11.9",
-  "node": "24.22.1",
-  "artifact_tool": "2.8.134",
-  "pdf_backend": "Word COM ExportAsFixedFormat"
+  "pdf_backend": "Word COM ExportAsFixedFormat (17)",
+  "word_version": "16.0",
+  "word_build": "16.0.14334",
+  "pymupdf": "2.3",
+  "python_docx": "1.2.0",
+  "openpyxl": "3.1.5",
+  "workbook_editor": "openpyxl (locked in requirements.lock)",
+  "smoke_result": "one-page DOCX->PDF, 1 page, Word COM 16.0 on Python 3.11.9"
 }
