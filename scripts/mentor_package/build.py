@@ -34,12 +34,16 @@ from scripts.mentor_package.ledger import (
     with_goal,
 )
 from scripts.mentor_package.package import (
+    FORBIDDEN_PACKAGE_PARTS,
     HUMAN_REGISTER,
+    assert_no_absolute_local_paths,
+    assert_no_bytecode,
     assert_status_table_matches,
     manifest_record,
     render_evidence_index,
     render_human_register,
     render_status_table,
+    sanitise_local_paths,
     sha256_bytes,
     sha256_file,
     summary_table_counts,
@@ -81,7 +85,23 @@ SELECTED_DOCS = (
     "docs/evidence/m5/soak_day0_day1.md",
     "docs/evidence/m6/unit_costs.json",
 )
-FORBIDDEN_PARTS = {".git", ".venv", "venv", "codex", ".env", "__pycache__"}
+FORBIDDEN_PARTS = FORBIDDEN_PACKAGE_PARTS
+OFFLINE_ENTRY_CODE = (
+    "from dataforge.cdc_reference import dedupe_cdc_events; "
+    "e={'order_id':'example','source_lsn':1,'transaction_order':1}; "
+    "assert len(dedupe_cdc_events([e,e])) == 1; "
+    "print('Replay deduplicated: 2 events -> 1')"
+)
+
+
+def run_offline_entrypoint(code: Path,
+                           entry_code: str = OFFLINE_ENTRY_CODE) -> subprocess.CompletedProcess[str]:
+    """Run the offline quickstart on a packaged tree without writing bytecode into it."""
+    environment = dict(os.environ, PYTHONPATH="src", PYTHONDONTWRITEBYTECODE="1")
+    return subprocess.run(
+        [sys.executable, "-B", "-c", entry_code], cwd=code, env=environment,
+        capture_output=True, text=True, encoding="utf-8",
+    )
 
 
 def git(*args: str) -> str:
@@ -166,7 +186,7 @@ def copy_historical_images(v1: Path, output: Path) -> list[dict[str, str]]:
                 "sha256": sha256_file(target),
                 "source_sha256": sha256_file(source),
                 "kind": kind,
-                "source_reference": str(row[5] or "unknown"),
+                "source_reference": sanitise_local_paths(str(row[5] or "unknown")),
                 "date": str(observed or "unknown"),
                 "source_revision": V1_REVISION,
                 "transform": (
@@ -473,19 +493,15 @@ def main() -> None:
     if structure_total != archived_files:
         raise ValueError("structure summary file count mismatch")
     (code / "STRUCTURE.md").write_text(structure_text, encoding="utf-8")
-    entry_code = (
-        "from dataforge.cdc_reference import dedupe_cdc_events; "
-        "e={'order_id':'example','source_lsn':1,'transaction_order':1}; "
-        "assert len(dedupe_cdc_events([e,e])) == 1; "
-        "print('Replay deduplicated: 2 events -> 1')"
-    )
-    smoke = subprocess.run(
-        [sys.executable, "-c", entry_code], cwd=code,
-        env=dict(os.environ, PYTHONPATH="src"), capture_output=True, text=True,
-        encoding="utf-8",
-    )
+    smoke = run_offline_entrypoint(code)
     if smoke.returncode != 0:
         raise RuntimeError(f"archived offline quickstart failed: {smoke.stderr}")
+    assert_no_bytecode(code)
+    packaged_code_files = sum(1 for path in code.rglob("*") if path.is_file())
+    if packaged_code_files != archived_files + 2:
+        raise ValueError(
+            f"packaged code file count {packaged_code_files} != archive {archived_files} + 2"
+        )
     offline_check = {
         "command": "PYTHONPATH=src python -c <README.md offline quickstart>",
         "exit_code": smoke.returncode,
@@ -574,6 +590,10 @@ def main() -> None:
     ) != template_xlsx_sha:
         raise ValueError("v1 template files changed during generation")
 
+    assert_no_bytecode(output)
+    assert_no_absolute_local_paths(
+        [item["source_reference"] for item in images], "image_provenance.json"
+    )
     records = []
     paths = [path for path in output.rglob("*") if path.is_file()]
     for path in sorted(paths, key=lambda item: item.relative_to(output).as_posix()):
@@ -583,6 +603,13 @@ def main() -> None:
                 path, relative, output, code, docs, images_by_rel, revision, input_date,
                 generator, args.draft_date,
             )
+        )
+    code_records = [
+        record for record in records if record["path"].startswith("03_Code_DataForge/")
+    ]
+    if len(code_records) != archived_files + 2:
+        raise ValueError(
+            f"packaged code records {len(code_records)} != archive {archived_files} + 2"
         )
     validate_manifest_files(records)
     manifest = {
