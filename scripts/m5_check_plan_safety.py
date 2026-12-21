@@ -152,12 +152,29 @@ _STAGE_ALLOWLISTS: dict[str, tuple[re.Pattern[str], ...]] = {
 # rejected, and no create/update/replace/forget/removed action is permitted.
 _CLOSEOUT_T0 = "2026-12-10T00:00:00Z"
 _CLOSEOUT_R = "2026-12-31T00:00:00Z"
+_CLOSEOUT_INTENT_VARIABLES: tuple[str, ...] = (
+    "enable_closeout",
+    "t0_timestamp",
+    "r_timestamp",
+    "closeout_destroy_soak_data_disk",
+)
 _CLOSEOUT_RETAINED_DATASET_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p)
     for p in (
         r'^google_bigquery_dataset\.soak\["(m_soak_raw|m_soak_core|m_soak_marts|m_soak_dq)"\]$',
         r'^google_bigquery_dataset\.ci_pr\["dbt_ci_pr_[0-9]+"\]$',
     )
+)
+_CLOSEOUT_DATA_DISK_ADDRESS = "google_compute_disk.soak_data[0]"
+# The 7 resources a genuine closeout plan always retains (as no-ops) both before and after apply.
+_CLOSEOUT_RETAINED_ADDRESSES: tuple[str, ...] = (
+    'google_bigquery_dataset.soak["m_soak_raw"]',
+    'google_bigquery_dataset.soak["m_soak_core"]',
+    'google_bigquery_dataset.soak["m_soak_marts"]',
+    'google_bigquery_dataset.soak["m_soak_dq"]',
+    'google_bigquery_dataset.ci_pr["dbt_ci_pr_77"]',
+    "google_storage_bucket.soak_data[0]",
+    _CLOSEOUT_DATA_DISK_ADDRESS,
 )
 _CLOSEOUT_RETIRED_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p)
@@ -206,16 +223,108 @@ def _closeout_has_pose_marker(value: Any, *, depth: int = 0) -> bool:
 
 
 def _closeout_retained_label_errors(address: str, after: Any) -> list[str]:
+    """Require retained resources to carry the dataforge team label and the R TTL label."""
     if not isinstance(after, dict):
-        return []
+        return [f"{address} retained resource must include an after mapping with labels"]
     labels = after.get("labels")
     if not isinstance(labels, dict):
-        return []
+        return [
+            f"{address} retained resource must include after.labels with team=dataforge and "
+            f"ttl={_CLOSEOUT_R[:10]}"
+        ]
     errors: list[str] = []
-    if "team" in labels and labels.get("team") != "dataforge":
+    if labels.get("team") != "dataforge":
         errors.append(f"{address} retained resource labels.team must remain dataforge")
-    if "ttl" in labels and labels.get("ttl") != _CLOSEOUT_R[:10]:
+    if labels.get("ttl") != _CLOSEOUT_R[:10]:
         errors.append(f"{address} retained resource labels.ttl must remain {_CLOSEOUT_R[:10]} (R)")
+    return errors
+
+
+def _closeout_variable_errors(
+    plan_doc: dict[str, Any],
+    *,
+    allow_data_disk_destroy: bool,
+) -> list[str]:
+    """Require all four closeout intent variables to be present with their exact values."""
+    variables = plan_doc.get("variables")
+    if not isinstance(variables, dict):
+        return [
+            "closeout plan JSON must include a root 'variables' mapping carrying "
+            f"{', '.join(_CLOSEOUT_INTENT_VARIABLES)}"
+        ]
+    errors: list[str] = []
+    missing = [name for name in _CLOSEOUT_INTENT_VARIABLES if name not in variables]
+    if missing:
+        errors.append(f"closeout plan variables is missing required intent variable(s): {missing}")
+
+    def _var_value(name: str) -> Any:
+        entry = variables.get(name)
+        return entry.get("value") if isinstance(entry, dict) and "value" in entry else None
+
+    if "enable_closeout" in variables and _var_value("enable_closeout") is not True:
+        errors.append("closeout plan requires variables.enable_closeout=true")
+    if "t0_timestamp" in variables and _var_value("t0_timestamp") != _CLOSEOUT_T0:
+        errors.append(f"closeout plan requires variables.t0_timestamp={_CLOSEOUT_T0}")
+    if "r_timestamp" in variables and _var_value("r_timestamp") != _CLOSEOUT_R:
+        errors.append(f"closeout plan requires variables.r_timestamp={_CLOSEOUT_R} (R)")
+    if "closeout_destroy_soak_data_disk" in variables:
+        requested = _var_value("closeout_destroy_soak_data_disk")
+        if requested is True and not allow_data_disk_destroy:
+            errors.append(
+                "closeout plan sets closeout_destroy_soak_data_disk=true without explicit "
+                "--allow-data-disk-destroy owner approval"
+            )
+        if type(requested) is not bool:
+            errors.append("closeout plan variables.closeout_destroy_soak_data_disk must be a boolean")
+    return errors
+
+
+def _closeout_retained_presence_errors(
+    raw_changes: list[Any],
+    *,
+    allow_data_disk_destroy: bool,
+) -> list[str]:
+    """Assert each retained address appears exactly once as a no-op (data disk may be an approved delete)."""
+    counts = dict.fromkeys(_CLOSEOUT_RETAINED_ADDRESSES, 0)
+    actions_by_address: dict[str, tuple[str, ...]] = {}
+    for item in raw_changes:
+        if not isinstance(item, dict):
+            continue
+        address = str(item.get("address", ""))
+        if address not in counts:
+            continue
+        counts[address] += 1
+        change = item.get("change") if isinstance(item.get("change"), dict) else {}
+        actions_by_address[address] = tuple(
+            str(action).lower() for action in (change.get("actions") or [])
+        )
+
+    errors: list[str] = []
+    for address in _CLOSEOUT_RETAINED_ADDRESSES:
+        count = counts[address]
+        if count == 0:
+            errors.append(
+                f"closeout plan must retain {address} as an explicit no-op; "
+                "the address is missing from resource_changes"
+            )
+            continue
+        if count > 1:
+            errors.append(
+                f"closeout plan lists retained resource {address} {count} times; expected exactly once"
+            )
+            continue
+        actions = actions_by_address[address]
+        if actions == ("no-op",):
+            continue
+        if (
+            address == _CLOSEOUT_DATA_DISK_ADDRESS
+            and actions == ("delete",)
+            and allow_data_disk_destroy
+        ):
+            continue
+        errors.append(
+            f"closeout plan must retain {address} with actions=['no-op']; rejected actions={list(actions)}"
+        )
     return errors
 
 
@@ -230,27 +339,9 @@ def _validate_closeout_plan(
     if not isinstance(raw_changes, list) or not raw_changes:
         return ["closeout plan JSON must contain a non-empty resource_changes list"]
 
-    variables = plan_doc.get("variables")
-    if isinstance(variables, dict):
-        def _var_value(name: str) -> Any:
-            entry = variables.get(name)
-            return entry.get("value") if isinstance(entry, dict) and "value" in entry else None
-
-        if "enable_closeout" in variables and _var_value("enable_closeout") is not True:
-            errors.append("closeout plan requires variables.enable_closeout=true")
-        if "t0_timestamp" in variables and _var_value("t0_timestamp") != _CLOSEOUT_T0:
-            errors.append(f"closeout plan requires variables.t0_timestamp={_CLOSEOUT_T0}")
-        if "r_timestamp" in variables and _var_value("r_timestamp") != _CLOSEOUT_R:
-            errors.append(f"closeout plan requires variables.r_timestamp={_CLOSEOUT_R} (R)")
-        if "closeout_destroy_soak_data_disk" in variables:
-            requested = _var_value("closeout_destroy_soak_data_disk")
-            if requested is True and not allow_data_disk_destroy:
-                errors.append(
-                    "closeout plan sets closeout_destroy_soak_data_disk=true without explicit "
-                    "--allow-data-disk-destroy owner approval"
-                )
-            if requested not in (True, False):
-                errors.append("closeout plan variables.closeout_destroy_soak_data_disk must be a boolean")
+    errors.extend(
+        _closeout_variable_errors(plan_doc, allow_data_disk_destroy=allow_data_disk_destroy)
+    )
 
     for item in raw_changes:
         if not isinstance(item, dict):
@@ -418,6 +509,11 @@ def _validate_closeout_plan(
             f"resource {address or res_type} is outside the M5 closeout allowlist; retained, shared, "
             f"W7/C3, project-metadata and EXTERNAL resources cannot be modified (actions={list(actions)})"
         )
+    errors.extend(
+        _closeout_retained_presence_errors(
+            raw_changes, allow_data_disk_destroy=allow_data_disk_destroy
+        )
+    )
     return errors
 
 

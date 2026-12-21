@@ -66,6 +66,7 @@ def test_render_reports_accepts_clean_14_day_result(tmp_path: Path) -> None:
     slo, log, summary = render_reports(_payload())
     assert summary["good_days"] == 14
     assert summary["bad_days"] == 0
+    assert summary["missing_days"] == 0
     assert summary["target_met"] is True
     assert "D0" in slo and "D13" in slo
     assert "PENDING_D12_D13" not in slo
@@ -140,3 +141,101 @@ def test_finalizer_rejects_pending_missing_and_inconsistent_claims() -> None:
 
     payload_file = Path("unused-does-not-exist.json")
     assert main(["--days-json", str(payload_file)]) == 1
+
+
+@pytest.mark.parametrize(
+    ("key", "needle"),
+    (
+        ("classification", "classification is required"),
+        ("slo_qualifying", "slo_qualifying is required"),
+        ("is_late_recovery", "is_late_recovery is required"),
+    ),
+)
+def test_finalizer_requires_explicit_classification_fields(key: str, needle: str) -> None:
+    for day_index in (0, 1):
+        payload = _payload()
+        payload["days"][day_index].pop(key)
+        with pytest.raises(FinalizeError, match=needle):
+            render_reports(payload)
+
+    empty = _payload()
+    empty["days"][0]["classification"] = "  "
+    with pytest.raises(FinalizeError, match="classification is required"):
+        render_reports(empty)
+
+
+def test_finalizer_recovery_classification_never_counts_as_good() -> None:
+    payload = _payload()
+    payload["days"][0]["classification"] = "RECOVERY"
+    payload["days"][0]["slo_qualifying"] = False
+    _, _, summary = render_reports(payload)
+    assert summary["good_days"] == 13
+    assert summary["bad_days"] == 1
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    (
+        ("p1_total", 1),
+        ("p1_total", 4),
+        ("p1_total", 6),
+        ("p2_total", 3),
+        ("p2_total", 5),
+        ("p2_total", 0),
+    ),
+)
+def test_finalizer_pins_p1_and_p2_gate_totals(key: str, value: int) -> None:
+    payload = _payload()
+    payload["days"][0][key] = value
+    with pytest.raises(FinalizeError, match=f"{key} must equal"):
+        render_reports(payload)
+
+
+@pytest.mark.parametrize("key", ("p1_total", "p2_total"))
+def test_finalizer_requires_explicit_gate_totals(key: str) -> None:
+    payload = _payload()
+    payload["days"][1].pop(key)
+    with pytest.raises(FinalizeError, match=f"{key} is required"):
+        render_reports(payload)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("published_at_utc", "not-a-timestamp"),
+        ("published_at_utc", "2026-12-22T02:02:10+25:00"),
+        ("published_at_utc", "2026-12-22T25:02:10Z"),
+        ("business_date", "garbage"),
+        ("business_date", "2026-13-40"),
+        ("scheduled_date", "bad_month"),
+    ),
+)
+def test_finalizer_cli_turns_malformed_dates_into_clean_finalize_fail(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    field: str,
+    value: str,
+) -> None:
+    payload = _payload()
+    payload["days"][0][field] = value
+    days_file = tmp_path / "final_days.json"
+    days_file.write_text(json.dumps(payload), encoding="utf-8")
+    out_dir = tmp_path / "out"
+    rc = main(["--days-json", str(days_file), "--out-dir", str(out_dir), "--write"])
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "FINALIZE_FAIL:" in err
+    assert "Traceback" not in err
+    assert "ValueError" not in err
+    assert not (out_dir / "slo_report.md").exists()
+    assert not (out_dir / "daily_log.md").exists()
+
+
+@pytest.mark.parametrize(
+    "value", ("not-a-timestamp", "2026-12-22T02:02:10+25:00", "2026-12-22T25:02:10Z")
+)
+def test_finalizer_malformed_published_timestamp_raises_finalize_error(value: str) -> None:
+    payload = _payload()
+    payload["days"][0]["published_at_utc"] = value
+    with pytest.raises(FinalizeError, match="published_at_utc"):
+        render_reports(payload)

@@ -20,6 +20,12 @@ PENDING_MARKER = "PENDING_D12_D13"
 T0_DATE = date(2026, 12, 10)
 FINAL_DATES = (date(2026, 12, 22), date(2026, 12, 23))
 DEADLINE_UTC = timezone.utc
+# The gate catalog is fixed: 5 P1 enforced-safety checks and 4 P2 shadow-advisory checks.
+P1_CHECK_TOTAL = 5
+P2_CHECK_TOTAL = 4
+EXPECTED_SCHEDULE_DATES: tuple[date, ...] = tuple(
+    T0_DATE + timedelta(days=offset) for offset in range(14)
+)
 
 VERIFIED_D0_D11: tuple[dict[str, Any], ...] = (
     {
@@ -152,7 +158,12 @@ class FinalizeError(ValueError):
 def _parse_utc(raw: Any) -> datetime:
     if not isinstance(raw, str) or not raw.strip():
         raise FinalizeError("published_at_utc must be a non-empty UTC timestamp string")
-    parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    try:
+        parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise FinalizeError(
+            f"published_at_utc must be an ISO-8601 timestamp with a valid UTC offset, got {raw!r}"
+        ) from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise FinalizeError("published_at_utc must include timezone UTC")
     return parsed.astimezone(DEADLINE_UTC)
@@ -192,22 +203,33 @@ def _normalize_final_day(record: dict[str, Any]) -> dict[str, Any]:
         raise FinalizeError(f"day {day} does not match scheduled_date {scheduled} (expected {expected_day})")
     day = expected_day
     business_raw = record.get("business_date")
-    business_date = (
-        date.fromisoformat(str(business_raw))
-        if business_raw
-        else scheduled - timedelta(days=1)
-    )
+    if business_raw:
+        try:
+            business_date = date.fromisoformat(str(business_raw))
+        except ValueError as exc:
+            raise FinalizeError(f"{day}.business_date must be YYYY-MM-DD") from exc
+    else:
+        business_date = scheduled - timedelta(days=1)
     if business_date != scheduled - timedelta(days=1):
         raise FinalizeError(f"{day}.business_date must equal {scheduled - timedelta(days=1)}")
 
     run_status = str(record.get("run_status") or "").upper()
     if not run_status:
         raise FinalizeError(f"{day}.run_status is required")
-    classification = str(record.get("classification") or "SCHEDULED").upper()
+    if "classification" not in record or not str(record.get("classification") or "").strip():
+        raise FinalizeError(
+            f"{day}.classification is required (SCHEDULED|RECOVERY|DRILL|OFF_SLO_DIAGNOSTIC)"
+        )
+    classification = str(record.get("classification")).upper()
     if classification not in {"SCHEDULED", "RECOVERY", "DRILL", "OFF_SLO_DIAGNOSTIC"}:
         raise FinalizeError(f"{day}.classification is not recognized")
-    slo_qualifying = record.get("slo_qualifying", classification == "SCHEDULED")
-    is_late_recovery = record.get("is_late_recovery", False)
+    for required_key in ("slo_qualifying", "is_late_recovery"):
+        if required_key not in record:
+            raise FinalizeError(
+                f"{day}.{required_key} is required (explicit boolean; no GOOD-side default)"
+            )
+    slo_qualifying = record.get("slo_qualifying")
+    is_late_recovery = record.get("is_late_recovery")
     completeness_ok = record.get("completeness_ok", False)
     enforced = str(record.get("enforced_safety_verdict") or "MISSING").upper()
     shadow = str(record.get("shadow_dq_verdict") or "MISSING").upper()
@@ -219,9 +241,12 @@ def _normalize_final_day(record: dict[str, Any]) -> dict[str, Any]:
     weather_expected = _require_int_positive(record, "weather_expected", day)
     weather_actual = _require_int_positive(record, "weather_actual", day)
     p1_passed = record.get("p1_passed")
-    p1_total = record.get("p1_total", 5)
     p2_passed = record.get("p2_passed")
-    p2_total = record.get("p2_total", 4)
+    for total_key in ("p1_total", "p2_total"):
+        if total_key not in record:
+            raise FinalizeError(f"{day}.{total_key} is required (fixed gate catalog size)")
+    p1_total = record.get("p1_total")
+    p2_total = record.get("p2_total")
     for key, value in (
         ("p1_passed", p1_passed),
         ("p1_total", p1_total),
@@ -230,8 +255,10 @@ def _normalize_final_day(record: dict[str, Any]) -> dict[str, Any]:
     ):
         if type(value) is not int or value < 0:
             raise FinalizeError(f"{day}.{key} must be a non-negative integer")
-    if type(p1_total) is not int or p1_total <= 0 or type(p2_total) is not int or p2_total <= 0:
-        raise FinalizeError(f"{day} p1_total/p2_total must be positive integers")
+    if p1_total != P1_CHECK_TOTAL:
+        raise FinalizeError(f"{day}.p1_total must equal {P1_CHECK_TOTAL} (fixed P1 check catalog)")
+    if p2_total != P2_CHECK_TOTAL:
+        raise FinalizeError(f"{day}.p2_total must equal {P2_CHECK_TOTAL} (fixed P2 check catalog)")
     if p1_passed > p1_total or p2_passed > p2_total:
         raise FinalizeError(f"{day} passed checks cannot exceed total checks")
 
@@ -374,7 +401,8 @@ def _summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     bad_days = len(rows) - good_days
     late_recovery_days = sum(1 for row in rows if row["slo_verdict"] == "BAD_LATE_RECOVERY")
     gate_timeout_days = sum(1 for row in rows if row["slo_verdict"] == "BAD_GATE_OR_TIMEOUT")
-    missing_days = sum(1 for row in rows if row.get("run_status") == "MISSING_METADATA")
+    present_dates = {row["scheduled_date"] for row in rows}
+    missing_days = sum(1 for day in EXPECTED_SCHEDULE_DATES if day.isoformat() not in present_dates)
     return {
         "good_days": good_days,
         "bad_days": bad_days,
@@ -610,7 +638,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         payload = json.loads(args.days_json.read_text(encoding="utf-8"))
         slo_report, daily_log, summary = render_reports(payload)
-    except (OSError, json.JSONDecodeError, FinalizeError) as exc:
+    except (OSError, ValueError) as exc:
+        # FinalizeError and json.JSONDecodeError are ValueError subclasses; malformed dates and
+        # timestamps are converted to FinalizeError so no raw traceback ever reaches the operator.
         print(f"FINALIZE_FAIL: {exc}", file=sys.stderr)
         return 1
     if args.write:

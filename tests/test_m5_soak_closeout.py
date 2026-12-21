@@ -27,6 +27,16 @@ LABELS = {
     "ttl": "2026-12-31",
 }
 
+RETAINED_ADDRESSES: tuple[str, ...] = (
+    'google_bigquery_dataset.soak["m_soak_raw"]',
+    'google_bigquery_dataset.soak["m_soak_core"]',
+    'google_bigquery_dataset.soak["m_soak_marts"]',
+    'google_bigquery_dataset.soak["m_soak_dq"]',
+    'google_bigquery_dataset.ci_pr["dbt_ci_pr_77"]',
+    "google_storage_bucket.soak_data[0]",
+    "google_compute_disk.soak_data[0]",
+)
+
 RETIRED_ADDRESSES: tuple[tuple[str, str], ...] = (
     ("google_artifact_registry_repository.soak[0]", "google_artifact_registry_repository"),
     (
@@ -184,6 +194,7 @@ def _retained_noops() -> list[dict[str, Any]]:
         ("google_storage_bucket.soak_data[0]", "google_storage_bucket", LABELS),
         ("google_compute_disk.soak_data[0]", "google_compute_disk", LABELS),
     ]
+    assert tuple(address for address, _, _ in rows) == RETAINED_ADDRESSES
     return [
         _change(address, res_type, ["no-op"], after={"labels": labels})
         for address, res_type, labels in rows
@@ -442,6 +453,98 @@ def test_closeout_checker_rejects_empty_plan_forget_reason_and_bad_variables() -
         bad["variables"] = variables
         errors = check_plan_safety(bad, stage="closeout")
         assert any(needle in err for err in errors), (variables, errors)
+
+
+def test_closeout_checker_requires_all_seven_retained_noops() -> None:
+    plan = _valid_closeout_plan()
+    plan["resource_changes"] = [
+        row for row in plan["resource_changes"] if row["change"]["actions"] != ["no-op"]
+    ]
+    assert len(plan["resource_changes"]) == len(RETIRED_ADDRESSES)
+    errors = check_plan_safety(plan, stage="closeout")
+    missing = [err for err in errors if "the address is missing from resource_changes" in err]
+    assert len(missing) == len(RETAINED_ADDRESSES), errors
+    for address in RETAINED_ADDRESSES:
+        assert any(address in err for err in missing), address
+
+
+@pytest.mark.parametrize("address", RETAINED_ADDRESSES)
+def test_closeout_checker_rejects_a_dropped_retained_noop(address: str) -> None:
+    plan = _valid_closeout_plan()
+    plan["resource_changes"] = [
+        row for row in plan["resource_changes"] if row["address"] != address
+    ]
+    errors = check_plan_safety(plan, stage="closeout")
+    assert any(
+        address in err and "the address is missing from resource_changes" in err
+        for err in errors
+    ), errors
+
+
+@pytest.mark.parametrize("address", RETAINED_ADDRESSES)
+def test_closeout_checker_rejects_duplicate_retained_entries(address: str) -> None:
+    plan = _valid_closeout_plan()
+    plan["resource_changes"].append(deepcopy(_item(plan, address)))
+    errors = check_plan_safety(plan, stage="closeout")
+    assert any(address in err and "expected exactly once" in err for err in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("mutate", "needle"),
+    (
+        (lambda plan: plan.pop("variables"), "root 'variables' mapping"),
+        (lambda plan: plan.__setitem__("variables", {}), "missing required intent variable(s)"),
+        (lambda plan: plan.__setitem__("variables", []), "root 'variables' mapping"),
+        (
+            lambda plan: plan["variables"].pop("enable_closeout"),
+            "missing required intent variable(s): ['enable_closeout']",
+        ),
+        (
+            lambda plan: plan["variables"].pop("t0_timestamp"),
+            "missing required intent variable(s): ['t0_timestamp']",
+        ),
+        (
+            lambda plan: plan["variables"].pop("r_timestamp"),
+            "missing required intent variable(s): ['r_timestamp']",
+        ),
+        (
+            lambda plan: plan["variables"].pop("closeout_destroy_soak_data_disk"),
+            "missing required intent variable(s): ['closeout_destroy_soak_data_disk']",
+        ),
+        (
+            lambda plan: plan["variables"].__setitem__("enable_closeout", {"value": "true"}),
+            "variables.enable_closeout=true",
+        ),
+        (
+            lambda plan: plan["variables"].__setitem__(
+                "closeout_destroy_soak_data_disk", {"value": "false"}
+            ),
+            "closeout_destroy_soak_data_disk must be a boolean",
+        ),
+    ),
+)
+def test_closeout_checker_requires_complete_intent_variables(
+    mutate: Any, needle: str
+) -> None:
+    plan = _valid_closeout_plan()
+    mutate(plan)
+    errors = check_plan_safety(plan, stage="closeout")
+    assert any(needle in err for err in errors), (needle, errors)
+
+
+@pytest.mark.parametrize("address", RETAINED_ADDRESSES)
+def test_closeout_checker_requires_retained_label_contract(address: str) -> None:
+    for after, needle in (
+        ({}, "must include after.labels"),
+        ({"labels": None}, "must include after.labels"),
+        ({"labels": {"ttl": "2026-12-31"}}, "labels.team must remain dataforge"),
+        ({"labels": {"team": "dataforge", "ttl": "2027-01-01"}}, "labels.ttl must remain 2026-12-31"),
+        ({"labels": {"team": "dataforge"}}, "labels.ttl must remain 2026-12-31"),
+    ):
+        plan = _valid_closeout_plan()
+        _item(plan, address)["change"]["after"] = after
+        errors = check_plan_safety(plan, stage="closeout")
+        assert any(address in err and needle in err for err in errors), (address, after, errors)
 
 
 def test_closeout_terraform_retained_fences_and_static_example() -> None:
