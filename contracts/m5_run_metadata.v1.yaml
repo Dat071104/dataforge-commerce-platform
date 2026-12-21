@@ -94,7 +94,11 @@ schema:
         logicalType: string
         physicalType: STRING
         required: true
-        description: Serialized JSON object recording raw, core, marts, and dq row counts.
+        description: >-
+          Serialized JSON object with raw, core, marts, and dq keys. Current live
+          soak populates upstream control-total proxy counts (commerce + weather
+          rows repeated for raw/core/marts, dq=1) rather than physical per-table
+          mart row counts.
       - name: expected_controls_json
         logicalType: string
         physicalType: STRING
@@ -169,4 +173,7 @@ schema:
         logicalType: number
         physicalType: FLOAT64
         required: true
-        description: Estimated run BigQuery + Cloud Run cost in USD.
+        description: >-
+          Estimated BigQuery on-demand query cost in USD at $6.25/TiB from
+          recorded billed bytes only; excludes VM, disk, NAT, Cloud Run, storage,
+          and other cloud charges.
