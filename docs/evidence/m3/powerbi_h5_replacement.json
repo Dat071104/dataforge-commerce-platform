@@ -1,5 +1,7 @@
 {
   "status": "SQL_AND_STRUCTURE_PASS",
+  "superseded_by": "./powerbi_h5_desktop_receipt.json",
+  "current_status_note": "Historical SQL-equivalence receipt: desktop_rendering, DAX_engine_execution, W3-05 and optional_owner_item below describe this receipt's earlier SQL-equivalence scope only. W3-05 is now MET via live Power BI Desktop verification (2026-12-21) recorded in ./powerbi_h5_desktop_receipt.json: Power BI Desktop refresh and 24/24 DAX gold controls PASS with delta 0.",
   "timestamp": "2026-12-03T11:56:01.901611+00:00",
   "exit_code": 0,
   "owner_decision": "Screenshots waived2026-12-03duecriticalhostRAM; noDesktopappsopened and noREALimagescreated. PreviousBLOCKED_RAMcapture history retained.",
