@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "DataForgeM3"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "3dfec329-ccd8-4be0-b6e2-f3fcc90d8b73"
+  }
+}
