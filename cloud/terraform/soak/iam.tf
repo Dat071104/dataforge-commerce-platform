@@ -1,5 +1,5 @@
 resource "google_service_account" "airflow" {
-  count        = var.enable_foundation ? 1 : 0
+  count        = local.foundation_active ? 1 : 0
   project      = var.project_id
   account_id   = "dataforge-m5-airflow-${var.run_token}"
   display_name = "DataForge M5 soak Airflow runtime"
@@ -9,7 +9,7 @@ resource "google_service_account" "airflow" {
 }
 
 resource "google_service_account" "weather" {
-  count        = var.enable_foundation ? 1 : 0
+  count        = local.foundation_active ? 1 : 0
   project      = var.project_id
   account_id   = "dataforge-m5-weather-${var.run_token}"
   display_name = "DataForge M5 soak weather Cloud Run job"
@@ -20,7 +20,7 @@ resource "google_service_account" "weather" {
 
 # Dataset-scoped permissions: Airflow writes all 4 m_soak_* datasets; weather writes only raw and dq.
 resource "google_bigquery_dataset_iam_member" "airflow_datasets" {
-  for_each   = var.enable_iam && var.enable_foundation ? local.soak_datasets : {}
+  for_each   = local.iam_active && local.foundation_active ? local.soak_datasets : {}
   project    = var.project_id
   dataset_id = google_bigquery_dataset.soak[each.key].dataset_id
   role       = "roles/bigquery.dataEditor"
@@ -28,7 +28,7 @@ resource "google_bigquery_dataset_iam_member" "airflow_datasets" {
 }
 
 resource "google_bigquery_dataset_iam_member" "weather_datasets" {
-  for_each   = var.enable_iam && var.enable_foundation ? toset(["m_soak_raw", "m_soak_dq"]) : toset([])
+  for_each   = local.iam_active && local.foundation_active ? toset(["m_soak_raw", "m_soak_dq"]) : toset([])
   project    = var.project_id
   dataset_id = google_bigquery_dataset.soak[each.value].dataset_id
   role       = "roles/bigquery.dataEditor"
@@ -38,7 +38,7 @@ resource "google_bigquery_dataset_iam_member" "weather_datasets" {
 # Enumerated PR scratch datasets for verified existing W9 CI principal only.
 resource "google_bigquery_dataset_iam_member" "ci_pr_datasets" {
   for_each = (
-    var.enable_iam && var.enable_foundation && var.w9_ci_service_account_email != null
+    local.iam_active && local.foundation_active && var.w9_ci_service_account_email != null
     ? toset(var.ci_pr_dataset_ids)
     : toset([])
   )
@@ -50,28 +50,28 @@ resource "google_bigquery_dataset_iam_member" "ci_pr_datasets" {
 
 # Bucket-scoped create-only + read object roles on the new M5 transport bucket only (no object delete/overwrite).
 resource "google_storage_bucket_iam_member" "airflow_bucket_object_creator" {
-  count  = var.enable_iam && var.enable_foundation ? 1 : 0
+  count  = local.iam_active && local.foundation_active ? 1 : 0
   bucket = google_storage_bucket.soak_data[0].name
   role   = "roles/storage.objectCreator"
   member = "serviceAccount:${google_service_account.airflow[0].email}"
 }
 
 resource "google_storage_bucket_iam_member" "airflow_bucket_object_viewer" {
-  count  = var.enable_iam && var.enable_foundation ? 1 : 0
+  count  = local.iam_active && local.foundation_active ? 1 : 0
   bucket = google_storage_bucket.soak_data[0].name
   role   = "roles/storage.objectViewer"
   member = "serviceAccount:${google_service_account.airflow[0].email}"
 }
 
 resource "google_storage_bucket_iam_member" "weather_bucket_object_creator" {
-  count  = var.enable_iam && var.enable_foundation ? 1 : 0
+  count  = local.iam_active && local.foundation_active ? 1 : 0
   bucket = google_storage_bucket.soak_data[0].name
   role   = "roles/storage.objectCreator"
   member = "serviceAccount:${google_service_account.weather[0].email}"
 }
 
 resource "google_storage_bucket_iam_member" "weather_bucket_object_viewer" {
-  count  = var.enable_iam && var.enable_foundation ? 1 : 0
+  count  = local.iam_active && local.foundation_active ? 1 : 0
   bucket = google_storage_bucket.soak_data[0].name
   role   = "roles/storage.objectViewer"
   member = "serviceAccount:${google_service_account.weather[0].email}"
@@ -79,7 +79,7 @@ resource "google_storage_bucket_iam_member" "weather_bucket_object_viewer" {
 
 # Artifact Registry reader (plus temporary repo-scoped writer during VM image build).
 resource "google_artifact_registry_repository_iam_member" "airflow_ar_reader" {
-  count      = var.enable_iam && var.enable_foundation ? 1 : 0
+  count      = local.iam_active && local.foundation_active ? 1 : 0
   project    = var.project_id
   location   = var.region
   repository = google_artifact_registry_repository.soak[0].repository_id
@@ -88,7 +88,7 @@ resource "google_artifact_registry_repository_iam_member" "airflow_ar_reader" {
 }
 
 resource "google_artifact_registry_repository_iam_member" "airflow_ar_temp_writer" {
-  count      = var.enable_iam && var.enable_foundation && var.temporary_ar_writer_enabled ? 1 : 0
+  count      = local.iam_active && local.foundation_active && var.temporary_ar_writer_enabled ? 1 : 0
   project    = var.project_id
   location   = var.region
   repository = google_artifact_registry_repository.soak[0].repository_id
@@ -98,7 +98,7 @@ resource "google_artifact_registry_repository_iam_member" "airflow_ar_temp_write
 
 # Cloud Run job execution scoped strictly to the new M5 weather job (Part X.5 least privilege).
 resource "google_project_iam_custom_role" "weather_job_runner" {
-  count       = var.enable_iam && var.enable_weather_job ? 1 : 0
+  count       = local.iam_active && local.weather_job_active ? 1 : 0
   project     = var.project_id
   role_id     = "m5WeatherRun${var.run_token}"
   title       = "DataForge M5 weather job runner"
@@ -111,7 +111,7 @@ resource "google_project_iam_custom_role" "weather_job_runner" {
 }
 
 resource "google_cloud_run_v2_job_iam_member" "airflow_run_weather" {
-  count    = var.enable_iam && var.enable_weather_job ? 1 : 0
+  count    = local.iam_active && local.weather_job_active ? 1 : 0
   project  = var.project_id
   location = var.region
   name     = google_cloud_run_v2_job.weather[0].name
@@ -121,42 +121,42 @@ resource "google_cloud_run_v2_job_iam_member" "airflow_run_weather" {
 
 # Minimal project-scoped runtime permissions where BigQuery/Logging/Monitoring require project binding.
 resource "google_project_iam_member" "airflow_job_user" {
-  count   = var.enable_iam && var.enable_foundation ? 1 : 0
+  count   = local.iam_active && local.foundation_active ? 1 : 0
   project = var.project_id
   role    = "roles/bigquery.jobUser"
   member  = "serviceAccount:${google_service_account.airflow[0].email}"
 }
 
 resource "google_project_iam_member" "weather_job_user" {
-  count   = var.enable_iam && var.enable_foundation ? 1 : 0
+  count   = local.iam_active && local.foundation_active ? 1 : 0
   project = var.project_id
   role    = "roles/bigquery.jobUser"
   member  = "serviceAccount:${google_service_account.weather[0].email}"
 }
 
 resource "google_project_iam_member" "airflow_log_writer" {
-  count   = var.enable_iam && var.enable_foundation ? 1 : 0
+  count   = local.iam_active && local.foundation_active ? 1 : 0
   project = var.project_id
   role    = "roles/logging.logWriter"
   member  = "serviceAccount:${google_service_account.airflow[0].email}"
 }
 
 resource "google_project_iam_member" "weather_log_writer" {
-  count   = var.enable_iam && var.enable_foundation ? 1 : 0
+  count   = local.iam_active && local.foundation_active ? 1 : 0
   project = var.project_id
   role    = "roles/logging.logWriter"
   member  = "serviceAccount:${google_service_account.weather[0].email}"
 }
 
 resource "google_project_iam_member" "airflow_metric_writer" {
-  count   = var.enable_iam && var.enable_foundation ? 1 : 0
+  count   = local.iam_active && local.foundation_active ? 1 : 0
   project = var.project_id
   role    = "roles/monitoring.metricWriter"
   member  = "serviceAccount:${google_service_account.airflow[0].email}"
 }
 
 resource "google_project_iam_member" "weather_metric_writer" {
-  count   = var.enable_iam && var.enable_foundation ? 1 : 0
+  count   = local.iam_active && local.foundation_active ? 1 : 0
   project = var.project_id
   role    = "roles/monitoring.metricWriter"
   member  = "serviceAccount:${google_service_account.weather[0].email}"
@@ -164,7 +164,7 @@ resource "google_project_iam_member" "weather_metric_writer" {
 
 # Custom instance-scoped start/stop role for Compute Engine Service Agent.
 resource "google_project_iam_custom_role" "schedule_start_stop" {
-  count       = var.enable_iam && var.enable_vm ? 1 : 0
+  count       = local.iam_active && local.vm_active ? 1 : 0
   project     = var.project_id
   role_id     = "m5ScheduleStartStop${var.run_token}"
   title       = "DataForge M5 schedule start/stop"
@@ -174,7 +174,7 @@ resource "google_project_iam_custom_role" "schedule_start_stop" {
 }
 
 resource "google_compute_instance_iam_member" "schedule_service_agent" {
-  count         = var.enable_iam && var.enable_vm ? 1 : 0
+  count         = local.iam_active && local.vm_active ? 1 : 0
   project       = var.project_id
   zone          = var.zone
   instance_name = google_compute_instance.soak_airflow[0].name

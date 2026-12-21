@@ -8,7 +8,7 @@ locals {
 }
 
 resource "google_secret_manager_secret" "soak" {
-  for_each  = var.enable_foundation ? local.soak_secret_keys : toset([])
+  for_each  = local.foundation_active ? local.soak_secret_keys : toset([])
   project   = var.project_id
   secret_id = "m5-${var.run_token}-${replace(each.key, "_", "-")}"
 
@@ -23,7 +23,7 @@ resource "google_secret_manager_secret" "soak" {
 
 resource "google_secret_manager_secret_version" "soak" {
   for_each = (
-    var.enable_foundation && var.enable_secret_versions
+    local.foundation_active && local.secret_versions_active
     ? local.soak_secret_keys
     : toset([])
   )
@@ -36,7 +36,7 @@ resource "google_secret_manager_secret_version" "soak" {
 }
 
 resource "google_secret_manager_secret_iam_member" "airflow_accessor" {
-  for_each  = var.enable_iam && var.enable_foundation ? local.soak_secret_keys : toset([])
+  for_each  = local.iam_active && local.foundation_active ? local.soak_secret_keys : toset([])
   project   = var.project_id
   secret_id = google_secret_manager_secret.soak[each.key].id
   role      = "roles/secretmanager.secretAccessor"
