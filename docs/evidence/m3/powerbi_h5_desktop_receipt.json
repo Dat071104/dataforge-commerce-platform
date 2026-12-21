@@ -13,6 +13,7 @@
   "source_model": {
     "branch": "feat/m3-powerbi-h5",
     "commit": "3f58d394fd306606e3b7edd70c8b366fd9336c9b",
+    "commit_provenance_note": "source_model.commit is the pre-fix PBIR-prep ancestor 3f58d394 (show all 12 gold-control measures). The live DAX fix 1fce3dd renamed the reserved variable to AllocationWeight (see live_dax_bugfix); the final H-5 evidence commit is 837ae58, merged to main at 4b1727c. model_file_sha256 and model_tree_sha256 in this receipt are the post-fix hashes.",
     "pbip": "dashboards/M3/DataForgeM3/DataForgeM3.pbip",
     "model_file": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/model.tmdl",
     "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
@@ -296,7 +297,7 @@
           "status": "PASS"
         },
         "average_order_value": {
-          "expected": "4604217.328358209",
+          "expected": "4598333.361281127",
           "observed": "4.60M",
           "status": "PASS"
         },
