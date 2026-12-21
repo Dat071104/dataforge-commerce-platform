@@ -14,6 +14,7 @@ from scripts.mentor_package.ledger import (
     Row,
     scope_summary,
 )
+from scripts.mentor_package.package import assert_no_absolute_local_paths, sanitise_local_paths
 
 SHEET_02 = "02_Syllabus_vs_ThucHien"
 SHEET_00 = "00_TongQuan"
@@ -29,6 +30,38 @@ HISTORICAL_SHEETS = [
     "03_ThayDoi_DuLieu", "04_Azure_vs_GCP", "05_VuotSyllabus",
     "06_CICD_Evidence", "07_Gap_Impact_KeHoach", "08_ChiPhi_Cloud", "10_HuongDan_ChayLai",
 ]
+STALE_V1_SHORT = "21a0bef"
+SHEET_02_HEADER_PREFIX = "Tóm tắt evidence (nguồn SYLLABUS_COVERAGE @"
+
+
+def sheet02_header_text(input_short: str) -> str:
+    return f"{SHEET_02_HEADER_PREFIX}{input_short})"
+
+
+def stamp_sheet02_header(sheet, input_short: str) -> str:
+    """Rewrite inherited v1 header H1 so the evidence column names the pinned input SHA."""
+    value = sheet02_header_text(input_short)
+    sheet["H1"] = value
+    return value
+
+
+def sanitise_catalog_references(sheet) -> int:
+    """Relativise local machine paths in sheet 09 column F; returns the number changed."""
+    changed = 0
+    for row_index in range(2, sheet.max_row + 1):
+        cell = sheet.cell(row_index, 6)
+        if cell.value is None:
+            continue
+        text = str(cell.value)
+        cleaned = sanitise_local_paths(text)
+        if cleaned != text:
+            cell.value = cleaned
+            changed += 1
+    references = [
+        str(sheet.cell(row_index, 6).value or "") for row_index in range(2, sheet.max_row + 1)
+    ]
+    assert_no_absolute_local_paths(references, "sheet 09 column F")
+    return changed
 
 
 def changelog_records(rows: list[Row], old_statuses: dict[str, str]) -> list[list[str]]:
@@ -295,6 +328,7 @@ def edit_workbook(v1_xlsx: Path, output_xlsx: Path, all_rows: list[Row],
     if milestone_row != 2 or syllabus_sheet["A58"].value != "W9-07":
         raise ValueError("unexpected v1 sheet 02 layout")
     insert_milestone_row(syllabus_sheet, 52, 51, 17)
+    stamp_sheet02_header(syllabus_sheet, short)
     syllabus_sheet.cell(52, 1).value = "W8-05"
     syllabus_sheet.cell(52, 3).value = "Bài tập W8"
     for row_index in range(3, 60):
@@ -361,6 +395,7 @@ def edit_workbook(v1_xlsx: Path, output_xlsx: Path, all_rows: list[Row],
         changelog.row_dimensions[index].height = None
 
     catalog = workbook[SHEET_09]
+    sanitise_catalog_references(catalog)
     image_by_name = {item["original"]: item for item in images}
     catalog_rows = 0
     for row_index in range(2, catalog.max_row + 1):
@@ -387,11 +422,12 @@ def edit_workbook(v1_xlsx: Path, output_xlsx: Path, all_rows: list[Row],
     if workbook.calculation is not None:
         workbook.calculation.fullCalcOnLoad = True
     workbook.save(output_xlsx)
-    return validate_workbook_output(output_xlsx, all_rows, metadata["old_statuses"])  # type: ignore[arg-type]
+    return validate_workbook_output(output_xlsx, all_rows, metadata["old_statuses"], short)  # type: ignore[arg-type]
 
 
 def validate_workbook_output(output_xlsx: Path, all_rows: list[Row],
-                             old_statuses: dict[str, str] | None = None) -> dict[str, object]:
+                             old_statuses: dict[str, str] | None = None,
+                             input_short: str | None = None) -> dict[str, object]:
     from openpyxl import load_workbook
 
     workbook = load_workbook(output_xlsx, data_only=False)
@@ -400,6 +436,17 @@ def validate_workbook_output(output_xlsx: Path, all_rows: list[Row],
         raise ValueError("generated workbook sheet list mismatch")
     syllabus_rows = {row.id: row for row in all_rows if row.scope == "syllabus"}
     sheet = workbook[SHEET_02]
+    header = str(sheet["H1"].value or "")
+    if input_short is not None and f"@{input_short}" not in header:
+        raise ValueError("sheet 02 H1 does not carry the pinned input SHA")
+    if STALE_V1_SHORT in header:
+        raise ValueError("sheet 02 H1 still references the stale v1 revision")
+    catalog = workbook[SHEET_09]
+    assert_no_absolute_local_paths(
+        [str(catalog.cell(row_index, 6).value or "")
+         for row_index in range(2, catalog.max_row + 1)],
+        "sheet 09 column F",
+    )
     seen: dict[str, str] = {}
     goal_status = None
     for row in sheet.iter_rows(min_row=2, values_only=True):

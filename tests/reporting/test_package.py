@@ -14,14 +14,18 @@ from scripts.mentor_package.ledger import (
     with_goal,
 )
 from scripts.mentor_package.package import (
+    assert_no_absolute_local_paths,
+    assert_no_bytecode,
     assert_status_table_matches,
     extract_markdown_links,
+    find_absolute_local_paths,
     manifest_record,
     missing_relative_links,
     parse_status_table,
     render_evidence_index,
     render_human_register,
     render_status_table,
+    sanitise_local_paths,
     summary_table_counts,
     validate_manifest_files,
 )
@@ -91,6 +95,72 @@ def test_manifest_validation_and_records():
     first = manifest_record("b.txt", "1" * 64, "docs/b.md", REVISION, "2026-12-21", "copy")
     with pytest.raises(ValueError):
         validate_manifest_files([first, record])
+
+
+@pytest.mark.parametrize("path", [
+    "03_Code_DataForge/src/dataforge/__pycache__/__init__.cpython-311.pyc",
+    "03_Code_DataForge/src/dataforge/__pycache__/notes.txt",
+    "03_Code_DataForge/src/dataforge/cdc_reference.pyc",
+    "04_TaiLieu/__pycache__/x.py",
+])
+def test_manifest_validation_rejects_pycache_and_bytecode(path):
+    record = manifest_record(path, "0" * 64, "generated", REVISION, "2026-12-21", "generated")
+    with pytest.raises(ValueError):
+        validate_manifest_files([record])
+
+
+def test_bytecode_tree_guard_detects_pollution(tmp_path):
+    clean = tmp_path / "clean"
+    (clean / "src" / "pkg").mkdir(parents=True)
+    (clean / "src" / "pkg" / "mod.py").write_text("VALUE = 1\n", encoding="utf-8")
+    assert_no_bytecode(clean)
+    polluted = tmp_path / "polluted"
+    cache = polluted / "src" / "pkg" / "__pycache__"
+    cache.mkdir(parents=True)
+    (cache / "mod.cpython-311.pyc").write_bytes(b"\x00")
+    with pytest.raises(ValueError):
+        assert_no_bytecode(polluted)
+    stray = tmp_path / "stray"
+    stray.mkdir()
+    (stray / "orphan.pyc").write_bytes(b"\x00")
+    with pytest.raises(ValueError):
+        assert_no_bytecode(stray)
+
+
+def test_sanitise_local_paths_removes_drive_letters():
+    samples = [
+        r"Get-Content D:\DATA_ENGINEER\DataForge\docs\cloud\week6\output_reconciliation.json"
+        r" | ConvertFrom-Json",
+        r"Get-Content D:\DATA_ENGINEER\DataForge_D_Week7_Final\evidence"
+        r"\c10-dev-post-a3-plan-20261117.log -Tail 8",
+        r"Get-Content D:\DATA_ENGINEER\DataForge\docs\week8\evidence\t5_watermark.json; "
+        r"Get-Content D:\DATA_ENGINEER\DataForge\docs\week8\evidence\gold_progress.json",
+        r"D:\DATA_ENGINEER\_tmp\w8_submit\ruff_final.log; pytest_final2.log; dbt_parse.log",
+        r"D:\DATA_ENGINEER\_tmp\w9_submit\*.log (ngoài folder nộp)",
+        r"C:\Users\someone\secret.txt",
+    ]
+    cleaned = [sanitise_local_paths(sample) for sample in samples]
+    assert cleaned[0] == (
+        "Get-Content <REPO_ROOT>/docs/cloud/week6/output_reconciliation.json | ConvertFrom-Json"
+    )
+    assert cleaned[1] == (
+        "Get-Content <LOCAL_WORKDIR>/DataForge_D_Week7_Final/evidence/"
+        "c10-dev-post-a3-plan-20261117.log -Tail 8"
+    )
+    assert "<REPO_ROOT>/docs/week8/evidence/t5_watermark.json" in cleaned[2]
+    assert "<REPO_ROOT>/docs/week8/evidence/gold_progress.json" in cleaned[2]
+    assert cleaned[3] == (
+        "<LOCAL_WORKDIR>/_tmp/w8_submit/ruff_final.log; pytest_final2.log; dbt_parse.log"
+    )
+    assert cleaned[4] == "<LOCAL_WORKDIR>/_tmp/w9_submit/*.log (ngoài folder nộp)"
+    assert cleaned[5] == "<LOCAL_PATH>/Users/someone/secret.txt"
+    for value in cleaned:
+        assert not find_absolute_local_paths(value)
+    assert_no_absolute_local_paths(cleaned, "test")
+    with pytest.raises(ValueError):
+        assert_no_absolute_local_paths([samples[0]], "test")
+    url = "https://github.com/Dat071104/dataforge-commerce-platform/actions?query=branch%3Amain"
+    assert sanitise_local_paths(url) == url
 
 
 def test_link_helpers_and_evidence_index():

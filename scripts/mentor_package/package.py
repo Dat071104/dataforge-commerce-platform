@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -328,6 +329,61 @@ def manifest_record(path: str, digest_value: str, source: str, source_revision: 
 
 
 MANIFEST_FIELDS = ("path", "sha256", "source", "source_revision", "source_date", "transform")
+FORBIDDEN_PACKAGE_PARTS = frozenset({".git", ".venv", "venv", "codex", ".env", "__pycache__"})
+FORBIDDEN_PACKAGE_SUFFIXES = (".pyc", ".pyo")
+ABSOLUTE_LOCAL_PATH = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:\\[^\s;|,)\x22']*")
+
+
+def assert_packaged_path_allowed(path: str) -> None:
+    """Fail closed on private directories or compiled bytecode in a package path."""
+    parts = path.replace("\\", "/").split("/")
+    if any(part in FORBIDDEN_PACKAGE_PARTS for part in parts):
+        raise ValueError(f"forbidden path part in package manifest: {path}")
+    if path.lower().endswith(FORBIDDEN_PACKAGE_SUFFIXES):
+        raise ValueError(f"bytecode file in package manifest: {path}")
+
+
+def assert_no_bytecode(root: Path) -> None:
+    """Fail closed when a packaged tree contains __pycache__ or compiled bytecode."""
+    offenders = []
+    for path in root.rglob("*"):
+        if path.is_dir() and path.name == "__pycache__":
+            offenders.append(path.relative_to(root).as_posix() + "/")
+        elif path.is_file() and path.suffix.lower() in FORBIDDEN_PACKAGE_SUFFIXES:
+            offenders.append(path.relative_to(root).as_posix())
+    if offenders:
+        raise ValueError(f"bytecode found in packaged tree: {sorted(offenders)[:5]}")
+
+
+def _sanitise_absolute_path(match: re.Match[str]) -> str:
+    segments = [part for part in match.group(0).replace("\\", "/").split("/") if part]
+    rest = segments[1:]
+    lowered = [part.lower() for part in rest]
+    if "data_engineer" in lowered:
+        tail = rest[lowered.index("data_engineer") + 1:]
+        if tail and tail[0].lower() == "dataforge":
+            inner = "/".join(tail[1:])
+            return f"<REPO_ROOT>/{inner}" if inner else "<REPO_ROOT>"
+        inner = "/".join(tail)
+        return f"<LOCAL_WORKDIR>/{inner}" if inner else "<LOCAL_WORKDIR>"
+    inner = "/".join(rest)
+    return f"<LOCAL_PATH>/{inner}" if inner else "<LOCAL_PATH>"
+
+
+def sanitise_local_paths(text: str) -> str:
+    """Replace absolute local machine paths with repo-relative or generic placeholders."""
+    return ABSOLUTE_LOCAL_PATH.sub(_sanitise_absolute_path, text)
+
+
+def find_absolute_local_paths(text: str) -> list[str]:
+    return ABSOLUTE_LOCAL_PATH.findall(text)
+
+
+def assert_no_absolute_local_paths(values: Iterable[str], context: str) -> None:
+    for value in values:
+        hits = find_absolute_local_paths(value)
+        if hits:
+            raise ValueError(f"absolute local path in {context}: {hits[:3]}")
 
 
 def validate_manifest_files(files: list[dict[str, str]]) -> None:
@@ -341,6 +397,7 @@ def validate_manifest_files(files: list[dict[str, str]]) -> None:
                 raise ValueError(f"manifest record missing {field}: {record.get('path')}")
         if not re.fullmatch(r"[0-9a-f]{64}", record["sha256"]):
             raise ValueError(f"invalid sha256: {record['path']}")
+        assert_packaged_path_allowed(record["path"])
         if record["path"] in seen:
             raise ValueError(f"duplicate manifest path: {record['path']}")
         seen.add(record["path"])
