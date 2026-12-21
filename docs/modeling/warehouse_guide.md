@@ -67,9 +67,19 @@ hooks are declared unused; no HR entities are built.
 role-playing dates, promotion residual allocation and province RLS with global
 inventory. [H-5 replacement evidence](../evidence/m3/powerbi_h5_replacement.json)
 checks live safe-view endpoint/RLS columns and SQL equivalents for every measure
-on the exact imported week, for all provinces and HCM. The owner waived Desktop
-screenshots due RAM constraints: Desktop rendering and DAX-engine execution remain
-NOT VERIFIED, and W3-05 stays PARTIAL. Optional Desktop validation is deferred.
+on the exact imported week, for all provinces and HCM.
+
+[H-5 Desktop verification](../evidence/m3/powerbi_h5_desktop_receipt.json) PASSED
+on 2026-12-21: Power BI Desktop 2.161.851.0 refreshed 15 tables from `m3_dev`
+(local scratch copy only, interactive owner sign-in, no publish) and Power BI
+Modeling MCP 1.0.1 DAX queries matched 24/24 gold controls (All provinces and
+`HCM_Province_Viewer`, delta 0). Real captures: [model view](../screenshots/m3/m3_model_view_REAL.png),
+[RLS GlobalInventory](../screenshots/m3/m3_rls_hcm_view_as_REAL.png),
+[RLS Executive](../screenshots/m3/m3_rls_hcm_executive_REAL.png),
+[Executive All provinces](../screenshots/m3/m3_executive_sales_REAL.png) and
+[DAX gold controls](../screenshots/m3/m3_dax_gold_controls_REAL.png). W3-05 is
+**MET**. Public captures were verified free of account/project/local-path
+identifiers; private originals stay in private scratch.
 
 The owner merges the stacked PRs in order and updates each child branch. No
 release, schedule, soak or M4 work is started by this batch. Accepted raw/gold and

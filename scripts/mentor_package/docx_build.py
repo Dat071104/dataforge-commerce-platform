@@ -77,10 +77,10 @@ DOCX_GAPS = (
     ("C", "W10–W12 / Capstone",
      "OUT_OF_SCOPE", "Thấp",
      f"Ngoài phạm vi DataForge; companion Meterproof ({COMPANION_URL}), chỉ nêu trạng thái có bằng chứng."),
-    ("A", "Power BI: giữ waiver ảnh; Desktop refresh/DAX chưa kiểm chứng (H-5 / W3-05)",
-     "PARTIAL", "TB",
-     "pending: giữ bằng chứng SQL/schema thay thế, không yêu cầu lại ảnh đã miễn; "
-     f"dự kiến {PLANNED_FINAL_DATE}."),
+    ("A", "Power BI: H-5 hoàn tất; Desktop refresh/DAX kiểm chứng 24/24 control (H-5 / W3-05)",
+     "MET", "TB",
+     "Đã kiểm chứng 21/12/2026: refresh 15 bảng, 24/24 control PASS (All + HCM RLS), "
+     "5 ảnh Desktop thật kèm receipt; không yêu cầu lại ảnh đã miễn."),
     ("D", "Phê duyệt gửi gói cuối (H-20)",
      "PENDING", "Cao",
      "pending: chủ sở hữu phê duyệt bundle đã kiểm toán trước khi gửi mentor; sau 24/12/2026."),

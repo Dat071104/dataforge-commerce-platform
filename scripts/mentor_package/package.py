@@ -35,10 +35,10 @@ SUMMARY_ROWS = (
 HUMAN_REGISTER = (
     {
         "id": "H-5 / W3-05",
-        "status": "PARTIAL",
+        "status": "MET",
         "action": (
-            "Giữ waiver ảnh đã thống nhất và bằng chứng SQL/schema thay thế; không yêu cầu lại "
-            "ảnh đã miễn. Desktop refresh/DAX vẫn chưa kiểm chứng."
+            "H-5 hoàn tất 21/12/2026: Desktop refresh/DAX đã kiểm chứng 24/24 control "
+            "(All + HCM RLS, delta 0) cùng 5 ảnh thật; không yêu cầu lại ảnh đã miễn."
         ),
         "planned": "24/12/2026",
     },

@@ -12,14 +12,14 @@ This matrix records the canonical W1-W9 coverage rows. The 18/11 report counts 5
 
 | Status | Rows |
 |---|---:|
-| MET | 41 |
-| PARTIAL | 5 |
+| MET | 42 |
+| PARTIAL | 4 |
 | NOT_RUN | 6 |
 | MENTOR_CONFIRMATION_PENDING | 3 |
 | OUT_OF_SCOPE | 2 |
 | **Total** | **57** |
 
-The count is computed from the rows by `scripts/coverage_summary.py`. The former 38 MET / 8 PARTIAL summary was a counting error: its underlying rows already said 40 / 6. W3-03 then changed from PARTIAL to MET on verification of the merged warehouse evidence. The count does not imply course completion, mentor sign-off, C_CODE_GO, or C_CLOUD_DEMO_GO.
+The count is computed from the rows by `scripts/coverage_summary.py`. The former 38 MET / 8 PARTIAL summary was a counting error: its underlying rows already said 40 / 6. W3-03 then changed from PARTIAL to MET on verification of the merged warehouse evidence, and W3-05 changed from PARTIAL to MET after the H-5 Power BI Desktop refresh, 24/24 DAX control-equality and RLS view-as verification. The count does not imply course completion, mentor sign-off, C_CODE_GO, or C_CLOUD_DEMO_GO.
 
 ## Week 1 — Working environment and Git
 
@@ -51,7 +51,7 @@ The count is computed from the rows by `scripts/coverage_summary.py`. The former
 | W3-02 | 1NF–3NF vs denormalization; OLTP vs OLAP | [Walkthrough](modeling/normalization_walkthrough.md) and [five self-contained SQL files](../sql/learning/normalization/) demonstrate repeating groups, partial and transitive dependencies, bidirectional lossless joins, and star grain/FK/measure assertions. [PostgreSQL test](../tests/learning/test_normalization_sql.py) executes all five; [CI run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/46934255935) passed on head d83ca54. | **MET** |
 | W3-03 | Kimball facts/dimensions, star/snowflake, SCD1/SCD2 | The M3 warehouse separates transaction/accumulating/periodic grains, uses conformed dimensions, product SCD1 and business-effective customer SCD2. Independent as-of/boundary/inferred-key and reconciliation tests passed: [warehouse test receipt](evidence/m3/tests_receipt.json), [build/idempotency](evidence/m3/build_controls.json); [CDC parity tests](../tests/streaming_cdc/test_scd2_parity.py) exercise the same SCD2 contract. The warehouse and its controls are integrated on main in PRs #70–#73. | **MET** |
 | W3-04 | Data Vault and One Big Table comparison | [Modeling decisions](MODELING_DECISIONS.md) records trade-offs and why Kimball marts are used for this bounded commerce portfolio. | **MET** |
-| W3-05 | Power BI cardinality, direction, inactive/role-playing dates, bridge, and RLS | [M3 source pack](../dashboards/M3/README.md) declares 15 tables, 32 relationships, role dates/USERELATIONSHIP, an allocated promotion bridge and province RLS with global inventory. [SQL/schema replacement evidence](evidence/m3/powerbi_h5_replacement.json) checks endpoints and all 12 measure equivalents over the declared native import populations, with no calendar selection or undeclared role-date week intersection. Per-measure DAX/import file:line references are recorded. Desktop rendering/DAX-engine execution NOT VERIFIED; owner waived screenshots due host RAM. | **PARTIAL** |
+| W3-05 | Power BI cardinality, direction, inactive/role-playing dates, bridge, and RLS | [M3 source pack](../dashboards/M3/README.md) declares 15 tables, 32 relationships, role dates/USERELATIONSHIP, an allocated promotion bridge and province RLS with global inventory. [SQL/schema replacement evidence](evidence/m3/powerbi_h5_replacement.json) checks endpoints and all 12 measure equivalents over the declared native import populations, with no calendar selection or undeclared role-date week intersection. [H-5 Desktop receipt](evidence/m3/powerbi_h5_desktop_receipt.json): Power BI Desktop 2.161.851.0 refreshed all 15 tables and Power BI Modeling MCP 1.0.1 DAX queries matched 24/24 gold controls (All provinces + `HCM_Province_Viewer`, delta 0), including unchanged global inventory 1,261,195. Real captures: [model view](screenshots/m3/m3_model_view_REAL.png), [RLS GlobalInventory](screenshots/m3/m3_rls_hcm_view_as_REAL.png), [RLS Executive](screenshots/m3/m3_rls_hcm_executive_REAL.png), [Executive All](screenshots/m3/m3_executive_sales_REAL.png), [DAX gold controls](screenshots/m3/m3_dax_gold_controls_REAL.png). | **MET** |
 | W3-06 | Mini2 retail star, PostgreSQL, ten queries, and Power BI revenue report | [P6.2 release record](releases/v1.0-local.md), [SQL analyses](../sql/analysis/), [PBIP project](../dashboards/P5/DataForge/DataForge.pbip), and retained screenshots evidence the synthetic Mini2. Fulfilled sales is a proxy, not accounting revenue. | **MET** |
 | W3-07 | 60-minute SQL test and mentor Mini1/Mini2 review | [Twenty-question practice bank](learning/sql_bank.md), [separate answers](learning/sql_bank_answers.md), and executable v2 SQL are prepared and tested. No timed-test result, mentor attendance, or review record was found. | **MENTOR_CONFIRMATION_PENDING** |
 | W3-08 | SQL/Power BI videos and Kimball reading | Links and the [study note](learning/w3-08-sql-powerbi-kimball.md) are in the [course tracker](course_tracker.md); no completion evidence is present. | **NOT_RUN** |
