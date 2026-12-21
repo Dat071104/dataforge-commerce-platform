@@ -1,0 +1,394 @@
+{
+  "schema_version": 1,
+  "phase": "M3/H-5",
+  "status": "DESKTOP_H5_PASS",
+  "w3_05_status": "MET",
+  "recorded_at_ict": "2026-12-21T17:02:11+07:00",
+  "desktop": {
+    "product": "Power BI Desktop",
+    "version": "2.161.851.0",
+    "package": "Microsoft.MicrosoftPowerBIDesktop_2.161.851.0_x64__8wekyb3d8bbwe",
+    "local_only_no_publish": true
+  },
+  "source_model": {
+    "branch": "feat/m3-powerbi-h5",
+    "commit": "3f58d394fd306606e3b7edd70c8b366fd9336c9b",
+    "pbip": "dashboards/M3/DataForgeM3/DataForgeM3.pbip",
+    "model_file": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/model.tmdl",
+    "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
+    "model_tree_sha256": "c05fdaac8a1385292ef8e45968fcf17e5669fd87f5d245dc6fa70fa87a5172a0",
+    "canonical_gcp_parameter": "__CONFIGURE_PROJECT_LOCALLY__",
+    "gcp_project_injection": "private scratch copy only; value not recorded",
+    "pbir_validation": {
+      "cli_version": "0.5.0",
+      "command": "powerbi-report-author validate dashboards/M3/DataForgeM3/DataForgeM3.pbip --format text",
+      "error_count": 0,
+      "warning_count": 0,
+      "result": "succeeded"
+    },
+    "validate_model": {
+      "status": "STRUCTURAL_PASS",
+      "tables": 15,
+      "relationships": 32,
+      "measures": 12,
+      "import_window": [
+        "2025-12-25",
+        "2025-12-31"
+      ]
+    }
+  },
+  "desktop_refresh": {
+    "connector": "Google BigQuery (native queries on mart_bi_*_v1)",
+    "interactive_signin_owner_only": true,
+    "import_start": "2025-12-25",
+    "import_end": "2025-12-31",
+    "tables_loaded": 15,
+    "refresh_status": "Completed; all 15 tables refreshed from m3_dev and queried by the DAX engine",
+    "started_at_ict": "2026-12-21T15:58:37+07:00",
+    "finished_at_ict": "2026-12-21T16:19:11+07:00",
+    "timestamps_note": "Derived from private scratch capture sequence (refresh progress at 15:58:37 ICT; first refreshed-model MCP DAX response at 16:19:11 ICT)."
+  },
+  "live_dax_bugfix": {
+    "caught_during": "Power BI Desktop live refresh / DAX execution",
+    "measure": "Campaign Allocated Sales",
+    "file": "dashboards/M3/DataForgeM3/DataForgeM3.SemanticModel/definition/tables/fct_order_line.tmdl",
+    "change": "Renamed DAX reserved keyword variable VAR Weight to VAR AllocationWeight.",
+    "semantic_change": "None; algebraically identical allocation SUMX(weight * order fulfilled sales).",
+    "commit": "1fce3dd"
+  },
+  "dax_controls": {
+    "transport": "Power BI Modeling MCP powerbi-authoring-local 1.0.1 dax_query_operations Execute (Inline)",
+    "all_scope_impersonation": null,
+    "HCM_scope_impersonation": {
+      "roles": [
+        "HCM_Province_Viewer"
+      ]
+    },
+    "queries": {
+      "all": {
+        "sha256": "6c430c2160e82d99dd35a8e1488a6c637887d0d5b4642e16b3080c6540e36439"
+      },
+      "HCM": {
+        "sha256": "c1d5071dfeb23796c32ae23c88b49f7c3ac52cd0770300879f276885ae1b4a48"
+      }
+    },
+    "gold_control_receipt": "docs/evidence/m3/powerbi_gold_controls.json",
+    "gold_control_receipt_sha256": "3f6285455316dc2c8bf4f315152c54b39be530c66c47eb631918c672e9059ea0",
+    "tolerance_rules": {
+      "exact_int": [
+        "collected_payments",
+        "collections_by_order_date",
+        "completed_refunds",
+        "delivered_orders",
+        "delivered_orders_by_delivery_date",
+        "fulfilled_sales_proxy",
+        "global_inventory_last_date",
+        "gross_margin_proxy",
+        "net_ordered_value",
+        "rain_days"
+      ],
+      "display_2dp": [
+        "average_order_value",
+        "campaign_allocated_sales"
+      ],
+      "display_2dp_rule": "Decimal(dax).quantize(0.01, ROUND_HALF_UP) == Decimal(expected).quantize(0.01, ROUND_HALF_UP)"
+    },
+    "results": {
+      "all": {
+        "average_order_value": {
+          "expected": "4604217.328358209",
+          "dax_value": "4604217.328358209",
+          "status": "PASS"
+        },
+        "campaign_allocated_sales": {
+          "expected": "32641960500",
+          "dax_value": "32641960500",
+          "status": "PASS"
+        },
+        "collected_payments": {
+          "expected": "174344032500",
+          "dax_value": "174344032500",
+          "status": "PASS"
+        },
+        "collections_by_order_date": {
+          "expected": "174344032500",
+          "dax_value": "174344032500",
+          "status": "PASS"
+        },
+        "completed_refunds": {
+          "expected": "14029993500",
+          "dax_value": "14029993500",
+          "status": "PASS"
+        },
+        "delivered_orders": {
+          "expected": "33500",
+          "dax_value": "33500",
+          "status": "PASS"
+        },
+        "delivered_orders_by_delivery_date": {
+          "expected": "33599",
+          "dax_value": "33599",
+          "status": "PASS"
+        },
+        "fulfilled_sales_proxy": {
+          "expected": "154241280500",
+          "dax_value": "154241280500",
+          "status": "PASS"
+        },
+        "global_inventory_last_date": {
+          "expected": "1261195",
+          "dax_value": "1261195",
+          "status": "PASS"
+        },
+        "gross_margin_proxy": {
+          "expected": "58274782500",
+          "dax_value": "58274782500",
+          "status": "PASS"
+        },
+        "net_ordered_value": {
+          "expected": "179234131500",
+          "dax_value": "179234131500",
+          "status": "PASS"
+        },
+        "rain_days": {
+          "expected": "33",
+          "dax_value": "33",
+          "status": "PASS"
+        }
+      },
+      "HCM": {
+        "average_order_value": {
+          "expected": "4598333.361281127",
+          "dax_value": "4598333.361281127",
+          "status": "PASS"
+        },
+        "campaign_allocated_sales": {
+          "expected": "11848846500",
+          "dax_value": "11848846500",
+          "status": "PASS"
+        },
+        "collected_payments": {
+          "expected": "62159062500",
+          "dax_value": "62159062500",
+          "status": "PASS"
+        },
+        "collections_by_order_date": {
+          "expected": "62159062500",
+          "dax_value": "62159062500",
+          "status": "PASS"
+        },
+        "completed_refunds": {
+          "expected": "4998105000",
+          "dax_value": "4998105000",
+          "status": "PASS"
+        },
+        "delivered_orders": {
+          "expected": "11927",
+          "dax_value": "11927",
+          "status": "PASS"
+        },
+        "delivered_orders_by_delivery_date": {
+          "expected": "11960",
+          "dax_value": "11960",
+          "status": "PASS"
+        },
+        "fulfilled_sales_proxy": {
+          "expected": "54844322000",
+          "dax_value": "54844322000",
+          "status": "PASS"
+        },
+        "global_inventory_last_date": {
+          "expected": "1261195",
+          "dax_value": "1261195",
+          "status": "PASS"
+        },
+        "gross_margin_proxy": {
+          "expected": "20728124000",
+          "dax_value": "20728124000",
+          "status": "PASS"
+        },
+        "net_ordered_value": {
+          "expected": "63750920000",
+          "dax_value": "63750920000",
+          "status": "PASS"
+        },
+        "rain_days": {
+          "expected": "6",
+          "dax_value": "6",
+          "status": "PASS"
+        }
+      }
+    },
+    "compared_values_note": "All 24 rows copied from raw scratch dax_comparison.json; no gaps, raw_delta 0 on all 24.",
+    "passed": 24,
+    "total": 24,
+    "status": "24_OF_24_PASS",
+    "comparison_script": "powerbi_h5_compare_controls.py",
+    "comparison_exit_code": 0
+  },
+  "no_calendar_selection_audit": {
+    "checked_at_ict": "2026-12-21T17:02:11+07:00",
+    "pbir_json_files_checked": 18,
+    "nonempty_report_page_visual_filters": 0,
+    "note": "18 PBIR definition JSON files = report.json, version.json, pages.json, 3 page.json, 12 visual.json; base theme JSON excluded."
+  },
+  "captures": [
+    {
+      "file": "docs/screenshots/m3/m3_model_view_REAL.png",
+      "sha256": "f1a727b6297c511ea99c30a67723960dbe743a98285fe0c65772656e7b00c783",
+      "bytes": 144838,
+      "captured_at_ict": "2026-12-21T16:47:13+07:00",
+      "capture_tool": "Win32 PrintWindow PW_RENDERFULLCONTENT on Power BI Desktop 2.161.851.0, driven via Orca computer-use + Power BI Modeling MCP 1.0.1",
+      "capture_scope": "Model view: 15 tables, 32 relationships, 5 inactive date roles, M:M bridge, fct_inventory_daily disconnected from dim_province",
+      "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
+      "model_tree_sha256": "c05fdaac8a1385292ef8e45968fcf17e5669fd87f5d245dc6fa70fa87a5172a0",
+      "private_original_retained": true,
+      "redacted": true,
+      "redaction_method": "No pixel masking required: Power BI Desktop was in unsigned-in state (top-right 'Sign in'); visually verified 0 account emails/names, 0 GCP project IDs, 0 credentials and 0 local paths on the public copy; private original retained in private scratch",
+      "compared_values": {}
+    },
+    {
+      "file": "docs/screenshots/m3/m3_rls_hcm_view_as_REAL.png",
+      "sha256": "4392a73bc79cf9e63d1e45bbfa079bbbe07f78ddf7d327442e54268468af139b",
+      "bytes": 127894,
+      "captured_at_ict": "2026-12-21T16:56:59+07:00",
+      "capture_tool": "Win32 PrintWindow PW_RENDERFULLCONTENT on Power BI Desktop 2.161.851.0, driven via Orca computer-use + Power BI Modeling MCP 1.0.1",
+      "capture_scope": "View as HCM_Province_Viewer (GlobalInventory page): HCM restricted weather/rain days; global inventory 1,261,195 unchanged",
+      "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
+      "model_tree_sha256": "c05fdaac8a1385292ef8e45968fcf17e5669fd87f5d245dc6fa70fa87a5172a0",
+      "private_original_retained": true,
+      "redacted": true,
+      "redaction_method": "No pixel masking required: Power BI Desktop was in unsigned-in state (top-right 'Sign in'); visually verified 0 account emails/names, 0 GCP project IDs, 0 credentials and 0 local paths on the public copy; private original retained in private scratch",
+      "compared_values": {
+        "global_inventory_last_date": {
+          "expected": "1261195",
+          "observed": "1.26M",
+          "status": "PASS"
+        },
+        "rain_days": {
+          "expected": "6",
+          "observed": "6.00",
+          "status": "PASS"
+        }
+      }
+    },
+    {
+      "file": "docs/screenshots/m3/m3_rls_hcm_executive_REAL.png",
+      "sha256": "5eb4e8e2a3de5e63131a5a381eeb357ca2b515d08378925e5a79ab29e1e0cef1",
+      "bytes": 147340,
+      "captured_at_ict": "2026-12-21T16:57:14+07:00",
+      "capture_tool": "Win32 PrintWindow PW_RENDERFULLCONTENT on Power BI Desktop 2.161.851.0, driven via Orca computer-use + Power BI Modeling MCP 1.0.1",
+      "capture_scope": "View as HCM_Province_Viewer (Executive page): 6 HCM-scoped cards match HCM gold controls",
+      "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
+      "model_tree_sha256": "c05fdaac8a1385292ef8e45968fcf17e5669fd87f5d245dc6fa70fa87a5172a0",
+      "private_original_retained": true,
+      "redacted": true,
+      "redaction_method": "No pixel masking required: Power BI Desktop was in unsigned-in state (top-right 'Sign in'); visually verified 0 account emails/names, 0 GCP project IDs, 0 credentials and 0 local paths on the public copy; private original retained in private scratch",
+      "compared_values": {
+        "fulfilled_sales_proxy": {
+          "expected": "54844322000",
+          "observed": "54.84bn",
+          "status": "PASS"
+        },
+        "delivered_orders": {
+          "expected": "11927",
+          "observed": "11.93K",
+          "status": "PASS"
+        },
+        "average_order_value": {
+          "expected": "4604217.328358209",
+          "observed": "4.60M",
+          "status": "PASS"
+        },
+        "campaign_allocated_sales": {
+          "expected": "11848846500",
+          "observed": "11.85bn",
+          "status": "PASS"
+        },
+        "net_ordered_value": {
+          "expected": "63750920000",
+          "observed": "63.75bn",
+          "status": "PASS"
+        },
+        "gross_margin_proxy": {
+          "expected": "20728124000",
+          "observed": "20.73bn",
+          "status": "PASS"
+        }
+      }
+    },
+    {
+      "file": "docs/screenshots/m3/m3_executive_sales_REAL.png",
+      "sha256": "87c93beae543a9de6748ac57d092c77de3faef9f3f20dd1755d534068f4b2f44",
+      "bytes": 141269,
+      "captured_at_ict": "2026-12-21T16:52:30+07:00",
+      "capture_tool": "Win32 PrintWindow PW_RENDERFULLCONTENT on Power BI Desktop 2.161.851.0, driven via Orca computer-use + Power BI Modeling MCP 1.0.1",
+      "capture_scope": "Executive page (All provinces) after BigQuery refresh: 6 titled cards match All-provinces gold controls",
+      "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
+      "model_tree_sha256": "c05fdaac8a1385292ef8e45968fcf17e5669fd87f5d245dc6fa70fa87a5172a0",
+      "private_original_retained": true,
+      "redacted": true,
+      "redaction_method": "No pixel masking required: Power BI Desktop was in unsigned-in state (top-right 'Sign in'); visually verified 0 account emails/names, 0 GCP project IDs, 0 credentials and 0 local paths on the public copy; private original retained in private scratch",
+      "compared_values": {
+        "fulfilled_sales_proxy": {
+          "expected": "154241280500",
+          "observed": "154.24bn",
+          "status": "PASS"
+        },
+        "delivered_orders": {
+          "expected": "33500",
+          "observed": "33.50K",
+          "status": "PASS"
+        },
+        "average_order_value": {
+          "expected": "4604217.328358209",
+          "observed": "4.60M",
+          "status": "PASS"
+        },
+        "campaign_allocated_sales": {
+          "expected": "32641960500",
+          "observed": "32.64bn",
+          "status": "PASS"
+        },
+        "net_ordered_value": {
+          "expected": "179234131500",
+          "observed": "179.23bn",
+          "status": "PASS"
+        },
+        "gross_margin_proxy": {
+          "expected": "58274782500",
+          "observed": "58.27bn",
+          "status": "PASS"
+        }
+      }
+    },
+    {
+      "file": "docs/screenshots/m3/m3_dax_gold_controls_REAL.png",
+      "sha256": "ccb7a383facc3c2978bcf6b919cb59077966eabb8f9c3516a870a140c5f20f21",
+      "bytes": 147848,
+      "captured_at_ict": "2026-12-21T16:48:49+07:00",
+      "capture_tool": "Win32 PrintWindow PW_RENDERFULLCONTENT on Power BI Desktop 2.161.851.0, driven via Orca computer-use + Power BI Modeling MCP 1.0.1",
+      "capture_scope": "DAX Query View All-provinces 12-row control-equality result (Success 1262.9 ms; expected vs dax_value, PASS/FAIL) against powerbi_gold_controls.json; rows 1-8 PASS and rows 8-12 formulas visible",
+      "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
+      "model_tree_sha256": "c05fdaac8a1385292ef8e45968fcf17e5669fd87f5d245dc6fa70fa87a5172a0",
+      "private_original_retained": true,
+      "redacted": true,
+      "redaction_method": "No pixel masking required: Power BI Desktop was in unsigned-in state (top-right 'Sign in'); visually verified 0 account emails/names, 0 GCP project IDs, 0 credentials and 0 local paths on the public copy; private original retained in private scratch; private raw DAX query text retained only in private scratch",
+      "compared_values": {
+        "all_scope_dax_rows": 12,
+        "all_scope_pass": 12,
+        "HCM_mcp_pass": 12,
+        "total_pass": 24,
+        "total": 24,
+        "detail_ref": "dax_controls.results"
+      }
+    }
+  ],
+  "open_items": [],
+  "notes": [
+    "No real GCP project id, credential, account email/name or absolute local path is stored in this public receipt.",
+    "Private raw captures/raw MCP responses stay under private scratch storage.",
+    "No Power BI Service publication was performed.",
+    "model_tree_sha256 refreshed from c05fdaac (current committed PBIR/TMDL tree including the AllocationWeight fix); model_file_sha256 unchanged."
+  ]
+}

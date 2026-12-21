@@ -51,10 +51,10 @@ def test_status_table_roundtrip_and_mismatch_detection():
     assert parsed["MILESTONE"]["total"] == 12
     assert_status_table_matches(table, expected, "README")
     with pytest.raises(ValueError):
-        assert_status_table_matches(table.replace("| **Tổng 57 ID** | 41 |", "| **Tổng 57 ID** | 40 |"),
+        assert_status_table_matches(table.replace("| **Tổng 57 ID** | 42 |", "| **Tổng 57 ID** | 41 |"),
                                     expected, "README")
     with pytest.raises(ValueError):
-        parse_status_table(table.replace("| 41 |", "| x |", 1))
+        parse_status_table(table.replace("| 42 |", "| x |", 1))
 
 
 def test_readme_table_rejects_numeric_total_mismatch():
