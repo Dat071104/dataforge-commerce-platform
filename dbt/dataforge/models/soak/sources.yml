@@ -122,7 +122,11 @@ sources:
           - name: completeness_ok
             description: True when all expected domain counts and controls passed.
           - name: layer_counts_json
-            description: JSON map of row counts per layer (raw, core, marts, dq).
+            description: >-
+              JSON map with raw, core, marts, and dq keys. Current live soak
+              populates upstream control-total proxy counts (commerce + weather
+              rows repeated for raw/core/marts, dq=1) rather than physical
+              per-table mart row counts.
           - name: expected_controls_json
             description: JSON map of expected domain controls.
           - name: actual_controls_json
@@ -146,4 +150,7 @@ sources:
           - name: slot_ms
             description: Total BigQuery slot ms.
           - name: estimated_cost_usd
-            description: Estimated BigQuery and Cloud Run cost in USD.
+            description: >-
+              Estimated BigQuery on-demand query cost in USD at $6.25/TiB from
+              recorded billed bytes only; excludes VM, disk, NAT, Cloud Run,
+              storage, and other cloud charges.

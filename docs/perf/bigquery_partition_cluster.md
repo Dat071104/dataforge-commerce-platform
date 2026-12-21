@@ -12,7 +12,19 @@ Pre-run expectation (reconstructed after the benchmark from its recorded design;
 
 The read-only source was `m3_dev.fct_order_line` (20,202,632 rows; 9,726,158,758 logical bytes). It was already partitioned by `order_date` and clustered by `province_id, product_id, customer_id`; the incremental dbt source scan therefore also benefits from date partition pruning. Three copies were materialized in `m6_perf`: unpartitioned; partitioned by `order_date`; and partitioned by `order_date` and clustered by `product_id, customer_id`. The clustering order puts the predicate used by the cluster-filter query first. The customer and product dimensions were read only by the join query.
 
-Five representative queries cover a point lookup, seven-day date range, 90-day product filter, 30-day monthly aggregate, and 14-day dimension join. Each ran three times with query cache disabled, job label `phase=m6`, and `maximum_bytes_billed=20 GiB`. Results below come from `region-us-central1.INFORMATION_SCHEMA.JOBS_BY_PROJECT` and the dry-run plan. Values are MiB (1,048,576 bytes), slot-ms, and elapsed milliseconds. With three repetitions, reported p95 is the maximum observed value.
+Five representative queries cover a point lookup, seven-day date range, 90-day product filter, 30-day monthly aggregate, and 14-day dimension join. Each ran three times with query cache disabled, job label `phase=m6`, and `maximum_bytes_billed=20 GiB`.
+
+The scalar parameters are defined in [`labs/bq_perf_m6/queries.py`](../../labs/bq_perf_m6/queries.py):
+
+| Query | Literal SQL parameters |
+|---|---|
+| `q1_point_lookup` | `order_date`, `product_id`, `order_item_id` copied from the single sample row selected by [`m6_2_sample_point_lookup.sql`](sql/m6_2_sample_point_lookup.sql): `order_date BETWEEN DATE '2025-11-10' AND DATE '2025-11-16'`, `ORDER BY order_date, order_item_id LIMIT 1` (sample values redacted in the receipt). |
+| `q2_date_range` | `start_date=2025-11-10`, `end_date=2025-11-16` |
+| `q3_cluster_filter` | `start_date=2025-10-01`, `end_date=2025-12-29`, `product_id=P002500` |
+| `q4_monthly_aggregate` | `start_date=2025-11-01`, `end_date=2025-11-30` |
+| `q5_dimension_join` | `start_date=2025-12-01`, `end_date=2025-12-14` |
+
+All date bounds are inclusive (`BETWEEN start_date AND end_date`); `DATE` and `STRING` are the BigQuery scalar parameter types. Results below come from `region-us-central1.INFORMATION_SCHEMA.JOBS_BY_PROJECT` and the dry-run plan. Values are MiB (1,048,576 bytes), slot-ms, and elapsed milliseconds. With three repetitions, reported p95 is the maximum observed value.
 
 ## Environment
 
