@@ -363,11 +363,14 @@
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/page.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/visuals/29b39be5e3b65be3a4be/visual.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/visuals/29cd759c189e5eb495e9/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/visuals/68f3adc5919425a5b686/visual.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Cash/visuals/c3437efc34f75cbea4d0/visual.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/page.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/267c469d37225e37bc33/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/d4e3d6a0922f01741ba7/visual.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/dacbe3ed2e11553b8e91/visual.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/e567c61aa52b5e3fa444/visual.json:1",
+      "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/ed4898a973da14f485a8/visual.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/Executive/visuals/f13fb16d1568514cae53/visual.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/GlobalInventory/page.json:1",
       "dashboards/M3/DataForgeM3/DataForgeM3.Report/definition/pages/GlobalInventory/visuals/23493c78d0715525bc11/visual.json:1",
@@ -381,6 +384,7 @@
   },
   "source_parent_commit": "db94f40d0083e27516e387ff2b5c9688514634b0",
   "model_file_sha256": "522738bb84ebae747a3ff4de712d5734ffbb9e03150f4180df238818e06f115d",
+  "desktop_verification_receipt": "./powerbi_h5_desktop_receipt.json",
   "sanitized_sql_equivalents": {
     "all": {
       "line": "SELECT SUM(fact.fulfilled_sales_proxy) fulfilled_sales_proxy,SUM(fact.net_order_value) net_ordered_value,SUM(fact.gross_margin_proxy) gross_margin_proxy,COUNT(DISTINCT IF(fact.order_status='delivered' AND NOT fact.is_deleted,fact.order_id,NULL)) delivered_orders,SAFE_DIVIDE(SUM(fact.fulfilled_sales_proxy),COUNT(DISTINCT IF(fact.order_status='delivered' AND NOT fact.is_deleted,fact.order_id,NULL))) average_order_value FROM `<PROJECT_ID>.m3_dev.mart_bi_fct_order_line_v1` AS fact  WHERE fact.order_date BETWEEN DATE '2025-12-25' AND DATE '2025-12-31'  ",

@@ -75,6 +75,8 @@ crash.log
 /docs/screenshots/*
 !/docs/screenshots/v1.0-local/
 !/docs/screenshots/v1.0-local/*.jpg
+!/docs/screenshots/m3/
+!/docs/screenshots/m3/*_REAL.png
 
 # Week-6 NYC TLC downloads, generated Spark outputs, event logs, and scratch receipts
 /labs/spark_nyc_taxi/data/

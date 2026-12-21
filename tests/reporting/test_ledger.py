@@ -45,8 +45,8 @@ def test_canonical_rows_and_summary():
     assert len(rows) == 57
     summary = counts(rows)
     assert summary == {
-        "MET": 41,
-        "PARTIAL": 5,
+        "MET": 42,
+        "PARTIAL": 4,
         "NOT_RUN": 6,
         "MENTOR_CONFIRMATION_PENDING": 3,
         "OUT_OF_SCOPE": 2,
@@ -76,21 +76,21 @@ def test_rejects_duplicate_missing_unknown_status_and_unpinned_revision():
 def test_coverage_summary_mismatch_is_detected():
     text = coverage_text()
     rows = parse_coverage(text, REVISION)
-    assert parse_coverage_summary(text.replace("| MET | 41 |", "| MET | 40 |")) != counts(rows)
+    assert parse_coverage_summary(text.replace("| MET | 42 |", "| MET | 41 |")) != counts(rows)
     with pytest.raises(ValueError):
-        parse_coverage_summary(text.replace("| PARTIAL | 5 |\n", ""))
+        parse_coverage_summary(text.replace("| PARTIAL | 4 |\n", ""))
 
 
 def test_human_and_soak_dependent_rows_keep_pending_status():
     rows = parse_coverage(coverage_text(), REVISION)
     by_id = {row.id: row for row in rows}
-    for ident in ("W7-02", "W7-06", "W7-08", "W8-01", "W3-05", "W9-04", "W9-07", "W3-07"):
+    for ident in ("W7-02", "W7-06", "W7-08", "W8-01", "W9-04", "W9-07", "W3-07"):
         assert by_id[ident].remaining_gap.startswith("pending:")
         assert "24/12/2026" in by_id[ident].remaining_gap
     assert by_id["W7-02"].status == "PARTIAL"
     assert by_id["W7-06"].status == "PARTIAL"
     assert by_id["W8-01"].status == "PARTIAL"
-    assert by_id["W3-05"].status == "PARTIAL"
+    assert by_id["W3-05"].status == "MET"
     assert by_id["W9-04"].status == "PARTIAL"
     assert by_id["W7-08"].status == "MENTOR_CONFIRMATION_PENDING"
     assert by_id["W3-07"].status == "MENTOR_CONFIRMATION_PENDING"

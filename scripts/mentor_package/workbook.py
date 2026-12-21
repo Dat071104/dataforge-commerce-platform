@@ -240,8 +240,8 @@ def edit_workbook(v1_xlsx: Path, output_xlsx: Path, all_rows: list[Row],
         ),
         (
             "A22",
-            "• W3-05 giữ waiver ảnh + bằng chứng SQL/schema thay thế; Desktop refresh/DAX chưa "
-            "kiểm chứng. W8-01 chờ receipt laptop preflight 6,144 MiB.",
+            "• W3-05 MET: H-5 Desktop refresh/DAX kiểm chứng 24/24 control (All + HCM RLS) "
+            "cùng 5 ảnh thật. W8-01 chờ receipt laptop preflight 6,144 MiB.",
         ),
         (
             "A23",

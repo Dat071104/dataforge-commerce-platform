@@ -22,10 +22,6 @@ COURSE_IDS = ("W1-06", "W2-06", "W3-08", "W4-07", "W5-05", "W8-05")
 SUBSTITUTION_IDS = ("W4-01", "W4-02", "W4-03", "W4-04", "W4-06", "W5-01")
 
 OVERRIDES = {
-    "W3-05": (
-        "pending: giữ waiver ảnh đã thống nhất và bằng chứng SQL/schema thay thế; "
-        f"Desktop refresh/DAX chưa kiểm chứng ({PLANNED_FINAL_DATE})"
-    ),
     "W3-07": f"pending: bài SQL 60 phút có chấm điểm và review checkpoint GĐ1 (H-13) ({PLANNED_FINAL_DATE})",
     "W7-02": f"pending: receipt drill và tìm 11 alert lịch sử (H-9) ({PLANNED_FINAL_DATE})",
     "W7-06": f"pending: báo cáo soak 14 ngày và drill sau M8.3 ({PLANNED_FINAL_DATE})",
