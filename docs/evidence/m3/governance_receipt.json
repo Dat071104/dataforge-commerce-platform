@@ -13,8 +13,9 @@
   "runtime_enforcement": "PENDING for confidential business-identifier policy enforcement; no suitable existing tag reference for these fields was identified. No tag, taxonomy, data-policy or IAM changes made.",
   "raw_access_denial": "NOT VERIFIED; no independently authorized principal test available. Projection views alone do not prove denial.",
   "hr": "Salary and national-ID logical tag hooks declared unused; no HR entities/data.",
-  "desktop": "NOT VERIFIED; owner waived screenshots due RAM, replaced by live schema endpoint and SQL measure equivalence controls.",
-  "powerbi_model_tree_sha256": "002c6a9ddf6ea3fc1427f2dc73ca71ff25193ffb5665301e593c22267df2ff82",
+  "desktop": "VERIFIED_H5_DESKTOP_24_OF_24; Power BI Desktop 2.161.851.0 refreshed 15 tables and matched all 24 gold controls (All provinces + HCM_Province_Viewer) with delta 0; receipt ./powerbi_h5_desktop_receipt.json.",
+  "powerbi_model_tree_sha256": "c05fdaac8a1385292ef8e45968fcf17e5669fd87f5d245dc6fa70fa87a5172a0",
+  "powerbi_h5_desktop_receipt": "./powerbi_h5_desktop_receipt.json",
   "scope": "Metadata/projection controls only; no legal or authorization-completion claim.",
   "classification": {
     "nodes": 83,

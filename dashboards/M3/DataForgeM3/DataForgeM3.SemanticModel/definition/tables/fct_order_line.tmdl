@@ -21,7 +21,7 @@ table fct_order_line
 		formatString: #,##0.00
 		lineageTag: f99b69c3-01cc-56cc-a091-2538c5e7049e
 
-	measure 'Campaign Allocated Sales' = SUMX('bridge_order_promotion', VAR CurrentOrder='bridge_order_promotion'[order_id] VAR Weight='bridge_order_promotion'[allocation_weight] RETURN Weight*CALCULATE([Fulfilled Sales Proxy],TREATAS({CurrentOrder},'fct_order_line'[order_id])))
+	measure 'Campaign Allocated Sales' = SUMX('bridge_order_promotion', VAR CurrentOrder='bridge_order_promotion'[order_id] VAR AllocationWeight='bridge_order_promotion'[allocation_weight] RETURN AllocationWeight*CALCULATE([Fulfilled Sales Proxy],TREATAS({CurrentOrder},'fct_order_line'[order_id])))
 		formatString: #,##0.00
 		lineageTag: 174cf19e-90df-5bcd-b248-b38c67cb59f7
 
