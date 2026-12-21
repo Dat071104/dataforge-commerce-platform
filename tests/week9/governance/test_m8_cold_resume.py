@@ -31,6 +31,31 @@ SUBJECT = "a1" * 32
 CONTROL = "b2" * 32
 TABLES = [table for _, table in M8_PRIVACY_TARGETS]
 
+# Deterministic test clock. The M8 freeze manifest is pinned inside December 2026 so the
+# fixture can never drift past the real M3/M4 source retention cap (2027-01-02T00:00:00Z),
+# the 14-day policy ceiling, or onto a different UTC partition date. Only the test runner's
+# `datetime` symbol is monkeypatched; the production retention guards are left untouched.
+FROZEN_NOW = datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc)
+M3_M4_SOURCE_RETENTION_CAP_UTC = datetime(2027, 1, 2, tzinfo=timezone.utc)
+
+
+class FixedDatetime(datetime):
+    """A frozen datetime subclass so parser results stay instances of the patched symbol."""
+
+    @classmethod
+    def now(cls, tz: timezone | None = None) -> "FixedDatetime":
+        local = FROZEN_NOW if tz is None else FROZEN_NOW.astimezone(tz)
+        return cls(
+            local.year,
+            local.month,
+            local.day,
+            local.hour,
+            local.minute,
+            local.second,
+            local.microsecond,
+            tzinfo=local.tzinfo,
+        )
+
 
 class Crash(BaseException):
     """Simulated process death; deliberately not an Exception so no handler swallows it."""
@@ -62,7 +87,7 @@ class FakeJob:
         self.error_result = None
         self.total_bytes_billed: int | None = None
         self.num_dml_affected_rows: int | None = None
-        self.created = datetime.now(timezone.utc) - timedelta(seconds=5)
+        self.created = FixedDatetime.now(timezone.utc) - timedelta(seconds=5)
         self.started = self.created
         self.ended: datetime | None = None
         self.executed = False
@@ -109,7 +134,7 @@ class FakeJob:
         self._rows = rows
         self.state = "DONE"
         self.total_bytes_billed = 10 * MIB
-        self.ended = datetime.now(timezone.utc)
+        self.ended = FixedDatetime.now(timezone.utc)
         return rows
 
     def result(self, timeout: int | None = None) -> list[dict[str, Any]]:
@@ -188,10 +213,11 @@ def _iso(moment: datetime) -> str:
 def _build_private_dir(root: Path) -> tuple[Path, dict[str, Any], dict[str, Any], datetime, datetime]:
     """Write the manifest, preflight, ledger and checkpoint exactly as the drill leaves them before DELETE 1."""
     root.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = FROZEN_NOW
     marker = now - timedelta(hours=1)
     created = marker - timedelta(hours=1)
-    expires = now + timedelta(days=13)
+    # Stay inside the 14-day policy and never past the real M3/M4 source retention cap.
+    expires = min(now + timedelta(days=13), erasure.M8_M3_M4_SOURCE_RETENTION_CAP_UTC)
     sources = {
         "raw_customer_profiles": "m3_dev.dim_customer (synthetic)",
         "bronze_customer_profiles": "m8_privacy.raw_customer_profiles",
@@ -287,6 +313,7 @@ def _fast_offline_runner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(erasure, "settle_m8_query", wrap(bigquery_jobs.settle_m8_query))
     monkeypatch.setattr(runner, "reconcile_m8_job", wrap(bigquery_jobs.reconcile_m8_job))
     monkeypatch.setattr(runner, "assert_m8_job_window", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(runner, "datetime", FixedDatetime)
 
 
 def _first_pass(
@@ -453,3 +480,37 @@ def test_resume_refuses_a_checkpoint_bound_to_a_different_manifest(tmp_path: Pat
     with pytest.raises(runner.M8CloudGuardError):
         runner._run_m8_1(client, runner._read_manifest(manifest_path), manifest_path, resume=True)
     assert client.deletes == 2
+
+
+def test_fixture_clock_stays_inside_the_real_m3_m4_source_cap(tmp_path: Path) -> None:
+    """The pinned fixture clock keeps expiry inside December 2026 and the 14-day policy."""
+    assert erasure.M8_M3_M4_SOURCE_RETENTION_CAP_UTC == M3_M4_SOURCE_RETENTION_CAP_UTC
+    assert FROZEN_NOW.date().isoformat() == "2026-12-18"
+    _, manifest, checkpoint, created, expires = _build_private_dir(tmp_path / "clock_fixture")
+
+    assert manifest["retention"]["partition_date_utc"] == FROZEN_NOW.date().isoformat()
+    assert expires == FROZEN_NOW + timedelta(days=13)
+    assert expires < erasure.M8_M3_M4_SOURCE_RETENTION_CAP_UTC
+    assert created + timedelta(days=14) >= expires
+    assert checkpoint["pre_delete_timestamp_utc"] == _iso(FROZEN_NOW - timedelta(hours=1))
+
+
+def test_expiry_beyond_the_2027_01_02_source_cap_still_raises_erasure_drill_error(tmp_path: Path) -> None:
+    """Exceeding the real 2027-01-02 source cap must stay rejected (previously masked by the drifting fixture)."""
+    _, manifest, _, _, _ = _build_private_dir(tmp_path / "cap_guard")
+    beyond_cap = _iso(erasure.M8_M3_M4_SOURCE_RETENTION_CAP_UTC + timedelta(days=1))
+    assert beyond_cap == "2027-01-03T00:00:00Z"
+    tampered = copy.deepcopy(manifest)
+    for entry in tampered["table_manifest"]:
+        entry["table_expiration_utc"] = beyond_cap
+    tampered["retention"]["table_expiration_utc"] = beyond_cap
+
+    with pytest.raises(erasure.ErasureDrillError, match="M3/M4 source retention cap"):
+        runner.m8_targets_from_manifest(tampered)
+
+    # The runner's pre-CREATE policy guard rejects the same manifest against a clock near the cap too.
+    with pytest.raises(runner.M8CloudGuardError, match="source retention cap"):
+        runner._validate_table_expiry_policy(
+            {entry["table"]: entry for entry in tampered["table_manifest"]},
+            now=erasure.M8_M3_M4_SOURCE_RETENTION_CAP_UTC - timedelta(days=5),
+        )
