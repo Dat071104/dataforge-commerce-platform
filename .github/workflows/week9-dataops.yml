@@ -1,10 +1,17 @@
-name: Week 9 DataOps foundations
+name: DataOps CI (Contracts, DQ Gates & Keyless WIF)
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  # pull_request_target is intentionally not triggered here.
+  # GitHub's default public-repository Actions policy rejects pull_request_target
+  # at workflow startup with zero jobs:
+  #   "GitHub restricts `pull_request_target` on public repositories by default."
+  # The trusted-PR cloud path is paused (W9_WIF_PR_TARGET_ENABLED=false) and the
+  # manual workflow_dispatch path below remains the active proof path. If the
+  # repository Actions policy later allows pull_request_target, re-add:
+  #   pull_request_target:
+  #     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       run_offline_checks:
@@ -1526,9 +1533,11 @@ jobs:
 
   fault-matrix-local:
     name: Local fault fixture ${{ matrix.fault }}
+    # Credential-free local fixtures run on every unprivileged pull_request,
+    # including same-repository PRs, now that the blocked pull_request_target
+    # event is retired from the triggers.
     if: >-
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.repository_id) ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.id == github.repository_id) ||
+      github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' && inputs.run_fault_matrix)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1798,10 +1807,10 @@ jobs:
   fault-matrix-report:
     name: Assemble fault_matrix_report.md
     if: >-
-      always() &&
-      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.id != github.repository_id) ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.id == github.repository_id) ||
-      (github.event_name == 'workflow_dispatch' && inputs.run_fault_matrix))
+      always() && (
+        github.event_name == 'pull_request' ||
+        (github.event_name == 'workflow_dispatch' && inputs.run_fault_matrix)
+      )
     needs: [fault-matrix-local, fault-matrix-live]
     runs-on: ubuntu-latest
     timeout-minutes: 10
