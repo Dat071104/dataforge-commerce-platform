@@ -29,6 +29,7 @@ The [earlier narrative](https://github.com/Dat071104/dataforge-commerce-platform
 - [ADR 0023: Local streaming semantics labs](adr/0023-m7-local-streaming-labs.md)
 - [ADR-0024: M8 erasure, residency, and breach-notice controls](adr/0024-m8-erasure-residency-legal-controls.md)
 - [ADR 0025: Synthetic metric semantics](adr/0025-synthetic-metric-semantics.md)
+- [ADR 0041: Late-arriving facts use a bounded 14-day partition-reopen window](adr/0041-late-arriving-facts-bounded-reopen-window.md)
 
 ## Earlier decision links
 
