@@ -7,6 +7,11 @@ partition it belongs to, events inside the bounded lookback window
 (default 14 days) reconcile in-place idempotently, and events arriving
 after the window are routed to an explicit dead-letter list instead of
 being silently dropped or silently corrupting a closed partition.
+``net_revenue`` uses the post-discount ``net_order_amount`` basis minus
+completed refunds (clamped at 0; cancelled orders net 0 while recording
+their actual refund). With ``as_of_date`` the window is run-date based:
+post-order changes for partitions older than ``as_of_date - lookback``
+dead-letter even when their lag is within the lookback.
 
 Pure standard library; no cloud, database, or filesystem access.
 """
@@ -15,7 +20,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Iterable, Optional
 
@@ -24,15 +29,28 @@ DEFAULT_LOOKBACK_DAYS = 14
 _CANCELLATION_STATUSES = frozenset({"cancelled", "canceled"})
 
 
-def _net_revenue(order_status: str, gross_amount: Decimal, refund_amount: Decimal) -> Decimal:
+def _net_revenue(
+    order_status: str, net_order_amount: Decimal, refund_amount: Decimal
+) -> Decimal:
+    """Post-discount revenue: cancelled orders net 0, otherwise the
+    post-discount basis minus completed refunds, clamped at 0. Mirrors the
+    SQL ``greatest(net_order_amount - completed_refund_amount, 0)``."""
     if order_status.strip().lower() in _CANCELLATION_STATUSES:
         return Decimal("0")
-    return gross_amount - refund_amount
+    return max(net_order_amount - refund_amount, Decimal("0"))
 
 
 @dataclass(frozen=True)
 class OrderFactRow:
-    """One order-line fact stored in exactly one ``order_date`` partition."""
+    """One order-line fact stored in exactly one ``order_date`` partition.
+
+    ``gross_amount`` is the pre-discount amount (``gross_item_value``);
+    ``net_order_amount`` is the coherent post-discount basis
+    (``net_order_value``) that refunds are measured against, so a fully
+    refunded discounted order nets 0. When ``net_order_amount`` is omitted
+    it defaults to ``gross_amount`` (no-discount backwards compatibility
+    for callers that predate the gross/net split).
+    """
 
     order_id: str
     order_line_id: str
@@ -42,16 +60,31 @@ class OrderFactRow:
     refund_amount: Decimal
     last_event_ts: datetime
     last_source_lsn: int
+    net_order_amount: Optional[Decimal] = None
     is_late_adjusted: bool = False
     arrival_lag_days: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        if self.net_order_amount is None:
+            object.__setattr__(self, "net_order_amount", self.gross_amount)
 
     @property
     def key(self) -> tuple[str, str]:
         return (self.order_id, self.order_line_id)
 
     @property
+    def effective_net_order_amount(self) -> Decimal:
+        return (
+            self.net_order_amount
+            if self.net_order_amount is not None
+            else self.gross_amount
+        )
+
+    @property
     def net_revenue(self) -> Decimal:
-        return _net_revenue(self.order_status, self.gross_amount, self.refund_amount)
+        return _net_revenue(
+            self.order_status, self.effective_net_order_amount, self.refund_amount
+        )
 
     def as_dict(self) -> dict:
         return {
@@ -60,6 +93,7 @@ class OrderFactRow:
             "order_date": self.order_date.isoformat(),
             "order_status": self.order_status,
             "gross_amount": str(self.gross_amount),
+            "net_order_amount": str(self.effective_net_order_amount),
             "refund_amount": str(self.refund_amount),
             "net_revenue": str(self.net_revenue),
             "is_late_adjusted": self.is_late_adjusted,
@@ -74,9 +108,14 @@ class LateEvent:
     """A cancellation/refund postimage for an existing order line.
 
     ``refund_amount`` is the cumulative postimage refund (not a delta), so
-    replaying the same event is a no-op. ``order_status=None`` defaults by
-    ``event_kind``: cancellation -> ``cancelled``, full refund ->
-    ``refunded``, partial refund -> keep the stored status.
+    replaying the same event is a no-op. Partial-refund postimages must be
+    non-regressing relative to the stored cumulative refund. A cancellation
+    without an explicit ``refund_amount`` keeps the actual completed
+    refunds already recorded (default 0 for a fresh row) while forcing
+    ``net_revenue`` to 0; an explicit amount is recorded as-is (subject to
+    the refund bounds enforced at apply time). ``order_status=None``
+    defaults by ``event_kind``: cancellation -> ``cancelled``, full refund
+    -> ``refunded``, partial refund -> keep the stored status.
     """
 
     order_id: str
@@ -140,8 +179,49 @@ class LateArrivingEngine:
     dead_letter: list[LateArrivalException] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        if isinstance(self.lookback_days, bool):
+            raise TypeError("lookback_days must be an int, not bool")
         if not isinstance(self.lookback_days, int) or self.lookback_days < 1:
             raise ValueError("lookback_days must be a positive integer")
+
+    @staticmethod
+    def _validate_no_conflicting_duplicates(events: list[LateEvent]) -> None:
+        """Reject same ``(key, event_ts, source_lsn)`` with conflicting payloads.
+
+        Real CDC ``change_seq`` is unique per order, so a duplicate version
+        with a different ``event_kind``/refund/status is malformed input;
+        resolving it by input order would be nondeterministic. Identical
+        duplicates are allowed and remain idempotent replays.
+        """
+        seen: dict[tuple, tuple] = {}
+        for event in events:
+            signature = (event.key, event.event_ts, event.source_lsn)
+            payload = (event.event_kind, event.refund_amount, event.order_status)
+            if signature in seen and seen[signature] != payload:
+                raise ValueError(
+                    "conflicting events for same (key, event_ts, source_lsn): "
+                    f"{signature}"
+                )
+            seen[signature] = payload
+
+    def _append_dead_letter(self, exception: LateArrivalException) -> bool:
+        """Append unless an entry with the same identity already exists."""
+        identity = (
+            exception.key,
+            exception.event_ts,
+            exception.source_lsn,
+            exception.event_kind,
+        )
+        for existing in self.dead_letter:
+            if (
+                existing.key,
+                existing.event_ts,
+                existing.source_lsn,
+                existing.event_kind,
+            ) == identity:
+                return False
+        self.dead_letter.append(exception)
+        return True
 
     # -- loading ---------------------------------------------------------
     def load_initial(self, rows: Iterable[OrderFactRow]) -> RunReceipt:
@@ -168,19 +248,37 @@ class LateArrivingEngine:
             status = "refunded"
         else:
             status = row.order_status
+        net_amount = row.effective_net_order_amount
         if event.refund_amount is not None:
             refund = event.refund_amount
-        elif event.event_kind in ("cancellation", "full_refund"):
-            refund = row.gross_amount
+        elif event.event_kind == "full_refund":
+            # Full refund of the post-discount basis (e.g. gross 100 with a
+            # 10% discount refunds 90, not 100), so net revenue reaches 0.
+            refund = net_amount
         else:
+            # Cancellation / partial without an explicit amount keeps the
+            # actual cumulative completed refunds (0 on a fresh row);
+            # cancelling alone never invents a refund, mirroring SQL where
+            # refund_amount is sum(completed_refund_amount) from returns.
             refund = row.refund_amount
+        if refund < Decimal("0") or refund > net_amount:
+            raise ValueError(
+                "refund_amount must satisfy 0 <= refund_amount <= "
+                f"net_order_amount ({net_amount}); got {refund}"
+            )
+        if event.event_kind == "partial_refund" and refund < row.refund_amount:
+            raise ValueError(
+                "partial_refund refund_amount is a cumulative postimage and "
+                "must not regress: "
+                f"stored {row.refund_amount}, event {refund}"
+            )
         return replace(
             row,
             order_status=status,
             refund_amount=refund,
             last_event_ts=event.event_ts,
             last_source_lsn=event.source_lsn,
-            is_late_adjusted=True,
+            is_late_adjusted=lag > 0,
             arrival_lag_days=lag,
         )
 
@@ -189,17 +287,33 @@ class LateArrivingEngine:
         events: Iterable[LateEvent],
         *,
         backfill_partitions: Optional[Iterable[date]] = None,
+        as_of_date: Optional[date] = None,
     ) -> RunReceipt:
         """Apply a batch in deterministic ``(event_ts, source_lsn)`` order.
 
-        In-window events (``0 <= lag <= lookback_days``) reopen only their
-        own ``order_date`` partition. Out-of-window events go to
-        ``dead_letter`` unless their partition is listed in
-        ``backfill_partitions`` (explicit backfill mode), in which case
-        they apply and any matching dead-letter entry is cleared. Events
-        whose ``(event_ts, source_lsn)`` is not newer than the stored row
-        are stale replays and never regress state.
+        Negative lag (``event_ts.date() < order_date``) raises ``ValueError``
+        before the stale check. In-window events (``0 <= lag <=
+        lookback_days``) reopen only their own ``order_date`` partition.
+        Out-of-window events go to ``dead_letter`` unless their partition
+        is listed in ``backfill_partitions`` (explicit backfill mode), in
+        which case they apply and every dead-letter entry for the key
+        superseded by the applied ``(event_ts, source_lsn)`` is cleared.
+        Dead-letter appends are deduplicated by ``(key, event_ts,
+        source_lsn, event_kind)`` so replays are idempotent.
+
+        When ``as_of_date`` (the run date) is supplied, an event is also
+        out-of-window when it is a post-order change (``lag > 0``) whose
+        ``order_date < as_of_date - lookback_days`` — the same predicate
+        as ``fct_late_arrival_exceptions`` — so e.g. a lag-14 event seen
+        by a run at ``as_of = order_date + 21`` dead-letters instead of
+        being silently dropped outside the reopen window. Events whose
+        ``(event_ts, source_lsn)`` is not newer than the stored row are
+        stale replays and never regress state.
         """
+        if isinstance(as_of_date, datetime):
+            as_of_date = as_of_date.date()
+        elif as_of_date is not None and not isinstance(as_of_date, date):
+            raise TypeError("as_of_date must be a date or None")
         backfill = frozenset(backfill_partitions or ())
         mode = "backfill" if backfill else "incremental"
         touched: set[date] = set()
@@ -207,13 +321,24 @@ class LateArrivingEngine:
         skipped = 0
         emitted = 0
         ordered = sorted(events, key=lambda e: (e.event_ts, e.source_lsn))
+        self._validate_no_conflicting_duplicates(ordered)
         for event in ordered:
             partition_date = self._key_index.get(event.key)
             if partition_date is None:
                 raise KeyError(f"late event for unknown order line: {event.key}")
             lag = (event.event_ts.date() - partition_date).days
-            if lag > self.lookback_days and partition_date not in backfill:
-                self.dead_letter.append(LateArrivalException(
+            if lag < 0:
+                raise ValueError(
+                    f"late event timestamp {event.event_ts!r} precedes "
+                    f"order_date {partition_date} for {event.key} (lag {lag})"
+                )
+            out_of_window = lag > self.lookback_days or (
+                as_of_date is not None
+                and lag > 0
+                and partition_date < as_of_date - timedelta(days=self.lookback_days)
+            )
+            if out_of_window and partition_date not in backfill:
+                if self._append_dead_letter(LateArrivalException(
                     order_id=event.order_id,
                     order_line_id=event.order_line_id,
                     order_date=partition_date,
@@ -222,8 +347,8 @@ class LateArrivingEngine:
                     source_lsn=event.source_lsn,
                     event_kind=event.event_kind,
                     recommended_backfill_partition=partition_date,
-                ))
-                emitted += 1
+                )):
+                    emitted += 1
                 continue
             partition = self._partitions[partition_date]
             current = partition[event.key]
@@ -243,12 +368,22 @@ class LateArrivingEngine:
             if partition_date in backfill:
                 self.dead_letter = [
                     item for item in self.dead_letter
-                    if not (item.key == event.key and item.source_lsn == event.source_lsn)
+                    if not (
+                        item.key == event.key
+                        and (item.event_ts, item.source_lsn)
+                        <= (event.event_ts, event.source_lsn)
+                    )
                 ]
         return RunReceipt(frozenset(touched), applied, skipped, emitted, mode)
 
     def backfill(self, partitions: Iterable[date], events: Iterable[LateEvent]) -> RunReceipt:
-        """Explicit backfill: re-submit dead-lettered events for given partitions."""
+        """Explicit backfill: re-submit dead-lettered events for given partitions.
+
+        Applying a backfill event clears every dead-letter entry for the
+        same key whose ``(event_ts, source_lsn)`` is <= the applied
+        event's, so a superseding newer event resolves stale older
+        dead-letters, not only its exact replay.
+        """
         return self.apply_events(events, backfill_partitions=partitions)
 
     # -- inspection --------------------------------------------------------
@@ -281,20 +416,29 @@ class LateArrivingEngine:
 
         Events are applied in ``(event_ts, source_lsn)`` order with the
         same conflict rule, so an incremental/backfilled engine must
-        reconcile exactly against this oracle.
+        reconcile exactly against this oracle. Negative lag raises
+        ``ValueError`` before the stale check, exactly as in
+        ``apply_events``.
         """
         index: dict[tuple[str, str], OrderFactRow] = {}
         for row in initial_rows:
             if row.key in index:
                 raise ValueError(f"duplicate order line key: {row.key}")
             index[row.key] = row
-        for event in sorted(all_events, key=lambda e: (e.event_ts, e.source_lsn)):
+        ordered = sorted(all_events, key=lambda e: (e.event_ts, e.source_lsn))
+        cls._validate_no_conflicting_duplicates(ordered)
+        for event in ordered:
             current = index.get(event.key)
             if current is None:
                 raise KeyError(f"late event for unknown order line: {event.key}")
+            lag = (event.event_ts.date() - current.order_date).days
+            if lag < 0:
+                raise ValueError(
+                    f"late event timestamp {event.event_ts!r} precedes "
+                    f"order_date {current.order_date} for {event.key} (lag {lag})"
+                )
             if (event.event_ts, event.source_lsn) <= (current.last_event_ts, current.last_source_lsn):
                 continue
-            lag = (event.event_ts.date() - current.order_date).days
             updated = cls._apply_to_row(current, event, lag)
             if updated != current:
                 index[event.key] = updated
