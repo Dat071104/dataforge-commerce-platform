@@ -24,6 +24,12 @@ vars:
   m3_docs_enabled: false
   m3_legacy_compare: false
   soak_t0_date: "2026-12-05"
+  # v1.1.0 late-arriving facts (ADR-0041): bounded partition-reopen window.
+  # Empty late_arrival_backfill_dates = normal window mode; a comma-separated
+  # ISO date list reopens exactly those partitions (explicit backfill).
+  late_arrival_lookback_days: 14
+  late_arrival_as_of_date: "2025-12-31"
+  late_arrival_backfill_dates: ""
 
 on-run-start:
   - "{{ m3_assert_isolated_target() }}"
