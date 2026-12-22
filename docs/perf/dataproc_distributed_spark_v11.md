@@ -1,13 +1,17 @@
 # GCP Dataproc Distributed Spark Skew Benchmark (v1.1)
 
-STATUS: READY_FOR_POST_D14_LIVE_RUN
+STATUS: LIVE_ATTEMPTS_FAILED_TEARDOWN_VERIFIED_RERUN_PENDING
 
 This document defines the Middle-DE v1.1.0 distributed Spark skew benchmark
 package. The package, Terraform module, plan safety checker, PySpark job,
 FinOps calculator, report renderer and offline tests are built and verified
-locally. **No live GCP Dataproc run has been executed yet.** The live burst is
-approved only strictly after M8.3 soak closeout on D14. Every result cell below
-is intentionally `PENDING_LIVE_RUN`; no benchmark number is fabricated.
+locally. Two owner-authorized ephemeral live attempts ran on 2026-12-22; both
+failed on live-only PySpark job-group API misuse, and after each attempt the
+cluster and staging bucket were destroyed and verified absent (`NOT_FOUND`).
+The narrow job-group fix is applied and unit-tested, but the live rerun needs
+fresh authorization beyond the exhausted 2-cluster-creation cap. Every result
+cell below therefore remains intentionally `PENDING_LIVE_RUN`; no benchmark
+number is fabricated. See "Live attempts on 2026-12-22" below.
 
 ## Why upgrade from M6 single-node Spark to distributed Dataproc?
 
@@ -245,6 +249,36 @@ Distributed Spark metrics (all cells pending post-D14 live run):
 | Revenue checksum SHA256 | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
 | USD per run / USD per 10M rows | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
 
+### Live attempts on 2026-12-22 (no benchmark numbers published)
+
+Owner authorized an ephemeral burst (`go dataproc, already logged in`, about
+$0.2-$1.4 envelope) on the default shape: 1 master + 2 primary workers
+`n2-standard-4`, 50 GiB `pd-standard`, `us-central1-a`, 20,000,000 rows,
+3 iterations, 1 warmup. Both attempts ran the fail-closed plan checker
+(`scripts/v11_check_dataproc_plan.py`, exit 0) before `terraform apply`, and
+both were torn down by the wrapper `finally` destroy. No receipt was produced
+by either attempt, so no live number is published in this document.
+
+| Attempt | Wrapper window (UTC) | Plan checker | PySpark failure | Teardown proof | Gross FinOps estimate |
+|---|---|---|---|---|---:|
+| 1 | 13:13:29-13:22:07 (8.6 min) | PASS (5 resources) | `TypeError: 'NoneType' object does not support the context manager protocol` at `run_timed_iteration` (`with spark.sparkContext.setJobGroup(...)`; PySpark `setJobGroup` returns `None`) | Cluster `NOT_FOUND`, bucket `404`, 0 clusters listed; soak VM still `TERMINATED` | ~$0.10 |
+| 2 | 13:23:59-13:34:16 (10.3 min) | PASS (5 resources) | `AttributeError: 'SparkContext' object has no attribute 'clearJobGroup'` in the timed-iteration `finally` (PySpark 3.5 has no Python `clearJobGroup`) | Cluster `NOT_FOUND`, bucket `404`, 0 clusters listed; soak VM still `TERMINATED` | ~$0.12 |
+
+Estimates are gross list-price upper bounds from
+`labs/dataproc_skew_v11/finops_cost.py` (`$0.01184879/minute` for this shape)
+over the full wrapper windows, which include init/plan/destroy overhead; total
+about `$0.22`, not a settled invoice. Fixes applied after the attempts: timed
+iterations now call `setJobGroup`, collect, then clear job-group state via
+`removeLocalProperty` on the `spark.jobGroup.*` keys; metrics collection also
+falls back to driver-localhost REST on the UI port, and the receipt writer
+flushes explicit UTF-8 bytes. All three are covered by fake-Spark unit tests;
+dataset generation and the baseline warmup query succeeded live in both
+attempts, but REST metrics collection and receipt writing were not reached
+live. A rerun needs authorization for one more ephemeral cluster creation
+(the 2-creation cap for this wave is exhausted) and must replace the
+`PENDING_LIVE_RUN` cells only from a validated `COMPLETE` receipt at
+[`../evidence/v11/dataproc_skew_receipt.json`](../evidence/v11/dataproc_skew_receipt.json).
+
 ## Verification and limits
 
 - Offline verification: `terraform fmt -check -recursive` on the module,
@@ -260,4 +294,7 @@ Distributed Spark metrics (all cells pending post-D14 live run):
   synthetic skew profile; results are not a general Spark tuning guarantee.
   Spot preemption, Dataproc cold start and GCS metadata latency vary by run
   and must be read from the actual receipt.
-- Zero git push, PR creation or cloud calls are part of package construction.
+- The 2026-12-22 live attempts above created and destroyed only the isolated
+  five-resource benchmark stack; shared soak/week/external resources were not
+  touched, and no live benchmark number is claimed until an authorized rerun
+  produces a validated `COMPLETE` receipt.
