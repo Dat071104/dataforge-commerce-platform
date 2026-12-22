@@ -2,7 +2,9 @@ version: 2
 models:
 - name: fct_order_lifecycle_daily
   description: v1.1.0 per-order lifecycle mart (ADR-0041). Incremental insert_overwrite
-    on order_date with a bounded late_arrival_lookback_days reopen window; new columns
+    on order_date with a bounded late_arrival_lookback_days reopen window; net_order_amount
+    is the post-discount basis (sum(net_order_value)) completed refunds net against, and
+    refund_amount carries sum(completed_refund_amount). New columns
     (is_late_adjusted, arrival_lag_days, last_event_ts, last_source_lsn) are classified
     here following the M3 convention. Existing fct_order_line contracts are unchanged.
   config:
@@ -66,6 +68,14 @@ models:
         purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
         retention_days: 30
   - name: gross_amount
+    data_type: numeric
+    config:
+      meta:
+        classification: confidential
+        pii_type: none
+        purpose: Synthetic warehouse analytics and grain-preserving reconciliation.
+        retention_days: 30
+  - name: net_order_amount
     data_type: numeric
     config:
       meta:
