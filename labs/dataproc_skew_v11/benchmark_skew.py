@@ -455,6 +455,21 @@ def _collect_metrics_with_retry(
     )
 
 
+def _rest_base_url_candidates(base_url: str) -> list[str]:
+    """Primary Spark UI URL plus a driver-localhost fallback on the same port.
+
+    On Dataproc the driver runs on the master node, so the Spark UI is also
+    reachable via localhost even when the proxy/hostname UI URL is not
+    reachable from the driver process itself.
+    """
+    candidates = [base_url.rstrip("/")]
+    parsed = urllib.parse.urlparse(base_url)
+    host = (parsed.hostname or "").lower()
+    if host not in ("localhost", "::1"):
+        candidates.append(f"http://localhost:{parsed.port or 4040}")
+    return candidates
+
+
 def run_timed_iteration(
     spark: Any,
     dataset: Mapping[str, Any],
@@ -474,12 +489,24 @@ def run_timed_iteration(
     query = build_join_aggregate(order_items, dim_products, strategy, salt_factor=salt_factor)
     job_group = f"dataforge-v11-{strategy}-iter-{iteration}"
     started = time.perf_counter()
-    with spark.sparkContext.setJobGroup(
+    # PySpark SparkContext.setJobGroup returns None (it is not a context
+    # manager): set the job group, collect, then always clear it.
+    spark.sparkContext.setJobGroup(
         job_group,
         f"DataForge v1.1 {strategy} iteration {iteration}",
         interruptOnCancel=False,
-    ):
+    )
+    try:
         result_rows = query.collect()
+    finally:
+        # PySpark SparkContext has no clearJobGroup(); job-group state lives
+        # in local properties, so remove those keys explicitly.
+        for _property in (
+            "spark.jobGroup.id",
+            "spark.jobGroup.description",
+            "spark.jobGroup.interruptOnCancel",
+        ):
+            spark.sparkContext.removeLocalProperty(_property)
     elapsed_seconds = time.perf_counter() - started
     result = compute_result_signature(result_rows)
     stage_ids = _collect_stage_ids(spark, job_group)
@@ -492,12 +519,24 @@ def run_timed_iteration(
         raise MetricsCollectorError(
             "Spark UI REST base URL unavailable; pass --rest-base-url for stage metrics"
         )
-    metrics = _collect_metrics_with_retry(
-        str(base_url),
-        str(spark.sparkContext.applicationId),
-        stage_ids,
-        timeout=rest_timeout,
-    )
+    candidates = _rest_base_url_candidates(str(base_url))
+    metrics: dict[str, Any] | None = None
+    last_error: Exception | None = None
+    for candidate in candidates:
+        try:
+            metrics = _collect_metrics_with_retry(
+                candidate,
+                str(spark.sparkContext.applicationId),
+                stage_ids,
+                timeout=rest_timeout,
+            )
+            break
+        except MetricsCollectorError as exc:
+            last_error = exc
+    if metrics is None:
+        raise MetricsCollectorError(
+            f"failed to collect Spark REST metrics from {candidates}: {last_error}"
+        ) from last_error
     spark.catalog.clearCache()
     return {
         "iteration": int(iteration),
@@ -601,7 +640,9 @@ def write_text_uri(spark: Any, uri: str, content: str) -> None:
         fs = path.getFileSystem(hadoop_conf)
         output_stream = fs.create(path, True)
         try:
-            output_stream.write(bytearray(content.encode("utf-8")))
+            # py4j maps Python bytes to a Java byte[] overload of write().
+            output_stream.write(content.encode("utf-8"))
+            output_stream.flush()
         finally:
             output_stream.close()
         return

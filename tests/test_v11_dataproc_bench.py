@@ -1104,7 +1104,9 @@ def test_terraform_static_guardrails() -> None:
 
 def test_docs_and_wrapper_contracts() -> None:
     doc = DOC_PATH.read_text(encoding="utf-8")
-    assert "STATUS: READY_FOR_POST_D14_LIVE_RUN" in doc
+    assert "STATUS: LIVE_ATTEMPTS_FAILED_TEARDOWN_VERIFIED_RERUN_PENDING" in doc
+    assert "Live attempts on 2026-12-22" in doc
+    assert "NOT_FOUND" in doc
     assert doc.count("PENDING_LIVE_RUN") >= 20
     assert "docs/perf/spark_skew_and_tuning.md" in doc
     assert "local[4]" in doc
@@ -1746,6 +1748,231 @@ def test_benchmark_result_signature_and_parity_protocol() -> None:
         strategy_receipts=bad_receipts,
     )
     assert failed_protocol["parity"] == "FAIL"
+
+
+# ---------------------------------------------------------------------------
+# Live-only run_timed_iteration regressions (fake Spark, no local pyspark)
+# ---------------------------------------------------------------------------
+
+
+class _FakeResultRow:
+    def __init__(self, record: dict[str, Any]) -> None:
+        self._record = record
+
+    def asDict(self, recursive: bool = True) -> dict[str, Any]:
+        return dict(self._record)
+
+
+class _FakeJobInfo:
+    stageIds = [7]
+
+
+class _FakeStatusTracker:
+    def getJobIdsForGroup(self, group: str) -> list[int]:
+        return [3]
+
+    def getJobInfo(self, job_id: int) -> _FakeJobInfo:
+        return _FakeJobInfo()
+
+
+class _FakeSparkContext:
+    """Mirrors real PySpark 3.5: setJobGroup returns None (not a context
+    manager) and there is no clearJobGroup method; job-group state is
+    cleared via removeLocalProperty on the spark.jobGroup.* keys."""
+
+    def __init__(self) -> None:
+        self.groups: list[tuple[str, str, bool]] = []
+        self.removed_properties: list[str] = []
+        self.uiWebUrl = "http://master-node:4040"
+        self.applicationId = "app-test-1"
+
+    def setJobGroup(
+        self, group: str, description: str, interruptOnCancel: bool = False
+    ) -> None:
+        self.groups.append((group, description, interruptOnCancel))
+        return None
+
+    def removeLocalProperty(self, key: str) -> None:
+        self.removed_properties.append(key)
+
+    def statusTracker(self) -> _FakeStatusTracker:
+        return _FakeStatusTracker()
+
+
+class _FakeCatalog:
+    def clearCache(self) -> None:
+        return None
+
+
+class _FakeRead:
+    def parquet(self, uri: str) -> object:
+        return object()
+
+
+class _FakeSpark:
+    def __init__(self) -> None:
+        self.sparkContext = _FakeSparkContext()
+        self.catalog = _FakeCatalog()
+        self.read = _FakeRead()
+
+
+class _FakeQuery:
+    def collect(self) -> list[_FakeResultRow]:
+        return [
+            _FakeResultRow(
+                {
+                    "category": "Fashion",
+                    "subcategory": "Fashion / Line 1",
+                    "line_count": 150,
+                    "total_quantity": 450,
+                    "gross_revenue": "1534.50",
+                    "net_revenue": "1400.1250",
+                    "total_margin": "600.0625",
+                }
+            )
+        ]
+
+
+def test_rest_base_url_candidates_localhost_fallback() -> None:
+    assert benchmark_skew._rest_base_url_candidates("http://master-node:4040") == [
+        "http://master-node:4040",
+        "http://localhost:4040",
+    ]
+    assert benchmark_skew._rest_base_url_candidates("http://master-node:4041/") == [
+        "http://master-node:4041",
+        "http://localhost:4041",
+    ]
+    assert benchmark_skew._rest_base_url_candidates("http://master-node") == [
+        "http://master-node",
+        "http://localhost:4040",
+    ]
+    assert benchmark_skew._rest_base_url_candidates("http://localhost:4040") == [
+        "http://localhost:4040"
+    ]
+
+
+def test_run_timed_iteration_job_group_and_rest_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        benchmark_skew, "apply_strategy_spark_config", lambda *a, **k: None
+    )
+    monkeypatch.setattr(
+        benchmark_skew, "build_join_aggregate", lambda *a, **k: _FakeQuery()
+    )
+    seen_urls: list[str] = []
+
+    def fake_collect(base_url: str, app_id: str, stage_ids: Any, timeout: float = 30.0) -> dict[str, Any]:
+        seen_urls.append(base_url)
+        if "master-node" in base_url:
+            raise benchmark_skew.MetricsCollectorError("proxy UI unreachable")
+        return {"stage_count": 1}
+
+    monkeypatch.setattr(benchmark_skew, "_collect_metrics_with_retry", fake_collect)
+    spark = _FakeSpark()
+    run = benchmark_skew.run_timed_iteration(
+        spark,
+        {"order_items_uri": "gs://bucket/input/items", "dim_products_uri": "gs://bucket/input/dim"},
+        "baseline_default",
+        0,
+        shuffle_partitions=96,
+        salt_factor=16,
+        rest_base_url=None,
+    )
+    assert spark.sparkContext.groups == [
+        (
+            "dataforge-v11-baseline_default-iter-0",
+            "DataForge v1.1 baseline_default iteration 0",
+            False,
+        )
+    ]
+    assert spark.sparkContext.removed_properties == [
+        "spark.jobGroup.id",
+        "spark.jobGroup.description",
+        "spark.jobGroup.interruptOnCancel",
+    ]
+    assert seen_urls[0].startswith("http://master-node:4040")
+    assert seen_urls[-1] == "http://localhost:4040"
+    assert run["metrics"] == {"stage_count": 1}
+    assert run["result"]["result_row_count"] == 150
+
+
+class _FakeHadoopPath:
+    def __init__(self, uri: str) -> None:
+        self._uri = uri
+
+    def getFileSystem(self, conf: Any) -> "_FakeHadoopFS":
+        return _FakeHadoopFS()
+
+
+class _FakeHadoopStream:
+    def __init__(self) -> None:
+        self.data: bytes | None = None
+        self.flushed = False
+        self.closed = False
+
+    def write(self, payload: Any) -> None:
+        self.data = payload
+
+    def flush(self) -> None:
+        self.flushed = True
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakeHadoopFS:
+    stream = _FakeHadoopStream()
+
+    def create(self, path: _FakeHadoopPath, overwrite: bool) -> _FakeHadoopStream:
+        assert overwrite is True
+        return _FakeHadoopFS.stream
+
+
+class _FakeJvmFsModule:
+    Path = _FakeHadoopPath
+
+
+class _FakeJvmHadoop:
+    fs = _FakeJvmFsModule()
+
+
+class _FakeJvmApache:
+    hadoop = _FakeJvmHadoop()
+
+
+class _FakeJvmOrg:
+    apache = _FakeJvmApache()
+
+
+class _FakeJvm:
+    org = _FakeJvmOrg()
+
+
+class _FakeJsc:
+    def hadoopConfiguration(self) -> object:
+        return object()
+
+
+class _FakeWriteSparkContext:
+    _jvm = _FakeJvm()
+    _jsc = _FakeJsc()
+
+
+class _FakeWriteSpark:
+    sparkContext = _FakeWriteSparkContext()
+
+
+def test_write_text_uri_gs_writes_bytes_and_flushes() -> None:
+    _FakeHadoopFS.stream = _FakeHadoopStream()
+    benchmark_skew.write_text_uri(
+        _FakeWriteSpark(), "gs://bucket/receipts/r.json", '{"a": 1}'
+    )
+    stream = _FakeHadoopFS.stream
+    assert stream.data == b'{"a": 1}'
+    assert isinstance(stream.data, bytes)
+    assert stream.flushed is True
+    assert stream.closed is True
 
 
 # ---------------------------------------------------------------------------
