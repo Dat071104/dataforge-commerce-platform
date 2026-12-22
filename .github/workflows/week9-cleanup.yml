@@ -1,8 +1,15 @@
-name: Week 9 PR dataset cleanup
+name: PR Dataset Lifecycle Cleanup
 
 on:
-  pull_request_target:
-    types: [closed]
+  # pull_request_target is intentionally not triggered here.
+  # GitHub's default public-repository Actions policy rejects pull_request_target
+  # at workflow startup with zero jobs:
+  #   "GitHub restricts `pull_request_target` on public repositories by default."
+  # Automatic closed-PR cleanup was already paused (W9_WIF_PR_TARGET_ENABLED=false).
+  # Manual cleanup and the scheduled stale-dataset sweep remain active. If the
+  # repository Actions policy later allows pull_request_target, re-add:
+  #   pull_request_target:
+  #     types: [closed]
   schedule:
     - cron: "17 3 * * 0"
   workflow_dispatch:
