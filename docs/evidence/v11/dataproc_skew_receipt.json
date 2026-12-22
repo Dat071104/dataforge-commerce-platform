@@ -1,0 +1,1987 @@
+{
+  "dataset": {
+    "dim_products_uri": "gs://gcp-project-redacted-df-v11-dataproc-bench/input/dim_products",
+    "distribution": "deterministic_m6_skew_profile_5k_products",
+    "expected_top10_share": 0.424177,
+    "expected_top1_share": 0.158334,
+    "order_items_uri": "gs://gcp-project-redacted-df-v11-dataproc-bench/input/order_items",
+    "partitions": 64,
+    "products": 5000,
+    "rows": 20000000,
+    "seed": 42,
+    "staging_uri": "gs://gcp-project-redacted-df-v11-dataproc-bench",
+    "top1_product_id": "P000001"
+  },
+  "environment": {
+    "application_id": "application_1797948474696_0001",
+    "cluster_name": "dataforge-v11-skew-bench",
+    "driver_ui_url": "http://dataproc-master-redacted:40657",
+    "image_version": "2.2-debian12",
+    "master": "yarn",
+    "project_id": "gcp-project-redacted",
+    "region": "us-central1",
+    "spark_version": "3.5.3"
+  },
+  "finops": {
+    "cluster_shape": {
+      "master_count": 1,
+      "master_machine_type": "n2-standard-4",
+      "spot_discount": 0.6,
+      "spot_worker_count": 0,
+      "spot_worker_machine_type": "n2-standard-4",
+      "staging_gb": 0.0,
+      "total_disk_gb": 150,
+      "total_vcpus": 12,
+      "worker_count": 2,
+      "worker_machine_type": "n2-standard-4"
+    },
+    "components_usd_per_hour": {
+      "compute_total": 0.582708,
+      "dataproc_surcharge": 0.12,
+      "gcs_standard_staging": 0.0,
+      "master_compute": 0.194236,
+      "pd_standard_disk": 0.00821918,
+      "primary_workers_compute": 0.388472,
+      "spot_savings_vs_on_demand": 0.0,
+      "spot_workers_compute": 0.0,
+      "spot_workers_on_demand_compute": 0.0,
+      "total": 0.71092718
+    },
+    "currency": "USD",
+    "dataproc_surcharge": {
+      "total_vcpus": 12,
+      "usd_per_hour": 0.12,
+      "usd_per_run": 0.00690491,
+      "usd_per_vcpu_hour": 0.01
+    },
+    "hourly_rate_usd": 0.71092718,
+    "rate_card": {
+      "dataproc_surcharge_per_vcpu_hour": 0.01,
+      "gcs_standard_usd_per_gb_month": 0.02,
+      "hours_per_month": 730.0,
+      "machines": {
+        "e2-standard-4": {
+          "memory_gb": 16.0,
+          "usd_per_gb_hour": 0.002923,
+          "usd_per_hour": 0.134012,
+          "usd_per_vcpu_hour": 0.021811,
+          "vcpu": 4
+        },
+        "n2-standard-4": {
+          "memory_gb": 16.0,
+          "usd_per_gb_hour": 0.004237,
+          "usd_per_hour": 0.194236,
+          "usd_per_vcpu_hour": 0.031611,
+          "vcpu": 4
+        }
+      },
+      "pd_standard_usd_per_gb_month": 0.04,
+      "region": "us-central1"
+    },
+    "rows": 20000000,
+    "runtime_hours": 0.057541,
+    "runtime_minutes": 3.452456,
+    "spot_savings": {
+      "equivalent_on_demand_usd_per_hour": 0.0,
+      "savings_pct_vs_all_on_demand_compute": 0.0,
+      "savings_pct_vs_on_demand_spot_workers": 0.0,
+      "savings_usd_per_hour": 0.0,
+      "spot_compute_usd_per_hour": 0.0
+    },
+    "usd_per_10m_rows": 0.02045371,
+    "usd_per_minute": 0.01184879,
+    "usd_per_run": 0.04090742
+  },
+  "generated_at_utc": "2026-12-22T14:16:07Z",
+  "protocol": {
+    "cache_cleared_between_runs": true,
+    "iterations": 3,
+    "parity": "PASS",
+    "parity_checks": {
+      "observed_revenue_checksum_count": 1,
+      "observed_row_count_values": [
+        20000000
+      ],
+      "result_row_count": 20000000,
+      "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+      "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+    },
+    "shuffle_partitions": 96,
+    "strategies": [
+      "baseline_default",
+      "aqe_skew_join",
+      "broadcast_join"
+    ],
+    "warmups": 1
+  },
+  "schema_version": "v11.dataproc_skew.receipt.v1",
+  "status": "COMPLETE",
+  "strategies": {
+    "aqe_skew_join": {
+      "config": {
+        "aqe_enabled": true,
+        "description": "Sort-merge shuffle join with AQE and AQE skew join enabled",
+        "explicit_broadcast": false,
+        "join_mode": "sort_merge",
+        "salt_factor": null,
+        "skew_join_enabled": true,
+        "spark_conf": {
+          "spark.sql.adaptive.advisoryPartitionSizeInBytes": "8m",
+          "spark.sql.adaptive.autoBroadcastJoinThreshold": "-1",
+          "spark.sql.adaptive.coalescePartitions.enabled": "true",
+          "spark.sql.adaptive.enabled": "true",
+          "spark.sql.adaptive.localShuffleReader.enabled": "true",
+          "spark.sql.adaptive.skewJoin.enabled": "true",
+          "spark.sql.adaptive.skewJoin.skewedPartitionFactor": "2.0",
+          "spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes": "16m",
+          "spark.sql.autoBroadcastJoinThreshold": "-1",
+          "spark.sql.shuffle.partitions": "96"
+        }
+      },
+      "iterations": [
+        {
+          "iteration": 0,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 85067,
+            "gc_time_ratio_pct": 0.809,
+            "jvm_gc_time_ms": 688,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              39,
+              40,
+              41,
+              42,
+              43,
+              44,
+              45,
+              46,
+              47
+            ],
+            "shuffle_local_bytes_read": 157754131,
+            "shuffle_read_bytes": 262293483,
+            "shuffle_remote_bytes_read": 104539352,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 262289659,
+            "stage_count": 9,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 43,
+              "task_duration_ms": {
+                "count": 38,
+                "max_ms": 3240.0,
+                "max_to_median_ratio": 1.92,
+                "min_ms": 368.0,
+                "p50_ms": 1689.0,
+                "p95_ms": 2406.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 25113,
+                "gc_time_ratio_pct": 0.303,
+                "jvm_gc_time_ms": 76,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 262124663,
+                "stage_id": 39,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 3633.0,
+                  "max_to_median_ratio": 1.16,
+                  "min_ms": 2946.0,
+                  "p50_ms": 3119.0,
+                  "p95_ms": 3633.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 220,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 105427,
+                "stage_id": 40,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 238.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 238.0,
+                  "p50_ms": 238.0,
+                  "p95_ms": 238.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 41,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 42,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 59722,
+                "gc_time_ratio_pct": 1.025,
+                "jvm_gc_time_ms": 612,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 38,
+                "shuffle_local_bytes_read": 157721761,
+                "shuffle_read_bytes": 262233914,
+                "shuffle_remote_bytes_read": 104512153,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 59569,
+                "stage_id": 43,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 38,
+                  "max_ms": 3240.0,
+                  "max_to_median_ratio": 1.92,
+                  "min_ms": 368.0,
+                  "p50_ms": 1689.0,
+                  "p95_ms": 2406.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 44,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 45,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 38,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 46,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 12,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 32370,
+                "shuffle_read_bytes": 59569,
+                "shuffle_remote_bytes_read": 27199,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 47,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 28.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 28.0,
+                  "p50_ms": 28.0,
+                  "p95_ms": 28.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 3240.0,
+            "task_duration_p50_ms": 1689.0,
+            "task_duration_p95_ms": 2406.0,
+            "task_max_to_median_ratio": 1.92,
+            "whole_job_task_duration_ms": {
+              "count": 48,
+              "max_ms": 3633.0,
+              "max_to_median_ratio": 2.09,
+              "min_ms": 28.0,
+              "p50_ms": 1735.0,
+              "p95_ms": 3223.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 11.759731
+        },
+        {
+          "iteration": 1,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 82799,
+            "gc_time_ratio_pct": 0.783,
+            "jvm_gc_time_ms": 648,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              50,
+              51,
+              52,
+              53,
+              54,
+              55,
+              56,
+              57,
+              58
+            ],
+            "shuffle_local_bytes_read": 140806386,
+            "shuffle_read_bytes": 262293483,
+            "shuffle_remote_bytes_read": 121487097,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 262289659,
+            "stage_count": 9,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 54,
+              "task_duration_ms": {
+                "count": 38,
+                "max_ms": 2954.0,
+                "max_to_median_ratio": 1.81,
+                "min_ms": 365.0,
+                "p50_ms": 1628.0,
+                "p95_ms": 2302.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 24864,
+                "gc_time_ratio_pct": 0.338,
+                "jvm_gc_time_ms": 84,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 262124663,
+                "stage_id": 50,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 3276.0,
+                  "max_to_median_ratio": 1.05,
+                  "min_ms": 3047.0,
+                  "p50_ms": 3122.0,
+                  "p95_ms": 3276.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 215,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 105427,
+                "stage_id": 51,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 228.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 228.0,
+                  "p50_ms": 228.0,
+                  "p95_ms": 228.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 52,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 53,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 57709,
+                "gc_time_ratio_pct": 0.977,
+                "jvm_gc_time_ms": 564,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 38,
+                "shuffle_local_bytes_read": 140777854,
+                "shuffle_read_bytes": 262233914,
+                "shuffle_remote_bytes_read": 121456060,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 59569,
+                "stage_id": 54,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 38,
+                  "max_ms": 2954.0,
+                  "max_to_median_ratio": 1.81,
+                  "min_ms": 365.0,
+                  "p50_ms": 1628.0,
+                  "p95_ms": 2302.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 55,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 56,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 38,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 57,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 11,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 28532,
+                "shuffle_read_bytes": 59569,
+                "shuffle_remote_bytes_read": 31037,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 58,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 25.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 25.0,
+                  "p50_ms": 25.0,
+                  "p95_ms": 25.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 2954.0,
+            "task_duration_p50_ms": 1628.0,
+            "task_duration_p95_ms": 2302.0,
+            "task_max_to_median_ratio": 1.81,
+            "whole_job_task_duration_ms": {
+              "count": 48,
+              "max_ms": 3276.0,
+              "max_to_median_ratio": 1.96,
+              "min_ms": 25.0,
+              "p50_ms": 1673.0,
+              "p95_ms": 3144.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 11.275759
+        },
+        {
+          "iteration": 2,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 83154,
+            "gc_time_ratio_pct": 0.806,
+            "jvm_gc_time_ms": 670,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              61,
+              62,
+              63,
+              64,
+              65,
+              66,
+              67,
+              68,
+              69
+            ],
+            "shuffle_local_bytes_read": 140196391,
+            "shuffle_read_bytes": 262293483,
+            "shuffle_remote_bytes_read": 122097092,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 262289659,
+            "stage_count": 9,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 65,
+              "task_duration_ms": {
+                "count": 38,
+                "max_ms": 3082.0,
+                "max_to_median_ratio": 1.85,
+                "min_ms": 327.0,
+                "p50_ms": 1668.5,
+                "p95_ms": 2227.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 24638,
+                "gc_time_ratio_pct": 0.215,
+                "jvm_gc_time_ms": 53,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 262124663,
+                "stage_id": 61,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 3205.0,
+                  "max_to_median_ratio": 1.04,
+                  "min_ms": 2938.0,
+                  "p50_ms": 3086.5,
+                  "p95_ms": 3205.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 277,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 105427,
+                "stage_id": 62,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 307.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 307.0,
+                  "p50_ms": 307.0,
+                  "p95_ms": 307.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 63,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 64,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 58229,
+                "gc_time_ratio_pct": 1.06,
+                "jvm_gc_time_ms": 617,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 38,
+                "shuffle_local_bytes_read": 140165336,
+                "shuffle_read_bytes": 262233914,
+                "shuffle_remote_bytes_read": 122068578,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 59569,
+                "stage_id": 65,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 38,
+                  "max_ms": 3082.0,
+                  "max_to_median_ratio": 1.85,
+                  "min_ms": 327.0,
+                  "p50_ms": 1668.5,
+                  "p95_ms": 2227.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 66,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 67,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 38,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 68,
+                "status": "SKIPPED",
+                "task_duration_ms": {
+                  "count": 0,
+                  "max_ms": null,
+                  "max_to_median_ratio": null,
+                  "min_ms": null,
+                  "p50_ms": null,
+                  "p95_ms": null
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 10,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 31055,
+                "shuffle_read_bytes": 59569,
+                "shuffle_remote_bytes_read": 28514,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 69,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 25.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 25.0,
+                  "p50_ms": 25.0,
+                  "p95_ms": 25.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 3082.0,
+            "task_duration_p50_ms": 1668.5,
+            "task_duration_p95_ms": 2227.0,
+            "task_max_to_median_ratio": 1.85,
+            "whole_job_task_duration_ms": {
+              "count": 48,
+              "max_ms": 3205.0,
+              "max_to_median_ratio": 1.83,
+              "min_ms": 25.0,
+              "p50_ms": 1755.0,
+              "p95_ms": 3195.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 11.406798
+        }
+      ],
+      "summary": {
+        "disk_bytes_spilled_median": 0.0,
+        "elapsed_seconds_median": 11.406798,
+        "elapsed_seconds_p95": 11.759731,
+        "gc_time_ratio_pct_median": 0.806,
+        "iterations": 3,
+        "jvm_gc_time_ms_median": 670.0,
+        "memory_bytes_spilled_median": 0.0,
+        "result_row_count": 20000000,
+        "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+        "shuffle_local_bytes_read_median": 140806386.0,
+        "shuffle_read_bytes_median": 262293483.0,
+        "shuffle_remote_bytes_read_median": 121487097.0,
+        "shuffle_write_bytes_median": 262289659.0,
+        "task_duration_max_ms_median": 3082.0,
+        "task_duration_p50_ms_median": 1668.5,
+        "task_duration_p95_ms_median": 2302.0,
+        "task_max_to_median_ratio_median": 1.85,
+        "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+      }
+    },
+    "baseline_default": {
+      "config": {
+        "aqe_enabled": false,
+        "description": "Sort-merge shuffle join with AQE disabled and no auto-broadcast",
+        "explicit_broadcast": false,
+        "join_mode": "sort_merge",
+        "salt_factor": null,
+        "skew_join_enabled": false,
+        "spark_conf": {
+          "spark.sql.adaptive.advisoryPartitionSizeInBytes": "8m",
+          "spark.sql.adaptive.autoBroadcastJoinThreshold": "-1",
+          "spark.sql.adaptive.coalescePartitions.enabled": "false",
+          "spark.sql.adaptive.enabled": "false",
+          "spark.sql.adaptive.localShuffleReader.enabled": "true",
+          "spark.sql.adaptive.skewJoin.enabled": "false",
+          "spark.sql.adaptive.skewJoin.skewedPartitionFactor": "2.0",
+          "spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes": "16m",
+          "spark.sql.autoBroadcastJoinThreshold": "-1",
+          "spark.sql.shuffle.partitions": "96"
+        }
+      },
+      "iterations": [
+        {
+          "iteration": 0,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 100707,
+            "gc_time_ratio_pct": 1.303,
+            "jvm_gc_time_ms": 1312,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              10,
+              11,
+              12,
+              13
+            ],
+            "shuffle_local_bytes_read": 136209255,
+            "shuffle_read_bytes": 262382645,
+            "shuffle_remote_bytes_read": 126173390,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 262382645,
+            "stage_count": 4,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 12,
+              "task_duration_ms": {
+                "count": 96,
+                "max_ms": 8265.0,
+                "max_to_median_ratio": 18.51,
+                "min_ms": 261.0,
+                "p50_ms": 446.5,
+                "p95_ms": 2422.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 300,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 105427,
+                "stage_id": 10,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 319.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 319.0,
+                  "p50_ms": 319.0,
+                  "p95_ms": 319.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 33429,
+                "gc_time_ratio_pct": 0.491,
+                "jvm_gc_time_ms": 164,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 262124663,
+                "stage_id": 11,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 4794.0,
+                  "max_to_median_ratio": 1.15,
+                  "min_ms": 3696.0,
+                  "p50_ms": 4177.5,
+                  "p95_ms": 4794.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 64956,
+                "gc_time_ratio_pct": 1.632,
+                "jvm_gc_time_ms": 1060,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 136131635,
+                "shuffle_read_bytes": 262230090,
+                "shuffle_remote_bytes_read": 126098455,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 152555,
+                "stage_id": 12,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 8265.0,
+                  "max_to_median_ratio": 18.51,
+                  "min_ms": 261.0,
+                  "p50_ms": 446.5,
+                  "p95_ms": 2422.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 2022,
+                "gc_time_ratio_pct": 4.352,
+                "jvm_gc_time_ms": 88,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 77620,
+                "shuffle_read_bytes": 152555,
+                "shuffle_remote_bytes_read": 74935,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 13,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 136.0,
+                  "max_to_median_ratio": 3.89,
+                  "min_ms": 15.0,
+                  "p50_ms": 35.0,
+                  "p95_ms": 100.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 8265.0,
+            "task_duration_p50_ms": 446.5,
+            "task_duration_p95_ms": 2422.0,
+            "task_max_to_median_ratio": 18.51,
+            "whole_job_task_duration_ms": {
+              "count": 201,
+              "max_ms": 8265.0,
+              "max_to_median_ratio": 26.32,
+              "min_ms": 15.0,
+              "p50_ms": 314.0,
+              "p95_ms": 2638.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 16.349489
+        },
+        {
+          "iteration": 1,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 92548,
+            "gc_time_ratio_pct": 1.272,
+            "jvm_gc_time_ms": 1177,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              16,
+              17,
+              18,
+              19
+            ],
+            "shuffle_local_bytes_read": 137349737,
+            "shuffle_read_bytes": 262382645,
+            "shuffle_remote_bytes_read": 125032908,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 262382645,
+            "stage_count": 4,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 18,
+              "task_duration_ms": {
+                "count": 96,
+                "max_ms": 7798.0,
+                "max_to_median_ratio": 18.88,
+                "min_ms": 243.0,
+                "p50_ms": 413.0,
+                "p95_ms": 2285.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 29589,
+                "gc_time_ratio_pct": 0.97,
+                "jvm_gc_time_ms": 287,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 262124663,
+                "stage_id": 16,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 4158.0,
+                  "max_to_median_ratio": 1.1,
+                  "min_ms": 3225.0,
+                  "p50_ms": 3772.0,
+                  "p95_ms": 4158.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 336,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 105427,
+                "stage_id": 17,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 357.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 357.0,
+                  "p50_ms": 357.0,
+                  "p95_ms": 357.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 60795,
+                "gc_time_ratio_pct": 1.311,
+                "jvm_gc_time_ms": 797,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 137265120,
+                "shuffle_read_bytes": 262230090,
+                "shuffle_remote_bytes_read": 124964970,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 152555,
+                "stage_id": 18,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 7798.0,
+                  "max_to_median_ratio": 18.88,
+                  "min_ms": 243.0,
+                  "p50_ms": 413.0,
+                  "p95_ms": 2285.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 1828,
+                "gc_time_ratio_pct": 5.088,
+                "jvm_gc_time_ms": 93,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 84617,
+                "shuffle_read_bytes": 152555,
+                "shuffle_remote_bytes_read": 67938,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 19,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 116.0,
+                  "max_to_median_ratio": 3.57,
+                  "min_ms": 15.0,
+                  "p50_ms": 32.5,
+                  "p95_ms": 90.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 7798.0,
+            "task_duration_p50_ms": 413.0,
+            "task_duration_p95_ms": 2285.0,
+            "task_max_to_median_ratio": 18.88,
+            "whole_job_task_duration_ms": {
+              "count": 201,
+              "max_ms": 7798.0,
+              "max_to_median_ratio": 24.6,
+              "min_ms": 15.0,
+              "p50_ms": 317.0,
+              "p95_ms": 2384.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 15.109329
+        },
+        {
+          "iteration": 2,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 90860,
+            "gc_time_ratio_pct": 1.292,
+            "jvm_gc_time_ms": 1174,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              22,
+              23,
+              24,
+              25
+            ],
+            "shuffle_local_bytes_read": 140318051,
+            "shuffle_read_bytes": 262382645,
+            "shuffle_remote_bytes_read": 122064594,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 262382645,
+            "stage_count": 4,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 24,
+              "task_duration_ms": {
+                "count": 96,
+                "max_ms": 7741.0,
+                "max_to_median_ratio": 18.95,
+                "min_ms": 222.0,
+                "p50_ms": 408.5,
+                "p95_ms": 2189.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 27967,
+                "gc_time_ratio_pct": 0.944,
+                "jvm_gc_time_ms": 264,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 262124663,
+                "stage_id": 22,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 3768.0,
+                  "max_to_median_ratio": 1.06,
+                  "min_ms": 3282.0,
+                  "p50_ms": 3551.5,
+                  "p95_ms": 3768.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 190,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 105427,
+                "stage_id": 23,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 212.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 212.0,
+                  "p50_ms": 212.0,
+                  "p95_ms": 212.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 61194,
+                "gc_time_ratio_pct": 1.448,
+                "jvm_gc_time_ms": 886,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 140239674,
+                "shuffle_read_bytes": 262230090,
+                "shuffle_remote_bytes_read": 121990416,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 152555,
+                "stage_id": 24,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 7741.0,
+                  "max_to_median_ratio": 18.95,
+                  "min_ms": 222.0,
+                  "p50_ms": 408.5,
+                  "p95_ms": 2189.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 1509,
+                "gc_time_ratio_pct": 1.59,
+                "jvm_gc_time_ms": 24,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 78377,
+                "shuffle_read_bytes": 152555,
+                "shuffle_remote_bytes_read": 74178,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 25,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 99.0,
+                  "max_to_median_ratio": 3.0,
+                  "min_ms": 13.0,
+                  "p50_ms": 33.0,
+                  "p95_ms": 93.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 7741.0,
+            "task_duration_p50_ms": 408.5,
+            "task_duration_p95_ms": 2189.0,
+            "task_max_to_median_ratio": 18.95,
+            "whole_job_task_duration_ms": {
+              "count": 201,
+              "max_ms": 7741.0,
+              "max_to_median_ratio": 27.75,
+              "min_ms": 13.0,
+              "p50_ms": 279.0,
+              "p95_ms": 2502.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 14.644173
+        }
+      ],
+      "summary": {
+        "disk_bytes_spilled_median": 0.0,
+        "elapsed_seconds_median": 15.109329,
+        "elapsed_seconds_p95": 16.349489,
+        "gc_time_ratio_pct_median": 1.292,
+        "iterations": 3,
+        "jvm_gc_time_ms_median": 1177.0,
+        "memory_bytes_spilled_median": 0.0,
+        "result_row_count": 20000000,
+        "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+        "shuffle_local_bytes_read_median": 137349737.0,
+        "shuffle_read_bytes_median": 262382645.0,
+        "shuffle_remote_bytes_read_median": 125032908.0,
+        "shuffle_write_bytes_median": 262382645.0,
+        "task_duration_max_ms_median": 7798.0,
+        "task_duration_p50_ms_median": 413.0,
+        "task_duration_p95_ms_median": 2285.0,
+        "task_max_to_median_ratio_median": 18.88,
+        "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+      }
+    },
+    "broadcast_join": {
+      "config": {
+        "aqe_enabled": false,
+        "description": "Explicit F.broadcast(dim_products) join",
+        "explicit_broadcast": true,
+        "join_mode": "broadcast",
+        "salt_factor": null,
+        "skew_join_enabled": false,
+        "spark_conf": {
+          "spark.sql.adaptive.advisoryPartitionSizeInBytes": "8m",
+          "spark.sql.adaptive.autoBroadcastJoinThreshold": "-1",
+          "spark.sql.adaptive.coalescePartitions.enabled": "false",
+          "spark.sql.adaptive.enabled": "false",
+          "spark.sql.adaptive.localShuffleReader.enabled": "true",
+          "spark.sql.adaptive.skewJoin.enabled": "false",
+          "spark.sql.adaptive.skewJoin.skewedPartitionFactor": "2.0",
+          "spark.sql.adaptive.skewJoin.skewedPartitionThresholdInBytes": "16m",
+          "spark.sql.autoBroadcastJoinThreshold": "-1",
+          "spark.sql.shuffle.partitions": "96"
+        }
+      },
+      "iterations": [
+        {
+          "iteration": 0,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 58361,
+            "gc_time_ratio_pct": 1.347,
+            "jvm_gc_time_ms": 786,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              77,
+              78,
+              79
+            ],
+            "shuffle_local_bytes_read": 6627,
+            "shuffle_read_bytes": 13244,
+            "shuffle_remote_bytes_read": 6617,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 13244,
+            "stage_count": 3,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 79,
+              "task_duration_ms": {
+                "count": 96,
+                "max_ms": 76.0,
+                "max_to_median_ratio": 3.62,
+                "min_ms": 9.0,
+                "p50_ms": 21.0,
+                "p95_ms": 54.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 136,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 77,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 148.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 148.0,
+                  "p50_ms": 148.0,
+                  "p95_ms": 148.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 57461,
+                "gc_time_ratio_pct": 1.368,
+                "jvm_gc_time_ms": 786,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 13244,
+                "stage_id": 78,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 7384.0,
+                  "max_to_median_ratio": 1.01,
+                  "min_ms": 6685.0,
+                  "p50_ms": 7278.0,
+                  "p95_ms": 7384.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 764,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 6627,
+                "shuffle_read_bytes": 13244,
+                "shuffle_remote_bytes_read": 6617,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 79,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 76.0,
+                  "max_to_median_ratio": 3.62,
+                  "min_ms": 9.0,
+                  "p50_ms": 21.0,
+                  "p95_ms": 54.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 76.0,
+            "task_duration_p50_ms": 21.0,
+            "task_duration_p95_ms": 54.0,
+            "task_max_to_median_ratio": 3.62,
+            "whole_job_task_duration_ms": {
+              "count": 105,
+              "max_ms": 7384.0,
+              "max_to_median_ratio": 335.64,
+              "min_ms": 9.0,
+              "p50_ms": 22.0,
+              "p95_ms": 7226.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 8.081888
+        },
+        {
+          "iteration": 1,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 58064,
+            "gc_time_ratio_pct": 1.261,
+            "jvm_gc_time_ms": 732,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              82,
+              83,
+              84
+            ],
+            "shuffle_local_bytes_read": 6615,
+            "shuffle_read_bytes": 13244,
+            "shuffle_remote_bytes_read": 6629,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 13244,
+            "stage_count": 3,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 84,
+              "task_duration_ms": {
+                "count": 96,
+                "max_ms": 60.0,
+                "max_to_median_ratio": 3.0,
+                "min_ms": 11.0,
+                "p50_ms": 20.0,
+                "p95_ms": 44.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 179,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 82,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 193.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 193.0,
+                  "p50_ms": 193.0,
+                  "p95_ms": 193.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 57131,
+                "gc_time_ratio_pct": 1.281,
+                "jvm_gc_time_ms": 732,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 13244,
+                "stage_id": 83,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 7310.0,
+                  "max_to_median_ratio": 1.02,
+                  "min_ms": 6823.0,
+                  "p50_ms": 7187.0,
+                  "p95_ms": 7310.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 754,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 6615,
+                "shuffle_read_bytes": 13244,
+                "shuffle_remote_bytes_read": 6629,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 84,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 60.0,
+                  "max_to_median_ratio": 3.0,
+                  "min_ms": 11.0,
+                  "p50_ms": 20.0,
+                  "p95_ms": 44.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 60.0,
+            "task_duration_p50_ms": 20.0,
+            "task_duration_p95_ms": 44.0,
+            "task_max_to_median_ratio": 3.0,
+            "whole_job_task_duration_ms": {
+              "count": 105,
+              "max_ms": 7310.0,
+              "max_to_median_ratio": 332.27,
+              "min_ms": 11.0,
+              "p50_ms": 22.0,
+              "p95_ms": 7161.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 8.052776
+        },
+        {
+          "iteration": 2,
+          "metrics": {
+            "disk_bytes_spilled": 0,
+            "executor_run_time_ms": 60409,
+            "gc_time_ratio_pct": 1.278,
+            "jvm_gc_time_ms": 772,
+            "memory_bytes_spilled": 0,
+            "selected_stage_ids": [
+              87,
+              88,
+              89
+            ],
+            "shuffle_local_bytes_read": 6630,
+            "shuffle_read_bytes": 13244,
+            "shuffle_remote_bytes_read": 6614,
+            "shuffle_remote_bytes_read_to_disk": 0,
+            "shuffle_write_bytes": 13244,
+            "stage_count": 3,
+            "stage_task_skew": {
+              "selection": "largest_shuffle_read_bytes",
+              "stage_id": 89,
+              "task_duration_ms": {
+                "count": 96,
+                "max_ms": 63.0,
+                "max_to_median_ratio": 2.86,
+                "min_ms": 11.0,
+                "p50_ms": 22.0,
+                "p95_ms": 44.0
+              }
+            },
+            "stages": [
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 190,
+                "gc_time_ratio_pct": 2.105,
+                "jvm_gc_time_ms": 4,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 87,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 1,
+                  "max_ms": 203.0,
+                  "max_to_median_ratio": 1.0,
+                  "min_ms": 203.0,
+                  "p50_ms": 203.0,
+                  "p95_ms": 203.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 59514,
+                "gc_time_ratio_pct": 1.29,
+                "jvm_gc_time_ms": 768,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 8,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_read_bytes": 0,
+                "shuffle_remote_bytes_read": 0,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 13244,
+                "stage_id": 88,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 8,
+                  "max_ms": 7632.0,
+                  "max_to_median_ratio": 1.02,
+                  "min_ms": 7239.0,
+                  "p50_ms": 7462.5,
+                  "p95_ms": 7632.0
+                }
+              },
+              {
+                "attempt_id": 0,
+                "disk_bytes_spilled": 0,
+                "executor_run_time_ms": 705,
+                "gc_time_ratio_pct": 0.0,
+                "jvm_gc_time_ms": 0,
+                "memory_bytes_spilled": 0,
+                "name": "collect at /tmp/26d5c8ab25f3412ab1515961db382dd0/benchmark_skew.py:513",
+                "num_tasks": 96,
+                "shuffle_local_bytes_read": 6630,
+                "shuffle_read_bytes": 13244,
+                "shuffle_remote_bytes_read": 6614,
+                "shuffle_remote_bytes_read_to_disk": 0,
+                "shuffle_write_bytes": 0,
+                "stage_id": 89,
+                "status": "COMPLETE",
+                "task_duration_ms": {
+                  "count": 96,
+                  "max_ms": 63.0,
+                  "max_to_median_ratio": 2.86,
+                  "min_ms": 11.0,
+                  "p50_ms": 22.0,
+                  "p95_ms": 44.0
+                }
+              }
+            ],
+            "task_duration_max_ms": 63.0,
+            "task_duration_p50_ms": 22.0,
+            "task_duration_p95_ms": 44.0,
+            "task_max_to_median_ratio": 2.86,
+            "whole_job_task_duration_ms": {
+              "count": 105,
+              "max_ms": 7632.0,
+              "max_to_median_ratio": 331.83,
+              "min_ms": 11.0,
+              "p50_ms": 23.0,
+              "p95_ms": 7393.0
+            }
+          },
+          "result": {
+            "group_row_count": 10,
+            "result_row_count": 20000000,
+            "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+            "total_gross_revenue": "16499296650.00",
+            "total_margin": "7946603192.2550",
+            "total_net_revenue": "14438078840.4550",
+            "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+          },
+          "wall_clock_seconds": 8.384142
+        }
+      ],
+      "summary": {
+        "disk_bytes_spilled_median": 0.0,
+        "elapsed_seconds_median": 8.081888,
+        "elapsed_seconds_p95": 8.384142,
+        "gc_time_ratio_pct_median": 1.278,
+        "iterations": 3,
+        "jvm_gc_time_ms_median": 772.0,
+        "memory_bytes_spilled_median": 0.0,
+        "result_row_count": 20000000,
+        "row_checksum_sha256": "983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b",
+        "shuffle_local_bytes_read_median": 6627.0,
+        "shuffle_read_bytes_median": 13244.0,
+        "shuffle_remote_bytes_read_median": 6617.0,
+        "shuffle_write_bytes_median": 13244.0,
+        "task_duration_max_ms_median": 63.0,
+        "task_duration_p50_ms_median": 21.0,
+        "task_duration_p95_ms_median": 44.0,
+        "task_max_to_median_ratio_median": 3.0,
+        "total_revenue_checksum_sha256": "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de"
+      }
+    }
+  }
+}
