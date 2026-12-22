@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1146,6 +1147,54 @@ def test_docs_and_wrapper_contracts() -> None:
     assert "roles/storage.objectAdmin" in readme
 
 
+def _powershell_exe() -> str | None:
+    if sys.platform != "win32":
+        return None
+    return shutil.which("powershell.exe") or shutil.which("powershell")
+
+
+@pytest.mark.skipif(_powershell_exe() is None, reason="Windows PowerShell 5.1 unavailable")
+def test_wrapper_powershell51_parse_and_dry_run() -> None:
+    powershell = _powershell_exe()
+    assert powershell is not None
+    wrapper_path = (LAB_DIR / "run_dataproc_bench.ps1").resolve()
+    path_literal = str(wrapper_path).replace("'", "''")
+    parse_script = (
+        "$errors = $null; $tokens = $null; "
+        f"[void][System.Management.Automation.Language.Parser]::ParseFile('{path_literal}', "
+        "[ref]$tokens, [ref]$errors); "
+        "if ($errors -and $errors.Count -gt 0) { "
+        "$errors | ForEach-Object { Write-Output $_.Message }; exit 1 }; "
+        "Write-Output 'PARSE_OK'; exit 0"
+    )
+    parsed = subprocess.run(
+        [powershell, "-NoProfile", "-NonInteractive", "-Command", parse_script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert parsed.returncode == 0, parsed.stdout + parsed.stderr
+    assert "PARSE_OK" in parsed.stdout
+
+    dry_run = subprocess.run(
+        [
+            powershell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(wrapper_path),
+            "-DryRun",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dry_run.returncode == 0, dry_run.stdout + dry_run.stderr
+    assert "DRY RUN" in dry_run.stdout
+
+
 def test_committed_v11_files_have_zero_real_identifiers_or_local_paths() -> None:
     v11_files = [
         TF_DIR / "versions.tf",
@@ -1453,6 +1502,7 @@ def test_metrics_collector_explicit_skew_stage_selection_and_stage_override() ->
 def test_metrics_collector_task_stats_and_gc_math() -> None:
     empty = metrics_collector.compute_task_duration_summary([])
     assert empty["count"] == 0 and empty["p50_ms"] is None
+    assert empty["max_to_median_ratio"] is None
     summary = metrics_collector.compute_task_duration_summary([100, 100, 1000, 100, 100])
     assert summary["count"] == 5
     assert summary["p50_ms"] == 100.0
@@ -1461,6 +1511,48 @@ def test_metrics_collector_task_stats_and_gc_math() -> None:
     assert summary["max_to_median_ratio"] == 10.0
     assert metrics_collector.compute_gc_ratio_pct(250, 1000) == 25.0
     assert metrics_collector.compute_gc_ratio_pct(250, 0) == 0.0
+
+
+def test_metrics_collector_sub_millisecond_task_duration_ratio_is_never_none() -> None:
+    all_zero = metrics_collector.compute_task_duration_summary([0, 0, 0])
+    assert all_zero["count"] == 3
+    assert all_zero["p50_ms"] == 0.0
+    assert all_zero["max_to_median_ratio"] == 1.0
+
+    sparse = metrics_collector.compute_task_duration_summary([0, 0, 5])
+    assert sparse["count"] == 3
+    assert sparse["p50_ms"] == 0.0
+    assert sparse["max_ms"] == 5.0
+    assert sparse["max_to_median_ratio"] == 5.0
+
+    # summarize_strategy_runs must not crash on float(None) for such stages.
+    runs = [
+        {
+            "iteration": 0,
+            "wall_clock_seconds": 1.0,
+            "metrics": {
+                "shuffle_read_bytes": 1,
+                "shuffle_remote_bytes_read": 1,
+                "shuffle_local_bytes_read": 0,
+                "shuffle_write_bytes": 1,
+                "memory_bytes_spilled": 0,
+                "disk_bytes_spilled": 0,
+                "jvm_gc_time_ms": 0,
+                "gc_time_ratio_pct": 0.0,
+                "task_duration_p50_ms": all_zero["p50_ms"],
+                "task_duration_p95_ms": all_zero["p95_ms"],
+                "task_duration_max_ms": all_zero["max_ms"],
+                "task_max_to_median_ratio": all_zero["max_to_median_ratio"],
+            },
+            "result": {
+                "result_row_count": 1,
+                "total_revenue_checksum_sha256": HEX64_A,
+                "row_checksum_sha256": HEX64_B,
+            },
+        }
+    ]
+    summarized = benchmark_skew.summarize_strategy_runs(runs)
+    assert summarized["task_max_to_median_ratio_median"] == 1.0
 
 
 def test_metrics_collector_live_rest_collection_with_fake_http() -> None:
@@ -1472,8 +1564,10 @@ def test_metrics_collector_live_rest_collection_with_fake_http() -> None:
         assert timeout == 5.0
         if url.endswith("/api/v1/applications/app-20261222-0001/stages"):
             return json.dumps({"stages": stages})
-        match = re.search(r"/stages/(\d+)/(\d+)/taskList$", url)
+        match = re.search(r"/stages/(\d+)/(\d+)/taskList(\?.*)?$", url)
         assert match is not None, url
+        query = match.group(3) or ""
+        assert query.startswith("?offset=0&length="), url
         stage_id = int(match.group(1))
         return json.dumps({"tasks": tasks[stage_id]})
 
@@ -1485,12 +1579,57 @@ def test_metrics_collector_live_rest_collection_with_fake_http() -> None:
     )
     assert requested == [
         "http://localhost:4040/api/v1/applications/app-20261222-0001/stages",
-        "http://localhost:4040/api/v1/applications/app-20261222-0001/stages/0/0/taskList",
-        "http://localhost:4040/api/v1/applications/app-20261222-0001/stages/1/0/taskList",
+        "http://localhost:4040/api/v1/applications/app-20261222-0001/stages/0/0/taskList?offset=0&length=10000",
+        "http://localhost:4040/api/v1/applications/app-20261222-0001/stages/1/0/taskList?offset=0&length=10000",
     ]
     assert metrics["shuffle_read_bytes"] == 130240
     assert metrics["stage_task_skew"]["stage_id"] == 1
     assert metrics["task_max_to_median_ratio"] == 4.5
+
+
+def test_metrics_collector_skips_tasklist_for_skipped_stage_and_paginates_large_stages() -> None:
+    stages = [
+        {
+            "status": "SKIPPED",
+            "stageId": 4,
+            "attemptId": 1,
+            "numTasks": 12,
+            "name": "aqe skipped stage",
+        },
+        {
+            "status": "COMPLETE",
+            "stageId": 5,
+            "attemptId": 0,
+            "numTasks": 25000,
+            "name": "large stage",
+        },
+    ]
+    requested: list[str] = []
+
+    def fake_http_get(url: str, timeout: float) -> Any:
+        requested.append(url)
+        if url.endswith("/stages"):
+            return json.dumps({"stages": stages})
+        return json.dumps(
+            {"tasks": [_task(0, status="SUCCESS", duration=100, remote=8, local=2, write=4)]}
+        )
+
+    metrics = metrics_collector.collect_live_job_metrics(
+        "http://localhost:4040",
+        "app-skip-1",
+        timeout=3.0,
+        http_get=fake_http_get,
+    )
+    assert requested == [
+        "http://localhost:4040/api/v1/applications/app-skip-1/stages",
+        "http://localhost:4040/api/v1/applications/app-skip-1/stages/5/0/taskList?offset=0&length=50000",
+    ]
+    assert metrics["stage_count"] == 2
+    skipped = metrics["stages"][0]
+    assert skipped["stage_id"] == 4
+    assert skipped["status"] == "SKIPPED"
+    assert skipped["task_duration_ms"]["count"] == 0
+    assert metrics["task_duration_max_ms"] == 100.0
 
 
 def test_metrics_collector_excludes_failed_task_bytes_and_accepts_finished() -> None:
@@ -1777,12 +1916,12 @@ class _FakeStatusTracker:
 
 class _FakeSparkContext:
     """Mirrors real PySpark 3.5: setJobGroup returns None (not a context
-    manager) and there is no clearJobGroup method; job-group state is
-    cleared via removeLocalProperty on the spark.jobGroup.* keys."""
+    manager), there is no Python clearJobGroup or removeLocalProperty, and
+    job-group local properties are cleared via setLocalProperty(key, None)."""
 
     def __init__(self) -> None:
         self.groups: list[tuple[str, str, bool]] = []
-        self.removed_properties: list[str] = []
+        self.local_properties: list[tuple[str, Any]] = []
         self.uiWebUrl = "http://master-node:4040"
         self.applicationId = "app-test-1"
 
@@ -1792,11 +1931,18 @@ class _FakeSparkContext:
         self.groups.append((group, description, interruptOnCancel))
         return None
 
-    def removeLocalProperty(self, key: str) -> None:
-        self.removed_properties.append(key)
+    def setLocalProperty(self, key: str, value: Any) -> None:
+        self.local_properties.append((key, value))
 
     def statusTracker(self) -> _FakeStatusTracker:
         return _FakeStatusTracker()
+
+
+def test_fake_spark_context_mirrors_real_pyspark_35_surface() -> None:
+    context = _FakeSparkContext()
+    assert not hasattr(context, "clearJobGroup")
+    assert not hasattr(context, "removeLocalProperty")
+    assert hasattr(context, "setLocalProperty")
 
 
 class _FakeCatalog:
@@ -1886,10 +2032,10 @@ def test_run_timed_iteration_job_group_and_rest_fallback(
             False,
         )
     ]
-    assert spark.sparkContext.removed_properties == [
-        "spark.jobGroup.id",
-        "spark.jobGroup.description",
-        "spark.jobGroup.interruptOnCancel",
+    assert spark.sparkContext.local_properties == [
+        ("spark.jobGroup.id", None),
+        ("spark.jobGroup.description", None),
+        ("spark.jobGroup.interruptOnCancel", None),
     ]
     assert seen_urls[0].startswith("http://master-node:4040")
     assert seen_urls[-1] == "http://localhost:4040"

@@ -150,7 +150,14 @@ def compute_task_duration_summary(durations_ms: Iterable[float | int]) -> dict[s
     median = float(statistics.median(values))
     p95_index = max(1, math.ceil(0.95 * len(values))) - 1
     maximum = values[-1]
-    ratio = round(maximum / median, 2) if median > 0 else None
+    if median > 0:
+        ratio = round(maximum / median, 2)
+    elif maximum == 0.0:
+        ratio = 1.0
+    else:
+        # Sub-millisecond stages report median 0 ms: use a 1 ms floor so the
+        # ratio stays a finite positive number instead of None.
+        ratio = round(maximum / 1.0, 2)
     return {
         "count": len(values),
         "p50_ms": round(median, 3),
@@ -449,9 +456,16 @@ def collect_live_job_metrics(
     for stage in selected:
         stage_id = _as_int(stage.get("stageId"), field="stageId")
         attempt_id = _as_int(stage.get("attemptId", 0), field="attemptId")
+        if str(stage.get("status", "")).upper() == "SKIPPED":
+            # AQE can skip whole stages; Spark REST returns 404 for their
+            # taskList, and there are no tasks to aggregate.
+            tasks_by_stage[(stage_id, attempt_id)] = []
+            continue
+        num_tasks = _optional_int(stage, "numTasks") or 0
+        length = max(10000, num_tasks * 2)
         tasks_url = (
             f"{base}/api/v1/applications/{app}/stages/"
-            f"{stage_id}/{attempt_id}/taskList"
+            f"{stage_id}/{attempt_id}/taskList?offset=0&length={length}"
         )
         tasks_by_stage[(stage_id, attempt_id)] = parse_task_list(getter(tasks_url, timeout))
     return aggregate_job_metrics(

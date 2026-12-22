@@ -395,34 +395,43 @@ finally {
                 $stagingBucket = "$ProjectId-df-v11-dataproc-bench"
             }
             Write-Step "Verifying cluster and bucket absence"
-            $clusterOutput = & $GcloudExe dataproc clusters describe $clusterName --project=$ProjectId --region=$region 2>&1
-            $clusterRc = $LASTEXITCODE
-            $clusterText = ($clusterOutput | Out-String)
-            if ($clusterRc -eq 0) {
-                $cleanupFailure = "Cluster $clusterName still exists after destroy."
-                Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
-                Write-Host $clusterText
-            } elseif ($clusterText -match "NOT_FOUND|404|does not exist") {
-                Write-Host "[v11-dataproc] Verified cluster absent: $clusterName"
-            } else {
-                $cleanupFailure = "Cluster $clusterName absence could not be verified (gcloud exit $clusterRc, no NOT_FOUND/404 marker)."
-                Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
-                Write-Host $clusterText
-            }
+            # Expected NOT_FOUND/404 stderr must not throw a terminating
+            # NativeCommandError under $ErrorActionPreference = "Stop"; run
+            # both describe calls with Continue, then restore in finally.
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                $clusterOutput = & $GcloudExe dataproc clusters describe $clusterName --project=$ProjectId --region=$region 2>&1
+                $clusterRc = $LASTEXITCODE
+                $clusterText = ($clusterOutput | Out-String)
+                if ($clusterRc -eq 0) {
+                    $cleanupFailure = "Cluster $clusterName still exists after destroy."
+                    Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
+                    Write-Host $clusterText
+                } elseif ($clusterText -match "NOT_FOUND|404|does not exist") {
+                    Write-Host "[v11-dataproc] Verified cluster absent: $clusterName"
+                } else {
+                    $cleanupFailure = "Cluster $clusterName absence could not be verified (gcloud exit $clusterRc, no NOT_FOUND/404 marker)."
+                    Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
+                    Write-Host $clusterText
+                }
 
-            $bucketOutput = & $GcloudExe storage buckets describe "gs://$stagingBucket" --project=$ProjectId 2>&1
-            $bucketRc = $LASTEXITCODE
-            $bucketText = ($bucketOutput | Out-String)
-            if ($bucketRc -eq 0) {
-                $cleanupFailure = "Bucket gs://$stagingBucket still exists after destroy."
-                Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
-                Write-Host $bucketText
-            } elseif ($bucketText -match "NOT_FOUND|404|does not exist") {
-                Write-Host "[v11-dataproc] Verified bucket absent: gs://$stagingBucket"
-            } else {
-                $cleanupFailure = "Bucket gs://$stagingBucket absence could not be verified (gcloud exit $bucketRc, no NOT_FOUND/404 marker)."
-                Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
-                Write-Host $bucketText
+                $bucketOutput = & $GcloudExe storage buckets describe "gs://$stagingBucket" --project=$ProjectId 2>&1
+                $bucketRc = $LASTEXITCODE
+                $bucketText = ($bucketOutput | Out-String)
+                if ($bucketRc -eq 0) {
+                    $cleanupFailure = "Bucket gs://$stagingBucket still exists after destroy."
+                    Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
+                    Write-Host $bucketText
+                } elseif ($bucketText -match "NOT_FOUND|404|does not exist") {
+                    Write-Host "[v11-dataproc] Verified bucket absent: gs://$stagingBucket"
+                } else {
+                    $cleanupFailure = "Bucket gs://$stagingBucket absence could not be verified (gcloud exit $bucketRc, no NOT_FOUND/404 marker)."
+                    Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
+                    Write-Host $bucketText
+                }
+            } finally {
+                $ErrorActionPreference = $prevEap
             }
         }
         catch {
