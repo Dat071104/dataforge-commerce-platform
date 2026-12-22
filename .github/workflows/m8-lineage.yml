@@ -1,4 +1,4 @@
-name: M8 CI Fixture Lineage
+name: Lineage Fixture CI (OpenLineage + Marquez)
 
 permissions:
   contents: read
