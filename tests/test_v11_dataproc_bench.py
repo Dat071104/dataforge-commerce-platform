@@ -1105,10 +1105,10 @@ def test_terraform_static_guardrails() -> None:
 
 def test_docs_and_wrapper_contracts() -> None:
     doc = DOC_PATH.read_text(encoding="utf-8")
-    assert "STATUS: LIVE_ATTEMPTS_FAILED_TEARDOWN_VERIFIED_RERUN_PENDING" in doc
+    assert "STATUS: LIVE_COMPLETE_TEARDOWN_VERIFIED" in doc
     assert "Live attempts on 2026-12-22" in doc
     assert "NOT_FOUND" in doc
-    assert doc.count("PENDING_LIVE_RUN") >= 20
+    assert "PENDING_LIVE_RUN" not in doc
     assert "docs/perf/spark_skew_and_tuning.md" in doc
     assert "local[4]" in doc
     assert "remote" in doc.lower() and "GC" in doc and "FinOps" in doc
@@ -1117,6 +1117,34 @@ def test_docs_and_wrapper_contracts() -> None:
     assert "$1-$2" in doc or "~$1-$2" in doc or "~$1-$2" in doc
     assert "v11_check_dataproc_plan.py" in doc
     assert "run_dataproc_bench.ps1" in doc
+    assert "../evidence/v11/dataproc_skew_receipt.json" in doc
+    assert "5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de" in doc
+    assert "20,000,000" in doc
+
+    receipt_path = REPO_ROOT / "docs" / "evidence" / "v11" / "dataproc_skew_receipt.json"
+    assert receipt_path.is_file()
+    receipt_text = receipt_path.read_text(encoding="utf-8")
+    receipt = json.loads(receipt_text)
+    assert report_renderer.validate_receipt(receipt) == []
+    assert receipt["status"] == "COMPLETE"
+    assert receipt["protocol"]["parity"] == "PASS"
+    assert receipt["protocol"]["parity_checks"]["result_row_count"] == 20_000_000
+    assert set(report_renderer.REQUIRED_STRATEGIES).issubset(receipt["strategies"])
+    for name in report_renderer.REQUIRED_STRATEGIES:
+        assert len(receipt["strategies"][name]["iterations"]) == 3
+    assert receipt["environment"]["project_id"] == "gcp-project-redacted"
+    assert "gcp-project-redacted" in receipt_text
+    assert "<" not in receipt["environment"]["project_id"]
+    assert not re.search(
+        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", receipt_text
+    ), "email-like literal in sanitized receipt"
+    assert not re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", receipt_text), "IPv4-like literal"
+    assert not re.search(r"\b[A-Za-z]:\\", receipt_text), "drive path in sanitized receipt"
+    assert ".internal" not in receipt_text, "internal hostname in sanitized receipt"
+    assert "iam.gserviceaccount.com" not in receipt_text
+    assert not re.search(r"dataforge-[a-z0-9-]*lab[a-z0-9-]*", receipt_text)
+    assert receipt["finops"]["usd_per_minute"] > 0
+    assert receipt["finops"]["usd_per_run"] > 0
 
     wrapper = (LAB_DIR / "run_dataproc_bench.ps1").read_text(encoding="utf-8")
     assert "param(" in wrapper
