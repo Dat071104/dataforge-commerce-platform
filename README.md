@@ -2,7 +2,7 @@
 
 **Production-grade commerce & weather data platform on Google Cloud** — keyless Terraform/WIF, BigQuery, dbt, Airflow, Spark, Debezium/Kafka CDC, Power BI, FinOps and data contracts.
 
-**Verified highlights:** 15 dbt unit + 142 data tests PASS · 24/24 Power BI Desktop DAX gold controls (delta 0) · 20.2M-row BigQuery and Spark benchmarks · 21-event OpenLineage CI fixture.
+**Verified highlights:** 17 dbt unit + 142 data tests PASS · 24/24 Power BI Desktop DAX gold controls (delta 0) · 20.2M-row BigQuery and Spark benchmarks · 21-event OpenLineage CI fixture.
 
 ```mermaid
 flowchart LR
@@ -13,7 +13,6 @@ flowchart LR
     BRZ --> DBT
     DBT --> MART[fct_order_line / mart_sales_weather_daily]
     MART --> DQ[dq_gates_shadow -> wap_publish]
-    DQ --> PBI[Power BI semantic model]
   end
 
   subgraph CDC["Streaming CDC lab — labs/streaming_cdc (CI integration)"]
@@ -25,20 +24,24 @@ flowchart LR
     OL[OpenLineage -> Marquez]
   end
 
-  WIF["Terraform + keyless GitHub OIDC WIF"] -->|scoped service-account tokens| DBT
-  WIF -->|scoped service-account tokens| WX
-  BRZ -.-> DBZ
+  subgraph CI["GitHub Actions CI/CD — week9-* workflows"]
+    direction LR
+    WIF["Terraform + keyless GitHub OIDC WIF"] -->|scoped SA tokens| CIJOB["week9-* BigQuery / dbt / catalog jobs"]
+  end
+
+  DQ -.-> PBI[Power BI semantic model]
+  BRZ -.->|PostgreSQL WAL| DBZ
 ```
 
-Daily DAG task names come from [dags/dataforge_daily_platform.py](dags/dataforge_daily_platform.py); CDC query names come from [labs/streaming_cdc/stream.py](labs/streaming_cdc/stream.py). The CDC path is a local/CI integration lab, and the lineage capture is a CI fixture, not live production lineage.
+Daily DAG task names come from [dags/dataforge_daily_platform.py](dags/dataforge_daily_platform.py); CDC query names come from [labs/streaming_cdc/stream.py](labs/streaming_cdc/stream.py). In live mode the scheduled daily DAG runs on the Airflow VM using the VM-attached service account (GCE metadata server), whereas keyless GitHub OIDC WIF is used solely by the `week9-*` GitHub Actions workflows. The Power BI semantic model is a downstream consumer of `wap_publish` (manual Desktop import, not a DAG task). The CDC path is a local/CI integration lab, and the lineage capture is a CI fixture, not live production lineage.
 
 ## Verified Production & Benchmark Highlights
 
 | Capability | Measured result | Evidence |
 |---|---|---|
-| **BigQuery partitioning & clustering** | 20.2M rows / 9.73 GB (`us-central1`): point lookup **925 → 10 MiB (−98.9%, 706 → 111 ms)**; 14-day dimension join **3,041 → 96 MiB (−96.8%, 993 → 334 ms)**; product filter **79 → 71 MiB (−10.1%)**; dbt `insert_overwrite` 3-day window vs full refresh **4,458 → 72 MiB (−98.4%)**, **871,708 → 11,965 slot-ms** | [Benchmark report](docs/perf/bigquery_partition_cluster.md) · [Results JSON](docs/evidence/m6/bigquery_partition_cluster_results.json) |
-| **Spark skew & tuning** | 20.22M rows on GCP `n2-standard-8` (top-1 product 15.83%, 5,454x max/median skew): AQE reduces join-stage task skew **24.77x → 2.10x** (**12.760 s → 11.755 s** median, 5 runs); broadcast join cuts runtime **12.760 s → 7.45 s** and shuffle read **180.6 MB → ~60 KB** (1.01x skew) | [Benchmark report](docs/perf/spark_skew_and_tuning.md) · [Receipt JSON](docs/evidence/m6/spark_depth_receipt.json) |
-| **Dimensional warehouse, SCD2 & CDC replay** | **15 dbt unit tests + 142 data tests PASS**; `dim_customer` SCD Type 2 with Debezium/Kafka replay deduplication (`silver_orders_cdc`, `customer_scd2_cdc`) covered by **11 CI integration tests PASS** | [Tests receipt](docs/evidence/m3/tests_receipt.json) · [Streaming lab](docs/week8/streaming_labs.md) · [CI run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/48627346950) (CI fixture) |
+| **BigQuery partitioning & clustering** | 20.2M rows / 9.73 GB (`us-central1`): point lookup **925 → 10 MiB (−98.9%, 706 → 111 ms)**; 14-day dimension join **3,041 → 96 MiB (−96.8%, 993 → 334 ms)**; product filter (partitioned → partitioned+clustered) **79 → 71 MiB (−10.1%)**; dbt `insert_overwrite` 3-day window vs full refresh **4,459 → 72 MiB (−98.4%)**, **871,708 → 11,965 slot-ms** | [Benchmark report](docs/perf/bigquery_partition_cluster.md) · [Results JSON](docs/evidence/m6/bigquery_partition_cluster_results.json) |
+| **Spark skew & tuning** | 20.22M rows on GCP `n2-standard-8` (top-1 product 15.83%, 5,454x max/median skew): AQE reduces join-stage task skew **24.77x → 2.10x** (**12.760 s → 11.755 s** median, 5 runs); broadcast (+AQE) cuts runtime **12.760 s → 7.45 s** (isolated broadcast without AQE: **7.89 s**) and shuffle read **180.6 MB → ~60 KB** (1.01x skew) | [Benchmark report](docs/perf/spark_skew_and_tuning.md) · [Receipt JSON](docs/evidence/m6/spark_depth_receipt.json) |
+| **Dimensional warehouse, SCD2 & CDC replay** | **17 dbt unit tests + 142 data tests PASS**; `dim_customer` SCD Type 2 with Debezium/Kafka replay deduplication (`silver_orders_cdc`, `customer_scd2_cdc`) covered by **11 CI integration tests PASS** | [Tests receipt](docs/evidence/m3/tests_receipt.json) · [Follow-up unit receipt](docs/evidence/m3/tests_fix1_inferred_contract.json) · [Streaming lab](docs/week8/streaming_labs.md) · [CI run](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/48627346950) (CI fixture) |
 | **Power BI Desktop & row-level security** | Power BI Desktop **2.161.851.0** refreshed all 15 tables; **24/24 exact DAX gold controls (delta = 0)** for All provinces and `HCM_Province_Viewer`; RLS keeps global inventory at **1,261,195** | [Desktop receipt](docs/evidence/m3/powerbi_h5_desktop_receipt.json) · [Gold controls](docs/evidence/m3/powerbi_gold_controls.json) · real captures below |
 | **Zero-key cloud security & governance** | Keyless GitHub OIDC **WIF** pinned to numeric repository/owner IDs + 4-file workflow allowlist; live STS negative-deny **PASS**; least-privilege SA split (single-permission `bigquery.datasets.create` role vs metadata-read SA); BigQuery **Policy Tags / dynamic data masking** (CI mask `DENIED_BY_POLICY_TAG`); **PII manifest guard (F13)** and **ODCS breaking-change gate (F14)** | [WIF Terraform](cloud/terraform/week9_dataops/wif.tf) · [SA roles](cloud/terraform/week9_dataops/main.tf) · [WIF denial proof](docs/week9/evidence/g-b-resolution-20261118.md) · [PII proof](docs/week9/evidence/g3-g4-pii-proof-20261121.md) · [Fault matrix](docs/week9/evidence/fault_matrix.md) |
 | **Autonomous cloud operations & FinOps** | Scheduled GCP Airflow VM + Cloud Run weather pipeline with **Write-Audit-Publish (WAP)**, shadow/block DQ gates, Cloud Monitoring alerting, and unit-cost tracking (D0/D1 known/proxy subtotal ≈ **$0.555/day**, gross list-price estimates, not invoices). **14-day soak final SLO and teardown closeout pending `[PENDING_D14_SOAK_CLOSEOUT]`** | [Architecture](docs/architecture.md) · [Unit costs](docs/finops/unit_costs.md) · [Cost receipt](docs/evidence/m6/unit_costs.json) |
