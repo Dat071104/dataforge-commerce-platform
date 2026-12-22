@@ -193,11 +193,13 @@ def _validate_iteration(run: Any, path: str, errors: list[str]) -> dict[str, Any
             errors.append(f"{result_path}.{key} must be a 64-char lowercase sha256 hex digest")
     if iteration is None or wall is None:
         return None
+    result_map = result if isinstance(result, Mapping) else {}
     return {
-        "result_row_count": (result or {}).get("result_row_count"),
-        "total_revenue_checksum_sha256": (result or {}).get(
+        "result_row_count": result_map.get("result_row_count"),
+        "total_revenue_checksum_sha256": result_map.get(
             "total_revenue_checksum_sha256"
         ),
+        "row_checksum_sha256": result_map.get("row_checksum_sha256"),
     }
 
 
@@ -275,9 +277,17 @@ def validate_receipt(receipt: Any) -> list[str]:
                     "protocol.parity_checks.total_revenue_checksum_sha256 must be a "
                     "64-char lowercase sha256 hex digest"
                 )
+            row_checksum = _require_str(
+                parity_checks, "row_checksum_sha256", "protocol.parity_checks", errors
+            )
+            if row_checksum is not None and _SHA256_RE.fullmatch(row_checksum) is None:
+                errors.append(
+                    "protocol.parity_checks.row_checksum_sha256 must be a "
+                    "64-char lowercase sha256 hex digest"
+                )
 
     strategies = _get(receipt, "strategies", "receipt", errors)
-    observed_results: list[tuple[str, Any, Any]] = []
+    observed_results: list[tuple[str, Any, Any, Any]] = []
     if strategies is not _SENTINEL:
         if not isinstance(strategies, Mapping):
             errors.append("receipt.strategies must be a mapping")
@@ -294,6 +304,7 @@ def validate_receipt(receipt: Any) -> list[str]:
                 if config is not _SENTINEL and (not isinstance(config, Mapping) or not config):
                     errors.append(f"{path}.config must be a non-empty mapping")
                 runs = _get(strategy_receipt, "iterations", path, errors)
+                runs_observed: list[tuple[Any, Any, Any]] = []
                 if runs is not _SENTINEL:
                     if not isinstance(runs, list) or not runs:
                         errors.append(f"{path}.iterations must be a non-empty list")
@@ -306,13 +317,13 @@ def validate_receipt(receipt: Any) -> list[str]:
                         for index, run in enumerate(runs):
                             result = _validate_iteration(run, f"{path}.iterations[{index}]", errors)
                             if result is not None:
-                                observed_results.append(
-                                    (
-                                        name,
-                                        result.get("result_row_count"),
-                                        result.get("total_revenue_checksum_sha256"),
-                                    )
+                                observation = (
+                                    result.get("result_row_count"),
+                                    result.get("total_revenue_checksum_sha256"),
+                                    result.get("row_checksum_sha256"),
                                 )
+                                runs_observed.append(observation)
+                                observed_results.append((name, *observation))
                 summary = _get(strategy_receipt, "summary", path, errors)
                 if summary is not _SENTINEL:
                     summary_iterations = _require_int(
@@ -346,14 +357,39 @@ def validate_receipt(receipt: Any) -> list[str]:
                             f"{path}.summary.total_revenue_checksum_sha256 must be a "
                             "64-char lowercase sha256 hex digest"
                         )
+                    row_checksum = _require_str(
+                        summary, "row_checksum_sha256", f"{path}.summary", errors
+                    )
+                    if row_checksum is not None and _SHA256_RE.fullmatch(row_checksum) is None:
+                        errors.append(
+                            f"{path}.summary.row_checksum_sha256 must be a "
+                            "64-char lowercase sha256 hex digest"
+                        )
+                    if isinstance(summary, Mapping) and runs_observed:
+                        for field_name, index in (
+                            ("result_row_count", 0),
+                            ("total_revenue_checksum_sha256", 1),
+                            ("row_checksum_sha256", 2),
+                        ):
+                            summary_value = summary.get(field_name)
+                            for observation in runs_observed:
+                                if observation[index] != summary_value:
+                                    errors.append(
+                                        f"{path}.summary.{field_name} disagrees with "
+                                        f"strategy iterations"
+                                    )
+                                    break
 
     if observed_results:
         row_counts = {item[1] for item in observed_results}
         checksums = {item[2] for item in observed_results}
+        row_checksums = {item[3] for item in observed_results}
         if len(row_counts) > 1:
             errors.append(f"strategy result_row_count mismatch across runs: {sorted(row_counts)}")
         if len(checksums) > 1:
             errors.append("strategy total_revenue_checksum_sha256 mismatch across runs")
+        if len(row_checksums) > 1:
+            errors.append("strategy row_checksum_sha256 mismatch across runs")
         if isinstance(protocol, Mapping) and isinstance(protocol.get("parity_checks"), Mapping):
             parity_checks = protocol["parity_checks"]
             if parity_checks.get("result_row_count") not in (None, *row_counts):
@@ -364,6 +400,10 @@ def validate_receipt(receipt: Any) -> list[str]:
             ):
                 errors.append(
                     "protocol.parity_checks.total_revenue_checksum_sha256 disagrees with strategies"
+                )
+            if parity_checks.get("row_checksum_sha256") not in (None, *row_checksums):
+                errors.append(
+                    "protocol.parity_checks.row_checksum_sha256 disagrees with strategies"
                 )
 
     finops = _get(receipt, "finops", "receipt", errors)

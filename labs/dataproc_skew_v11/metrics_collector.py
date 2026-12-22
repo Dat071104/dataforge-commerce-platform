@@ -17,7 +17,9 @@ import urllib.request
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-_SUCCESS_TASK_STATUSES = frozenset({"SUCCESS", "SUCCEEDED", "COMPLETE", "COMPLETED"})
+_SUCCESS_TASK_STATUSES = frozenset(
+    {"SUCCESS", "SUCCEEDED", "COMPLETE", "COMPLETED", "FINISHED"}
+)
 
 
 class MetricsCollectorError(RuntimeError):
@@ -113,14 +115,20 @@ def _task_duration_ms(task: Mapping[str, Any]) -> int | None:
     return None
 
 
+def _is_successful_task(task: Mapping[str, Any]) -> bool:
+    """Return True unless the task status explicitly marks failure/abort."""
+    status_raw = task.get("status")
+    if status_raw is None:
+        return True
+    status = str(status_raw).strip().upper()
+    return not status or status in _SUCCESS_TASK_STATUSES
+
+
 def _successful_task_durations(tasks: Sequence[Mapping[str, Any]]) -> list[float]:
     durations: list[float] = []
     for task in tasks:
-        status_raw = task.get("status")
-        if status_raw is not None:
-            status = str(status_raw).strip().upper()
-            if status and status not in _SUCCESS_TASK_STATUSES:
-                continue
+        if not _is_successful_task(task):
+            continue
         duration = _task_duration_ms(task)
         if duration is not None and duration >= 0:
             durations.append(float(duration))
@@ -177,41 +185,44 @@ def summarize_stage(
 ) -> dict[str, Any]:
     """Summarize one Spark stage using stage metrics and task-level fallback."""
     task_rows = [dict(task) for task in (tasks or [])]
+    # Task-level byte/spill/GC fallback sums exclude FAILED/KILLED attempts,
+    # consistent with the duration summary below.
+    successful_task_rows = [task for task in task_rows if _is_successful_task(task)]
     stage_id = _as_int(stage.get("stageId"), field="stageId")
     attempt_id = _as_int(stage.get("attemptId", 0), field="attemptId")
     name = str(stage.get("name", ""))
     status = str(stage.get("status", ""))
 
     task_remote = _sum_task_field(
-        task_rows,
+        successful_task_rows,
         lambda task: _optional_int(_shuffle_read(task), "remoteBytesRead"),
     )
     task_local = _sum_task_field(
-        task_rows,
+        successful_task_rows,
         lambda task: _optional_int(_shuffle_read(task), "localBytesRead"),
     )
     task_remote_to_disk = _sum_task_field(
-        task_rows,
+        successful_task_rows,
         lambda task: _optional_int(_shuffle_read(task), "remoteBytesReadToDisk"),
     )
     task_write = _sum_task_field(
-        task_rows,
+        successful_task_rows,
         lambda task: _optional_int(_shuffle_write(task), "bytesWritten"),
     )
     task_memory_spill = _sum_task_field(
-        task_rows,
+        successful_task_rows,
         lambda task: _optional_int(_task_metrics(task), "memoryBytesSpilled"),
     )
     task_disk_spill = _sum_task_field(
-        task_rows,
+        successful_task_rows,
         lambda task: _optional_int(_task_metrics(task), "diskBytesSpilled"),
     )
     task_gc = _sum_task_field(
-        task_rows,
+        successful_task_rows,
         lambda task: _optional_int(_task_metrics(task), "jvmGcTime"),
     )
     task_executor_run = _sum_task_field(
-        task_rows,
+        successful_task_rows,
         lambda task: _optional_int(_task_metrics(task), "executorRunTime"),
     )
 

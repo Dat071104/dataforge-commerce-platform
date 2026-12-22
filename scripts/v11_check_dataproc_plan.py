@@ -57,6 +57,10 @@ FORBIDDEN_IAM_ROLES = frozenset(
 )
 DESTRUCTIVE_ACTIONS = frozenset({"delete", "forget", "removed"})
 ALLOWED_ACTIONS = frozenset({"create", "no-op"})
+REQUIRED_REGION = "us-central1"
+REQUIRED_BOOT_DISK_TYPE = "pd-standard"
+MIN_BOOT_DISK_SIZE_GB = 50
+MAX_BOOT_DISK_SIZE_GB = 200
 MAX_IDLE_DELETE_TTL_SECONDS = 3600
 MAX_AUTO_DELETE_TTL_SECONDS = 7200
 MAX_PRIMARY_WORKERS = 4
@@ -207,6 +211,25 @@ def _config_references_sa(plan_doc: Mapping[str, Any], address: str, attr: str) 
     )
 
 
+def _config_references_bucket(plan_doc: Mapping[str, Any], address: str, attr: str) -> bool:
+    resource = _find_config_resource(plan_doc, address)
+    if resource is None:
+        return False
+    expressions = resource.get("expressions")
+    refs = _find_references(expressions, attr)
+    if not refs:
+        return False
+    allowed_prefixes = (
+        "google_storage_bucket.staging",
+        "google_storage_bucket.bench_staging",
+    )
+    return any(
+        ref == prefix or ref.startswith(prefix + ".")
+        for ref in refs
+        for prefix in allowed_prefixes
+    )
+
+
 def _nested_unknown(change: Mapping[str, Any], chain: Sequence[str]) -> bool:
     node: Any = change.get("after_unknown")
     for key in chain:
@@ -275,6 +298,7 @@ def _validate_iam_member(
     *,
     expected_role: str,
     bucket_name: str | None = None,
+    project_scoped: bool = False,
 ) -> list[str]:
     errors: list[str] = []
     role = after.get("role")
@@ -288,12 +312,20 @@ def _validate_iam_member(
         if bucket_name and bucket != bucket_name:
             errors.append(f"{address} must target only the isolated benchmark bucket {bucket_name!r}")
 
-    if after.get("project") is not None and expected_project:
-        if after.get("project") != expected_project:
+    project = after.get("project")
+    if project_scoped:
+        if not isinstance(project, str) or not project.strip():
+            errors.append(f"{address} must define a non-empty project")
+        elif expected_project and project != expected_project:
             errors.append(
                 f"{address} project must equal the isolated benchmark project "
-                f"{expected_project!r} (got {after.get('project')!r})"
+                f"{expected_project!r} (got {project!r})"
             )
+    elif project is not None and expected_project and project != expected_project:
+        errors.append(
+            f"{address} project must equal the isolated benchmark project "
+            f"{expected_project!r} (got {project!r})"
+        )
 
     member = after.get("member")
     expected_prefix = f"serviceAccount:{REQUIRED_SA_ACCOUNT_ID}@"
@@ -322,9 +354,21 @@ def _validate_iam_member(
 
 
 def _validate_bucket(
-    address: str, after: Mapping[str, Any], change: Mapping[str, Any]
+    address: str,
+    after: Mapping[str, Any],
+    change: Mapping[str, Any],
+    expected_project: str | None = None,
 ) -> tuple[list[str], str | None]:
     errors: list[str] = []
+    project = after.get("project")
+    if not isinstance(project, str) or not project.strip():
+        errors.append(f"{address} must define a non-empty project")
+    else:
+        if expected_project and project != expected_project:
+            errors.append(
+                f"{address} project must equal the isolated benchmark project "
+                f"{expected_project!r} (got {project!r})"
+            )
     name = after.get("name")
     if not isinstance(name, str) or not name:
         errors.append(f"{address} must define an explicit isolated bucket name")
@@ -333,13 +377,24 @@ def _validate_bucket(
         errors.append(
             f"{address} bucket name must end with {REQUIRED_BUCKET_SUFFIX!r} (got {name!r})"
         )
+    elif isinstance(project, str) and project.strip():
+        expected_name = f"{project}{REQUIRED_BUCKET_SUFFIX}"
+        if name != expected_name:
+            errors.append(
+                f"{address} bucket name must equal {expected_name!r} derived from its "
+                f"project (got {name!r})"
+            )
 
     if after.get("uniform_bucket_level_access") is not True:
         errors.append(f"{address} requires uniform_bucket_level_access = true")
     if after.get("force_destroy") is not True:
         errors.append(f"{address} requires force_destroy = true for zero orphaned data")
-    if after.get("public_access_prevention") not in ("enforced", None):
-        errors.append(f"{address} requires public_access_prevention = 'enforced'")
+    pap = after.get("public_access_prevention")
+    pap_unknown = _nested_unknown(change, ("public_access_prevention",))
+    if pap != "enforced" and not (pap is None and pap_unknown):
+        errors.append(
+            f"{address} requires public_access_prevention = 'enforced' (got {pap!r})"
+        )
 
     rules = _blocks(after.get("lifecycle_rule"))
     if not rules:
@@ -405,6 +460,36 @@ def _planned_value(plan_doc: Mapping[str, Any], name: str) -> Any:
     return first
 
 
+def _check_disk_config(
+    address: str, block_name: str, block: Mapping[str, Any], errors: list[str]
+) -> None:
+    disk = _first_block(block, "disk_config")
+    if disk is None:
+        errors.append(
+            f"{address} {block_name} missing disk_config "
+            f"({REQUIRED_BOOT_DISK_TYPE!r} boot disk {MIN_BOOT_DISK_SIZE_GB}.."
+            f"{MAX_BOOT_DISK_SIZE_GB} GiB required)"
+        )
+        return
+    disk_type = disk.get("boot_disk_type")
+    if disk_type != REQUIRED_BOOT_DISK_TYPE:
+        errors.append(
+            f"{address} {block_name}.disk_config.boot_disk_type must be "
+            f"{REQUIRED_BOOT_DISK_TYPE!r} (got {disk_type!r})"
+        )
+    size_raw = disk.get("boot_disk_size_gb")
+    size_gb = _as_int(size_raw)
+    if (
+        size_gb is None
+        or size_gb < MIN_BOOT_DISK_SIZE_GB
+        or size_gb > MAX_BOOT_DISK_SIZE_GB
+    ):
+        errors.append(
+            f"{address} {block_name}.disk_config.boot_disk_size_gb must be between "
+            f"{MIN_BOOT_DISK_SIZE_GB} and {MAX_BOOT_DISK_SIZE_GB} GiB (got {size_raw!r})"
+        )
+
+
 def _validate_cluster(
     address: str,
     after: Mapping[str, Any],
@@ -412,8 +497,20 @@ def _validate_cluster(
     plan_doc: Mapping[str, Any],
     expected_project: str | None,
     expected_sa_email: str | None,
+    bucket_name: str | None = None,
 ) -> list[str]:
     errors: list[str] = []
+    project = after.get("project")
+    if not isinstance(project, str) or not project.strip():
+        errors.append(f"{address} must define a non-empty project")
+    elif expected_project and project != expected_project:
+        errors.append(
+            f"{address} project must equal the isolated benchmark project "
+            f"{expected_project!r} (got {project!r})"
+        )
+    region = after.get("region")
+    if region != REQUIRED_REGION:
+        errors.append(f"{address} region must be {REQUIRED_REGION!r} (got {region!r})")
     name = after.get("name")
     if not isinstance(name, str) or REQUIRED_CLUSTER_PATTERN.fullmatch(name) is None:
         errors.append(
@@ -425,10 +522,39 @@ def _validate_cluster(
     if cluster_config is None:
         return [*errors, f"{address} missing cluster_config block"]
 
+    staging_bucket = cluster_config.get("staging_bucket")
+    if isinstance(staging_bucket, str) and staging_bucket:
+        if bucket_name is None or staging_bucket != bucket_name:
+            errors.append(
+                f"{address} cluster_config.staging_bucket must equal the planned "
+                f"isolated benchmark bucket {bucket_name!r} (got {staging_bucket!r})"
+            )
+    elif staging_bucket is None:
+        staging_unknown = _nested_unknown(
+            change, ("cluster_config", "staging_bucket")
+        ) or _config_references_bucket(plan_doc, address, "staging_bucket")
+        if not staging_unknown:
+            errors.append(
+                f"{address} cluster_config.staging_bucket must reference the planned "
+                "isolated benchmark bucket"
+            )
+    else:
+        errors.append(
+            f"{address} cluster_config.staging_bucket must equal the planned "
+            f"isolated benchmark bucket {bucket_name!r} (got {staging_bucket!r})"
+        )
+
     gce = _first_block(cluster_config, "gce_cluster_config")
     if gce is None:
         errors.append(f"{address} missing cluster_config.gce_cluster_config")
     else:
+        zone = gce.get("zone")
+        if zone is not None and zone != "":
+            if not isinstance(zone, str) or not zone.startswith(f"{REQUIRED_REGION}-"):
+                errors.append(
+                    f"{address} gce_cluster_config.zone must belong to "
+                    f"{REQUIRED_REGION} (got {zone!r})"
+                )
         metadata = gce.get("metadata")
         if not isinstance(metadata, Mapping):
             errors.append(f"{address} missing gce_cluster_config.metadata")
@@ -508,6 +634,7 @@ def _validate_cluster(
                 f"(got {master.get('num_instances')!r})"
             )
         _check_machine_type(address, "master_config", master.get("machine_type"), errors)
+        _check_disk_config(address, "master_config", master, errors)
 
     worker = _first_block(cluster_config, "worker_config")
     primary_workers = 0
@@ -529,6 +656,7 @@ def _validate_cluster(
                     f"{MAX_PRIMARY_WORKERS}"
                 )
         _check_machine_type(address, "worker_config", worker.get("machine_type"), errors)
+        _check_disk_config(address, "worker_config", worker, errors)
 
     secondary_blocks: list[dict[str, Any]] = []
     for block_key in ("preemptible_worker_config", "secondary_worker_config"):
@@ -555,6 +683,8 @@ def _validate_cluster(
             _check_machine_type(
                 address, "secondary_worker_config", secondary.get("machine_type"), errors
             )
+        if count > 0 or _first_block(secondary, "disk_config") is not None:
+            _check_disk_config(address, "secondary_worker_config", secondary, errors)
     if secondary_workers > MAX_SPOT_WORKERS:
         errors.append(
             f"{address} spot_worker_count {secondary_workers} exceeds maximum "
@@ -578,6 +708,7 @@ def _validate_cluster(
     else:
         idle_raw = lifecycle.get("idle_delete_ttl")
         idle_seconds = _parse_ttl_seconds(idle_raw)
+        idle_valid_seconds: int | None = None
         if idle_seconds is None:
             errors.append(
                 f"{address} idle_delete_ttl is missing or invalid (got {idle_raw!r})"
@@ -587,7 +718,11 @@ def _validate_cluster(
                 f"{address} idle_delete_ttl must be <= {MAX_IDLE_DELETE_TTL_SECONDS}s "
                 f"(got {idle_raw!r})"
             )
+        else:
+            idle_valid_seconds = idle_seconds
 
+        # Always validate an explicit auto_delete_ttl budget when present; never
+        # short-circuit past the auto_delete_time validation below.
         auto_ttl_raw = lifecycle.get("auto_delete_ttl")
         if auto_ttl_raw is not None:
             auto_seconds = _parse_ttl_seconds(auto_ttl_raw)
@@ -600,48 +735,69 @@ def _validate_cluster(
                     f"{address} auto_delete_ttl must be <= {MAX_AUTO_DELETE_TTL_SECONDS}s "
                     f"(got {auto_ttl_raw!r})"
                 )
-        else:
-            auto_time_raw = lifecycle.get("auto_delete_time")
-            auto_time = _parse_rfc3339(auto_time_raw)
-            auto_time_unknown = _nested_unknown(
-                change, ("cluster_config", "lifecycle_config", "auto_delete_time")
-            ) or _nested_unknown(change, ("cluster_config", "lifecycle_config", "auto_delete_ttl"))
-            if auto_time is not None:
-                plan_ts = _parse_rfc3339(plan_doc.get("timestamp"))
-                if plan_ts is None:
-                    errors.append(
-                        f"{address} auto_delete_time cannot be bounded because plan timestamp "
-                        "is missing"
-                    )
-                else:
-                    delta_seconds = (auto_time - plan_ts).total_seconds()
-                    if delta_seconds <= 0 or delta_seconds > MAX_AUTO_DELETE_TTL_SECONDS + 60:
-                        errors.append(
-                            f"{address} auto_delete_time exceeds the "
-                            f"{MAX_AUTO_DELETE_TTL_SECONDS}s hard auto-delete budget "
-                            f"(delta={delta_seconds:.0f}s)"
-                        )
-            elif auto_time_unknown:
-                # Provider v8.9.0 accepts the hard deadline as auto_delete_time;
-                # the config derives it as timeadd(timestamp(), var.auto_delete_ttl),
-                # so it is unknown at plan time. Bound the explicit budget instead.
-                budget_raw = _planned_value(plan_doc, "auto_delete_ttl")
-                budget_seconds = _parse_ttl_seconds(budget_raw)
-                if (
-                    budget_seconds is None
-                    or budget_seconds <= 0
-                    or budget_seconds > MAX_AUTO_DELETE_TTL_SECONDS
-                ):
-                    errors.append(
-                        f"{address} auto_delete_time is unknown and the planned "
-                        f"auto_delete_ttl budget is missing or exceeds "
-                        f"{MAX_AUTO_DELETE_TTL_SECONDS}s (got {budget_raw!r})"
-                    )
-            else:
+            elif idle_valid_seconds is not None and auto_seconds < idle_valid_seconds:
                 errors.append(
-                    f"{address} missing auto_delete_ttl (or valid auto_delete_time derived "
-                    f"from the <= {MAX_AUTO_DELETE_TTL_SECONDS}s budget)"
+                    f"{address} auto_delete_ttl ({auto_seconds}s) must be >= "
+                    f"idle_delete_ttl ({idle_valid_seconds}s)"
                 )
+
+        # Always validate auto_delete_time whenever it is a known string.
+        auto_time_raw = lifecycle.get("auto_delete_time")
+        auto_time = _parse_rfc3339(auto_time_raw)
+        auto_time_unknown = _nested_unknown(
+            change, ("cluster_config", "lifecycle_config", "auto_delete_time")
+        ) or _nested_unknown(change, ("cluster_config", "lifecycle_config", "auto_delete_ttl"))
+        if auto_time is not None:
+            plan_ts = _parse_rfc3339(plan_doc.get("timestamp"))
+            if plan_ts is None:
+                errors.append(
+                    f"{address} auto_delete_time cannot be bounded because plan timestamp "
+                    "is missing"
+                )
+            else:
+                delta_seconds = (auto_time - plan_ts).total_seconds()
+                if delta_seconds <= 0 or delta_seconds > MAX_AUTO_DELETE_TTL_SECONDS:
+                    errors.append(
+                        f"{address} auto_delete_time exceeds the "
+                        f"{MAX_AUTO_DELETE_TTL_SECONDS}s hard auto-delete budget "
+                        f"(delta={delta_seconds:.0f}s)"
+                    )
+                elif idle_valid_seconds is not None and delta_seconds < idle_valid_seconds:
+                    errors.append(
+                        f"{address} auto_delete_time delta ({delta_seconds:.0f}s) must be >= "
+                        f"idle_delete_ttl ({idle_valid_seconds}s)"
+                    )
+        elif auto_time_raw is not None:
+            errors.append(
+                f"{address} auto_delete_time is not a valid RFC3339 timestamp "
+                f"(got {auto_time_raw!r})"
+            )
+        elif auto_time_unknown:
+            # Provider v8.9.0 accepts the hard deadline as auto_delete_time;
+            # the config derives it as timeadd(timestamp(), var.auto_delete_ttl),
+            # so it is unknown at plan time. Bound the explicit budget instead.
+            budget_raw = _planned_value(plan_doc, "auto_delete_ttl")
+            budget_seconds = _parse_ttl_seconds(budget_raw)
+            if (
+                budget_seconds is None
+                or budget_seconds <= 0
+                or budget_seconds > MAX_AUTO_DELETE_TTL_SECONDS
+            ):
+                errors.append(
+                    f"{address} auto_delete_time is unknown and the planned "
+                    f"auto_delete_ttl budget is missing or exceeds "
+                    f"{MAX_AUTO_DELETE_TTL_SECONDS}s (got {budget_raw!r})"
+                )
+            elif idle_valid_seconds is not None and budget_seconds < idle_valid_seconds:
+                errors.append(
+                    f"{address} planned auto_delete_ttl budget ({budget_seconds}s) must be "
+                    f">= idle_delete_ttl ({idle_valid_seconds}s)"
+                )
+        else:
+            errors.append(
+                f"{address} missing auto_delete_time (and not marked unknown); "
+                f"no authoritative <= {MAX_AUTO_DELETE_TTL_SECONDS}s auto-delete bound"
+            )
     return errors
 
 
@@ -662,11 +818,23 @@ def evaluate_plan(plan_doc: Mapping[str, Any]) -> CheckResult:
     raw_changes = plan_doc.get("resource_changes")
     if not isinstance(raw_changes, Sequence) or isinstance(raw_changes, (str, bytes)):
         raise PlanFormatError("plan JSON missing resource_changes array")
-    changes = [item for item in raw_changes if isinstance(item, Mapping)]
+    changes: list[Mapping[str, Any]] = []
+    non_mapping_errors: list[str] = []
+    for index, item in enumerate(raw_changes):
+        if isinstance(item, Mapping):
+            changes.append(item)
+        else:
+            non_mapping_errors.append(
+                f"resource_changes[{index}] must be a JSON object "
+                f"(got {type(item).__name__})"
+            )
     if not changes:
         return CheckResult((("plan contains zero managed resource changes; refusing fail-closed"),), 0)
 
-    errors: list[str] = []
+    errors: list[str] = list(non_mapping_errors)
+    variables = plan_doc.get("variables")
+    if not isinstance(variables, Mapping) or not variables:
+        errors.append("plan JSON must include a non-empty variables mapping")
     by_type: dict[str, list[tuple[str, dict[str, Any], dict[str, Any]]]] = {}
 
     for item in changes:
@@ -718,6 +886,22 @@ def evaluate_plan(plan_doc: Mapping[str, Any]) -> CheckResult:
                     )
                     break
 
+    # Also scan planned_values and configuration for forbidden markers so a
+    # forged plan cannot hide shared/external touches outside resource_changes.
+    for section_name in ("planned_values", "configuration"):
+        for field_path, value in _iter_strings(
+            plan_doc.get(section_name), section_name
+        ):
+            if not value:
+                continue
+            for label, pattern in _FORBIDDEN_TOUCH_PATTERNS:
+                if pattern.search(value):
+                    errors.append(
+                        f"plan {section_name} touches forbidden shared/external resource "
+                        f"marker {label!r} at {field_path}={value!r}"
+                    )
+                    break
+
     service_accounts = by_type.get("google_service_account", [])
     if len(service_accounts) != 1:
         errors.append(
@@ -732,11 +916,12 @@ def evaluate_plan(plan_doc: Mapping[str, Any]) -> CheckResult:
                 f"(got {after.get('account_id')!r})"
             )
         project = after.get("project")
-        if isinstance(project, str) and project:
-            if expected_project is None:
-                expected_project = project
-            elif project != expected_project:
-                errors.append(f"{address} project does not match other planned resources")
+        if not isinstance(project, str) or not project.strip():
+            errors.append(f"{address} must define a non-empty project")
+        elif expected_project is None:
+            expected_project = project
+        elif project != expected_project:
+            errors.append(f"{address} project does not match other planned resources")
         email = after.get("email")
         if isinstance(email, str) and email:
             expected_sa_email = email
@@ -750,7 +935,9 @@ def evaluate_plan(plan_doc: Mapping[str, Any]) -> CheckResult:
             f"plan must contain exactly one isolated google_storage_bucket (found {len(buckets)})"
         )
     for address, after, change in buckets:
-        bucket_errors, parsed_name = _validate_bucket(address, after, change)
+        bucket_errors, parsed_name = _validate_bucket(
+            address, after, change, expected_project
+        )
         errors.extend(bucket_errors)
         if parsed_name:
             bucket_name = parsed_name
@@ -793,6 +980,7 @@ def evaluate_plan(plan_doc: Mapping[str, Any]) -> CheckResult:
                 plan_doc,
                 expected_project,
                 expected_role="roles/dataproc.worker",
+                project_scoped=True,
             )
         )
 
@@ -811,6 +999,7 @@ def evaluate_plan(plan_doc: Mapping[str, Any]) -> CheckResult:
                 plan_doc,
                 expected_project,
                 expected_sa_email,
+                bucket_name=bucket_name,
             )
         )
 

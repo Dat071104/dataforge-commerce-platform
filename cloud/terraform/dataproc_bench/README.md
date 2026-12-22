@@ -26,8 +26,11 @@ from the M5 soak stack, Week 7/Week 9 operations stacks and any external
   `uniform_bucket_level_access = true`, `public_access_prevention = "enforced"`,
   `force_destroy = true`, soft-delete retention 0 days, and a mandatory
   7-day `Delete` lifecycle rule so no Parquet or receipt data lingers.
-- **Mandatory labels:** every resource carries `team = "dataforge"`,
-  `phase = "v11"`, `purpose = "dataproc-skew-bench"`, `managed_by = "terraform"`.
+- **Mandatory labels:** the GCS bucket (`google_storage_bucket.staging`) and
+  the Dataproc cluster (`google_dataproc_cluster.skew_bench`) carry
+  `team = "dataforge"`, `phase = "v11"`, `purpose = "dataproc-skew-bench"`,
+  `managed_by = "terraform"`. GCP service accounts and IAM member resources do
+  not support labels in the provider schema, so those resources carry none.
 - **Cluster shape and bounds:** image `2.2-debian12`; region `us-central1`;
   1 master (`n2-standard-4` or allowlisted `e2-standard-4`); primary workers
   `0..4`; Spot secondary workers `0..4` with `preemptibility = "SPOT"`; total
@@ -85,6 +88,17 @@ The live wrapper performs: plan -> fail-closed checker -> explicit operator
 confirmation -> apply -> upload job modules -> Dataproc `pyspark` submit ->
 download receipt(s) -> render final report (`--final` fails closed on
 incomplete data) -> destroy -> verify cluster and bucket are absent.
+
+When `-TerraformVarsFile` is supplied together with explicit Terraform
+parameters (`-ProjectId`, `-WorkerCount`, `-SpotWorkerCount`,
+`-WorkerMachineType`), the wrapper passes `-var-file` first and appends the
+explicit parameters as `-var` overrides so CLI values take precedence. After
+`terraform plan`, the wrapper resolves the planned `project_id`,
+`staging_bucket`, `cluster_name` and `region` from the plan JSON and uses those
+exact values for the safety checker, apply, Dataproc submit, destroy and
+post-destroy absence verification. Absence is accepted only on an explicit
+`NOT_FOUND` / `404` / `does not exist` response; auth or network errors fail
+cleanup verification.
 
 ## Offline validation (no cloud calls)
 
