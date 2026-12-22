@@ -2,7 +2,7 @@
 
 ## Objectives
 
-Combine two intern syllabus deliverables into one local-first Vietnamese commerce reference while avoiding premature enterprise platform design. System of record: synthetic CSV source; auxiliary weather via API (optional). Analytical storage: PostgreSQL. Reporting: Power BI Desktop.
+A local-first commerce and weather data platform: validated synthetic CSV sources (optional weather API), content-addressed Parquet Bronze storage, PostgreSQL processing, dimensional marts, and Power BI Desktop reporting, deliberately scoped to avoid premature enterprise platform design. System of record: synthetic CSV source; auxiliary weather via API (optional). Analytical storage: PostgreSQL. Reporting: Power BI Desktop.
 
 ## Diagrams
 

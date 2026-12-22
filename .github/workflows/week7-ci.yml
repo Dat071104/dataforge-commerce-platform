@@ -1,4 +1,4 @@
-name: DataForge Week 7 CI (local and read-only compile)
+name: DataForge Airflow & IaC CI (local and read-only compile)
 
 on:
   push:

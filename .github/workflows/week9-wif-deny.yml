@@ -1,4 +1,4 @@
-name: Week 9 WIF denied-workflow test
+name: WIF Denied-Workflow Security Test
 
 on:
   workflow_dispatch:

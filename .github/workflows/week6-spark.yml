@@ -1,4 +1,4 @@
-name: Week 6 Spark Lab (local fixtures)
+name: Spark Performance Lab CI (local fixtures)
 
 on:
   push:

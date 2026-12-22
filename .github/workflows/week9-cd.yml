@@ -1,4 +1,4 @@
-name: Week 9 main artifacts
+name: Main Branch Artifacts & dbt Manifest
 
 on:
   push:
