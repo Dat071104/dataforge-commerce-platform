@@ -1,4 +1,4 @@
-name: Week 9 metadata catalog
+name: Metadata Catalog CI (OpenMetadata)
 
 on:
   pull_request:

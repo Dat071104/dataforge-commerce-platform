@@ -16,6 +16,6 @@ Separating Geography into region/province tables could reduce dimension duplicat
 
 Flattening split payments + order items + multiple returns multiplies money by fanout. An OBT is acceptable only if all measures are preaggregated/allocated to a documented single grain and testing proves no duplication. For this project, a separate reconciliation view is safer and more transparent.
 
-## Data Vault (not needed Week 3)
+## Data Vault (not needed at current scale)
 
 Hubs/links/satellites can capture historical source integration and auditability across many independent systems, but the current two-source local demo does not justify operational complexity. Only revisit if P4/P5 shows concrete multi-source, late-arriving, immutable history requirements.

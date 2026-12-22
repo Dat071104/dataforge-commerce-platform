@@ -49,7 +49,7 @@ def _resolve_dbt_cli_or_fail_or_skip(
             )
         pytest.skip(
             "dbt CLI not installed in this standard pytest environment; "
-            "enforced by 'DataForge Week 7 CI / dbt parse and immutable image build' "
+            "enforced by 'DataForge Airflow & IaC CI / dbt parse and immutable image build' "
             "with REQUIRE_DBT_CLI_TESTS=1"
         )
     return dbt_bin
