@@ -25,7 +25,7 @@ on:
       - '.github/workflows/dbt-docs-pages.yml'
   workflow_run:
     workflows:
-      - Week 9 main artifacts
+      - Main Branch Artifacts & dbt Manifest
     types:
       - completed
     branches:

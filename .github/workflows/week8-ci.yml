@@ -1,4 +1,4 @@
-name: Week 8 CDC
+name: Streaming CDC CI (Debezium + Kafka)
 
 on:
   pull_request:
