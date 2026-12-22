@@ -416,16 +416,29 @@ def compute_result_signature(rows: Sequence[Any]) -> dict[str, Any]:
     }
 
 
-def _collect_stage_ids(spark: Any, job_group: str) -> list[int]:
+def _collect_stage_ids(
+    spark: Any,
+    job_group: str,
+    *,
+    attempts: int = 5,
+    delay_seconds: float = 0.5,
+) -> list[int]:
     tracker = spark.sparkContext.statusTracker()
-    job_ids = tracker.getJobIdsForGroup(job_group)
     stage_ids: set[int] = set()
-    for job_id in job_ids:
-        info = tracker.getJobInfo(job_id)
-        if info is None:
-            continue
-        for stage_id in getattr(info, "stageIds", []) or []:
-            stage_ids.add(int(stage_id))
+    for attempt in range(1, attempts + 1):
+        stage_ids = set()
+        job_ids = tracker.getJobIdsForGroup(job_group)
+        for job_id in job_ids:
+            info = tracker.getJobInfo(job_id)
+            if info is None:
+                continue
+            for stage_id in getattr(info, "stageIds", []) or []:
+                stage_ids.add(int(stage_id))
+        if stage_ids or attempt >= attempts:
+            break
+        # SparkStatusTracker is weakly consistent right after collect();
+        # briefly retry so stage IDs are visible before giving up.
+        time.sleep(delay_seconds)
     return sorted(stage_ids)
 
 
@@ -499,14 +512,15 @@ def run_timed_iteration(
     try:
         result_rows = query.collect()
     finally:
-        # PySpark SparkContext has no clearJobGroup(); job-group state lives
-        # in local properties, so remove those keys explicitly.
+        # PySpark 3.5 SparkContext has no clearJobGroup() and no
+        # removeLocalProperty(); setLocalProperty(key, None) is the official
+        # way to clear the job-group local properties.
         for _property in (
             "spark.jobGroup.id",
             "spark.jobGroup.description",
             "spark.jobGroup.interruptOnCancel",
         ):
-            spark.sparkContext.removeLocalProperty(_property)
+            spark.sparkContext.setLocalProperty(_property, None)
     elapsed_seconds = time.perf_counter() - started
     result = compute_result_signature(result_rows)
     stage_ids = _collect_stage_ids(spark, job_group)
