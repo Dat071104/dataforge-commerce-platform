@@ -383,6 +383,40 @@ def _explicit_auto_ttl_over(plan: dict[str, Any]) -> None:
     _cluster(plan)["lifecycle_config"][0]["auto_delete_ttl"] = "9000s"
 
 
+def _dual_ttl_far_future_auto_time(plan: dict[str, Any]) -> None:
+    lifecycle = _cluster(plan)["lifecycle_config"][0]
+    lifecycle["auto_delete_ttl"] = "7200s"
+    lifecycle["auto_delete_time"] = "2027-01-01T00:00:00Z"
+
+
+def _ttl_without_auto_delete_time(plan: dict[str, Any]) -> None:
+    lifecycle = _cluster(plan)["lifecycle_config"][0]
+    lifecycle["auto_delete_ttl"] = "7200s"
+    lifecycle["auto_delete_time"] = None
+    lifecycle_unknown = _cluster_record(plan)["after_unknown"]["cluster_config"][0][
+        "lifecycle_config"
+    ][0]
+    lifecycle_unknown.pop("auto_delete_time", None)
+
+
+def _auto_time_invalid_string(plan: dict[str, Any]) -> None:
+    _cluster(plan)["lifecycle_config"][0]["auto_delete_time"] = "not-a-timestamp"
+
+
+def _auto_time_less_than_idle(plan: dict[str, Any]) -> None:
+    _cluster(plan)["lifecycle_config"][0]["auto_delete_time"] = "2026-12-22T00:01:00Z"
+
+
+def _explicit_auto_ttl_less_than_idle(plan: dict[str, Any]) -> None:
+    _cluster(plan)["lifecycle_config"][0]["auto_delete_ttl"] = "600s"
+
+
+def _budget_less_than_idle(plan: dict[str, Any]) -> None:
+    plan["planned_values"]["outputs"]["auto_delete_ttl"]["value"] = "600s"
+    plan["output_changes"]["auto_delete_ttl"]["after"] = "600s"
+    plan["variables"]["auto_delete_ttl"]["value"] = "600s"
+
+
 def _budget_output_over(plan: dict[str, Any]) -> None:
     plan["planned_values"]["outputs"]["auto_delete_ttl"]["value"] = "9000s"
     plan["output_changes"]["auto_delete_ttl"]["after"] = "9000s"
@@ -518,6 +552,107 @@ def _bucket_public_access(plan: dict[str, Any]) -> None:
     _bucket(plan)["public_access_prevention"] = "inherited"
 
 
+def _bucket_pap_missing(plan: dict[str, Any]) -> None:
+    _bucket(plan).pop("public_access_prevention")
+
+
+def _bucket_pap_none_without_unknown(plan: dict[str, Any]) -> None:
+    _bucket(plan)["public_access_prevention"] = None
+
+
+def _cluster_region_europe(plan: dict[str, Any]) -> None:
+    _cluster_record(plan)["after"]["region"] = "europe-west1"
+    _cluster(plan)["gce_cluster_config"][0]["zone"] = "europe-west1-b"
+
+
+def _cluster_zone_wrong_region(plan: dict[str, Any]) -> None:
+    _cluster(plan)["gce_cluster_config"][0]["zone"] = "europe-west1-b"
+
+
+def _staging_bucket_external(plan: dict[str, Any]) -> None:
+    _cluster(plan)["staging_bucket"] = "victim-other-bucket"
+
+
+def _staging_bucket_none_without_unknown(plan: dict[str, Any]) -> None:
+    _cluster(plan)["staging_bucket"] = None
+
+
+def _master_disk_size_over(plan: dict[str, Any]) -> None:
+    _cluster(plan)["master_config"][0]["disk_config"][0]["boot_disk_size_gb"] = 2000
+
+
+def _master_disk_type_ssd(plan: dict[str, Any]) -> None:
+    _cluster(plan)["master_config"][0]["disk_config"][0]["boot_disk_type"] = "pd-ssd"
+
+
+def _worker_disk_size_under(plan: dict[str, Any]) -> None:
+    _cluster(plan)["worker_config"][0]["disk_config"][0]["boot_disk_size_gb"] = 49
+
+
+def _worker_disk_type_ssd(plan: dict[str, Any]) -> None:
+    _cluster(plan)["worker_config"][0]["disk_config"][0]["boot_disk_type"] = "pd-ssd"
+
+
+def _worker_disk_missing(plan: dict[str, Any]) -> None:
+    _cluster(plan)["worker_config"][0].pop("disk_config")
+
+
+def _bucket_project_other(plan: dict[str, Any]) -> None:
+    _bucket(plan)["project"] = "other-project"
+
+
+def _bucket_name_other_project_prefix(plan: dict[str, Any]) -> None:
+    _bucket(plan)["name"] = "evilproj-df-v11-dataproc-bench"
+
+
+def _project_iam_project_missing(plan: dict[str, Any]) -> None:
+    _find_change(plan, "google_project_iam_member.dataproc_worker")["change"][
+        "after"
+    ].pop("project")
+
+
+def _project_iam_project_other(plan: dict[str, Any]) -> None:
+    _find_change(plan, "google_project_iam_member.dataproc_worker")["change"][
+        "after"
+    ]["project"] = "other-project"
+
+
+def _cluster_project_missing(plan: dict[str, Any]) -> None:
+    _cluster_record(plan)["after"].pop("project")
+
+
+def _cluster_project_other(plan: dict[str, Any]) -> None:
+    _cluster_record(plan)["after"]["project"] = "other-project"
+
+
+def _sa_project_missing(plan: dict[str, Any]) -> None:
+    _find_change(plan, "google_service_account.dataproc_worker")["change"][
+        "after"
+    ].pop("project")
+
+
+def _variables_removed(plan: dict[str, Any]) -> None:
+    plan.pop("variables")
+
+
+def _variables_empty(plan: dict[str, Any]) -> None:
+    plan["variables"] = {}
+
+
+def _non_mapping_resource_change(plan: dict[str, Any]) -> None:
+    plan["resource_changes"].append("google_bigquery_dataset.evil")
+
+
+def _forbidden_in_planned_values(plan: dict[str, Any]) -> None:
+    plan["planned_values"]["outputs"]["evil"] = {"value": "m5soak"}
+
+
+def _forbidden_in_configuration(plan: dict[str, Any]) -> None:
+    plan["configuration"]["root_module"]["resources"][0]["expressions"]["bucket"][
+        "references"
+    ].append("google_storage_bucket.m5soak")
+
+
 def _destructive_action(plan: dict[str, Any]) -> None:
     _cluster_record(plan)["actions"] = ["delete"]
 
@@ -619,6 +754,36 @@ HOSTILE_CASES = [
         "auto_delete",
         id="auto-delete-time-missing-not-unknown",
     ),
+    pytest.param(
+        _dual_ttl_far_future_auto_time,
+        "auto_delete_time",
+        id="p0-dual-ttl-7200s-with-far-future-auto-time",
+    ),
+    pytest.param(
+        _ttl_without_auto_delete_time,
+        "auto_delete_time",
+        id="p0-dual-ttl-7200s-with-time-none-not-unknown",
+    ),
+    pytest.param(
+        _auto_time_invalid_string,
+        "auto_delete_time",
+        id="auto-time-unparseable-rfc3339",
+    ),
+    pytest.param(
+        _auto_time_less_than_idle,
+        "idle_delete_ttl",
+        id="auto-time-less-than-idle",
+    ),
+    pytest.param(
+        _explicit_auto_ttl_less_than_idle,
+        "idle_delete_ttl",
+        id="explicit-auto-ttl-less-than-idle",
+    ),
+    pytest.param(
+        _budget_less_than_idle,
+        "idle_delete_ttl",
+        id="unknown-budget-less-than-idle",
+    ),
     pytest.param(_missing_label, "phase", id="missing-mandatory-label"),
     pytest.param(_wrong_label, "team", id="wrong-mandatory-label"),
     pytest.param(_workers_over_total_cap, "exceeds", id="workers-over-total-cap"),
@@ -646,6 +811,71 @@ HOSTILE_CASES = [
     pytest.param(_bucket_uniform_false, "uniform_bucket_level_access", id="bucket-no-uniform"),
     pytest.param(_bucket_force_destroy_false, "force_destroy", id="bucket-no-force-destroy"),
     pytest.param(_bucket_public_access, "public_access_prevention", id="bucket-public-access"),
+    pytest.param(
+        _bucket_pap_missing, "public_access_prevention", id="p1-bucket-pap-missing"
+    ),
+    pytest.param(
+        _bucket_pap_none_without_unknown,
+        "public_access_prevention",
+        id="p1-bucket-pap-none-not-unknown",
+    ),
+    pytest.param(_cluster_region_europe, "region", id="p1-cluster-region-not-us-central1"),
+    pytest.param(
+        _cluster_zone_wrong_region, "zone", id="p1-cluster-zone-wrong-region"
+    ),
+    pytest.param(
+        _staging_bucket_external, "staging_bucket", id="p1-staging-bucket-external"
+    ),
+    pytest.param(
+        _staging_bucket_none_without_unknown,
+        "staging_bucket",
+        id="p1-staging-bucket-none-not-unknown",
+    ),
+    pytest.param(
+        _master_disk_size_over, "boot_disk_size_gb", id="p1-master-disk-size-over"
+    ),
+    pytest.param(
+        _master_disk_type_ssd, "boot_disk_type", id="p1-master-disk-type-ssd"
+    ),
+    pytest.param(
+        _worker_disk_size_under, "boot_disk_size_gb", id="p1-worker-disk-size-under"
+    ),
+    pytest.param(
+        _worker_disk_type_ssd, "boot_disk_type", id="p1-worker-disk-type-ssd"
+    ),
+    pytest.param(_worker_disk_missing, "disk_config", id="p1-worker-disk-missing"),
+    pytest.param(_bucket_project_other, "project", id="p1-bucket-project-other"),
+    pytest.param(
+        _bucket_name_other_project_prefix,
+        "bucket name",
+        id="p1-bucket-name-other-project-prefix",
+    ),
+    pytest.param(
+        _project_iam_project_missing, "project", id="p1-project-iam-project-missing"
+    ),
+    pytest.param(
+        _project_iam_project_other, "project", id="p1-project-iam-project-other"
+    ),
+    pytest.param(_cluster_project_missing, "project", id="p1-cluster-project-missing"),
+    pytest.param(_cluster_project_other, "project", id="p1-cluster-project-other"),
+    pytest.param(_sa_project_missing, "project", id="p1-service-account-project-missing"),
+    pytest.param(_variables_removed, "variables", id="p1-variables-block-removed"),
+    pytest.param(_variables_empty, "variables", id="p1-variables-block-empty"),
+    pytest.param(
+        _non_mapping_resource_change,
+        "resource_changes",
+        id="p2-non-mapping-resource-change-entry",
+    ),
+    pytest.param(
+        _forbidden_in_planned_values,
+        "soak",
+        id="p2-forbidden-marker-in-planned-values",
+    ),
+    pytest.param(
+        _forbidden_in_configuration,
+        "soak",
+        id="p2-forbidden-marker-in-configuration",
+    ),
     pytest.param(_destructive_action, "destructive actions", id="destructive-action"),
     pytest.param(_soak_resource, "soak", id="soak-resource"),
     pytest.param(_pose_label, "pose", id="external-pose-label"),
@@ -708,6 +938,23 @@ def test_plan_checker_accepts_configuration_reference_fallback() -> None:
     record["after"]["cluster_config"][0]["lifecycle_config"][0][
         "auto_delete_time"
     ] = "2026-12-22T01:00:00Z"
+    assert check_plan_safety(plan) == []
+
+
+def test_plan_checker_accepts_unknown_pap_and_staging_bucket_config_reference() -> None:
+    plan = _valid_plan()
+    bucket_change = _find_change(plan, "google_storage_bucket.staging")["change"]
+    bucket_change["after"]["public_access_prevention"] = None
+    bucket_change["after_unknown"]["public_access_prevention"] = True
+    cluster = _cluster(plan)
+    cluster["staging_bucket"] = None
+    config_cluster = plan["configuration"]["root_module"]["resources"][2]
+    config_cluster["expressions"]["cluster_config"][0]["staging_bucket"] = {
+        "references": [
+            "google_storage_bucket.staging.name",
+            "google_storage_bucket.staging",
+        ]
+    }
     assert check_plan_safety(plan) == []
 
 
@@ -883,6 +1130,11 @@ def test_docs_and_wrapper_contracts() -> None:
     assert "storage buckets describe" in wrapper
     assert "-auto-approve" in wrapper
     assert "finally" in wrapper
+    assert "-var-file=$resolvedVars" in wrapper
+    assert '$ExplicitParams -contains "ProjectId"' in wrapper
+    assert "Resolve-PlanIdentity" in wrapper
+    assert "NOT_FOUND|404|does not exist" in wrapper
+    assert "*.tfplan.json" in (TF_DIR / ".gitignore").read_text(encoding="utf-8")
 
     readme = (TF_DIR / "README.md").read_text(encoding="utf-8")
     assert "2.2-debian12" in readme
@@ -956,7 +1208,7 @@ def _task(
     }
     if duration is not None:
         sample["duration"] = duration
-    if status.upper() in {"SUCCESS", "SUCCEEDED", "COMPLETE", "COMPLETED"}:
+    if status.upper() in {"SUCCESS", "SUCCEEDED", "COMPLETE", "COMPLETED", "FINISHED"}:
         sample["taskMetrics"] = {
             "executorRunTime": run_time,
             "jvmGcTime": gc,
@@ -1237,6 +1489,76 @@ def test_metrics_collector_live_rest_collection_with_fake_http() -> None:
     assert metrics["shuffle_read_bytes"] == 130240
     assert metrics["stage_task_skew"]["stage_id"] == 1
     assert metrics["task_max_to_median_ratio"] == 4.5
+
+
+def test_metrics_collector_excludes_failed_task_bytes_and_accepts_finished() -> None:
+    def _non_success_task(task_id: int, status: str) -> dict[str, Any]:
+        return {
+            "taskId": task_id,
+            "stageId": 7,
+            "attempt": 0,
+            "status": status,
+            "duration": 50000,
+            "taskMetrics": {
+                "executorRunTime": 999999,
+                "jvmGcTime": 999999,
+                "memoryBytesSpilled": 999999,
+                "diskBytesSpilled": 999999,
+                "shuffleReadMetrics": {
+                    "remoteBytesRead": 999999,
+                    "localBytesRead": 999999,
+                    "remoteBytesReadToDisk": 999999,
+                },
+                "shuffleWriteMetrics": {"bytesWritten": 999999},
+            },
+        }
+
+    stage = {
+        "stageId": 7,
+        "attemptId": 0,
+        "status": "COMPLETE",
+        "numTasks": 4,
+        "name": "task fallback stage",
+    }
+    tasks = [
+        _non_success_task(0, "FAILED"),
+        _non_success_task(1, "KILLED"),
+        _task(
+            2,
+            status="FINISHED",
+            duration=100,
+            remote=10,
+            local=5,
+            write=7,
+            memory_spill=1,
+            disk_spill=2,
+            gc=3,
+            run_time=90,
+        ),
+        _task(
+            3,
+            status="SUCCESS",
+            duration=300,
+            remote=20,
+            local=10,
+            write=14,
+            memory_spill=2,
+            disk_spill=4,
+            gc=6,
+            run_time=180,
+        ),
+    ]
+    summary = metrics_collector.summarize_stage(stage, tasks)
+    assert summary["shuffle_remote_bytes_read"] == 30
+    assert summary["shuffle_local_bytes_read"] == 15
+    assert summary["shuffle_read_bytes"] == 45
+    assert summary["shuffle_write_bytes"] == 21
+    assert summary["memory_bytes_spilled"] == 3
+    assert summary["disk_bytes_spilled"] == 6
+    assert summary["jvm_gc_time_ms"] == 9
+    assert summary["executor_run_time_ms"] == 270
+    assert summary["task_duration_ms"]["count"] == 2
+    assert summary["task_duration_ms"]["max_ms"] == 300.0
 
 
 def test_metrics_collector_rejects_malformed_payloads() -> None:
@@ -1706,6 +2028,72 @@ def test_report_renderer_fails_closed_on_missing_and_placeholder_data() -> None:
     assert any("sha256" in error for error in checksum_errors)
     with pytest.raises(report_renderer.ReportValidationError):
         report_renderer.render_markdown(bad_checksum, final=True)
+
+
+def _tamper_iteration_row_checksum(receipt: dict[str, Any]) -> None:
+    receipt["strategies"]["baseline_default"]["iterations"][0]["result"][
+        "row_checksum_sha256"
+    ] = "b" * 64
+
+
+def _tamper_summary_revenue_checksum(receipt: dict[str, Any]) -> None:
+    receipt["strategies"]["baseline_default"]["summary"][
+        "total_revenue_checksum_sha256"
+    ] = "c" * 64
+
+
+def _tamper_summary_result_row_count(receipt: dict[str, Any]) -> None:
+    receipt["strategies"]["baseline_default"]["summary"]["result_row_count"] = 999999
+
+
+def _tamper_summary_row_checksum(receipt: dict[str, Any]) -> None:
+    receipt["strategies"]["baseline_default"]["summary"]["row_checksum_sha256"] = "d" * 64
+
+
+def _tamper_parity_row_checksum(receipt: dict[str, Any]) -> None:
+    receipt["protocol"]["parity_checks"]["row_checksum_sha256"] = "e" * 64
+
+
+@pytest.mark.parametrize(
+    ("mutator", "expected_fragment"),
+    [
+        pytest.param(
+            _tamper_iteration_row_checksum,
+            "row_checksum_sha256",
+            id="iteration-row-checksum-flip",
+        ),
+        pytest.param(
+            _tamper_summary_revenue_checksum,
+            "summary.total_revenue_checksum_sha256",
+            id="summary-revenue-checksum",
+        ),
+        pytest.param(
+            _tamper_summary_result_row_count,
+            "summary.result_row_count",
+            id="summary-result-row-count",
+        ),
+        pytest.param(
+            _tamper_summary_row_checksum,
+            "summary.row_checksum_sha256",
+            id="summary-row-checksum",
+        ),
+        pytest.param(
+            _tamper_parity_row_checksum,
+            "parity_checks.row_checksum_sha256",
+            id="parity-row-checksum",
+        ),
+    ],
+)
+def test_report_renderer_rejects_row_checksum_and_summary_tampering(
+    mutator: Callable[[dict[str, Any]], None], expected_fragment: str
+) -> None:
+    receipt = _complete_receipt()
+    mutator(receipt)
+    errors = report_renderer.validate_receipt(receipt)
+    assert errors
+    assert any(expected_fragment in error for error in errors), errors
+    with pytest.raises(report_renderer.ReportValidationError):
+        report_renderer.render_markdown(receipt, final=True)
 
 
 def test_report_renderer_cli_final_exit_codes(tmp_path: Path) -> None:

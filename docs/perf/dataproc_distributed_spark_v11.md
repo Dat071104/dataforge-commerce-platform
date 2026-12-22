@@ -70,8 +70,10 @@ Provisions only five managed resources with local state:
 5. `google_dataproc_cluster.skew_bench` (`dataforge-v11-skew-bench`) -
    ephemeral image `2.2-debian12` cluster.
 
-Mandatory labels on every resource: `team = "dataforge"`, `phase = "v11"`,
-`purpose = "dataproc-skew-bench"`, `managed_by = "terraform"`.
+Mandatory labels on the GCS bucket and Dataproc cluster:
+`team = "dataforge"`, `phase = "v11"`, `purpose = "dataproc-skew-bench"`,
+`managed_by = "terraform"`. GCP Service Accounts and IAM members do not support
+labels, so those resources carry none.
 
 Exact guardrails:
 
@@ -178,10 +180,16 @@ further. Settled GCP invoices, network egress and taxes remain external.
 - `labs/dataproc_skew_v11/run_dataproc_bench.ps1` is a safe operator wrapper.
   It defaults to `-DryRun` (prints the command sequence only, zero cloud
   calls). With `-Execute` it runs `terraform init/plan` -> JSON export ->
-  `v11_check_dataproc_plan.py` -> explicit confirmation token -> `apply` ->
-  upload modules -> `gcloud dataproc jobs submit pyspark` -> download JSON
-  receipt -> final Markdown render -> `terraform destroy` in a `finally` block
-  -> `gcloud` describe checks proving cluster and bucket are absent.
+  resolve planned `project_id` / `staging_bucket` / `cluster_name` / `region`
+  from the plan JSON -> `v11_check_dataproc_plan.py` -> explicit confirmation
+  token -> `apply` -> upload modules -> `gcloud dataproc jobs submit pyspark`
+  -> download JSON receipt -> final Markdown render -> `terraform destroy` in a
+  `finally` block -> `gcloud` describe checks proving cluster and bucket are
+  absent (requiring an explicit `NOT_FOUND` / `404` / `does not exist`
+  response; auth or network errors fail verification). When
+  `-TerraformVarsFile` is combined with explicit CLI parameters, `-var-file`
+  is followed by `-var` overrides so CLI values win consistently across plan,
+  apply, submit, destroy and verification.
 
 ## Live run protocol (post-D14 only)
 

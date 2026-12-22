@@ -38,6 +38,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+$ExplicitParams = @($PSBoundParameters.Keys)
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $TfDir = Join-Path $RepoRoot "cloud\terraform\dataproc_bench"
@@ -106,34 +107,123 @@ function Assert-RunParameters {
 }
 
 function Build-TerraformVarArgs {
-    $vars = @("project_id=$ProjectId")
-    $vars += "worker_count=$WorkerCount"
-    $vars += "spot_worker_count=$SpotWorkerCount"
-    $vars += "worker_machine_type=$WorkerMachineType"
+    param([bool]$AllowMissingVarsFile = $false)
     $varArgs = @()
-    if (-not [string]::IsNullOrWhiteSpace($TerraformVarsFile)) {
-        $resolvedVars = (Resolve-Path $TerraformVarsFile).Path
+    $hasVarsFile = -not [string]::IsNullOrWhiteSpace($TerraformVarsFile)
+    if ($hasVarsFile) {
+        if (Test-Path -LiteralPath $TerraformVarsFile) {
+            $resolvedVars = (Resolve-Path -LiteralPath $TerraformVarsFile).Path
+        } elseif ($AllowMissingVarsFile) {
+            $resolvedVars = $TerraformVarsFile
+        } else {
+            throw "TerraformVarsFile not found: $TerraformVarsFile"
+        }
         $varArgs += "-var-file=$resolvedVars"
-        return $varArgs
     }
-    foreach ($entry in $vars) {
+    $overrides = @()
+    if (-not $hasVarsFile) {
+        # No var file: always pass all four Terraform inputs (defaults included).
+        $overrides += "project_id=$ProjectId"
+        $overrides += "worker_count=$WorkerCount"
+        $overrides += "spot_worker_count=$SpotWorkerCount"
+        $overrides += "worker_machine_type=$WorkerMachineType"
+    } else {
+        # With -var-file: explicit CLI parameters are appended after -var-file as
+        # -var overrides, so CLI values take precedence and plan/apply/destroy all
+        # receive the exact same variable set.
+        if ($ExplicitParams -contains "ProjectId") { $overrides += "project_id=$ProjectId" }
+        if ($ExplicitParams -contains "WorkerCount") { $overrides += "worker_count=$WorkerCount" }
+        if ($ExplicitParams -contains "SpotWorkerCount") { $overrides += "spot_worker_count=$SpotWorkerCount" }
+        if ($ExplicitParams -contains "WorkerMachineType") { $overrides += "worker_machine_type=$WorkerMachineType" }
+    }
+    foreach ($entry in $overrides) {
         $varArgs += "-var"
         $varArgs += $entry
     }
     return $varArgs
 }
 
+function Get-JsonProperty {
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $null }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $null }
+    return $property.Value
+}
+
+function Resolve-PlanIdentity {
+    param([string]$PlanJsonPath)
+    $doc = Get-Content -LiteralPath $PlanJsonPath -Raw | ConvertFrom-Json
+    $plannedValues = Get-JsonProperty $doc "planned_values"
+    $outputs = Get-JsonProperty $plannedValues "outputs"
+    $variables = Get-JsonProperty $doc "variables"
+    $resolvedBucket = [string](Get-JsonProperty (Get-JsonProperty $outputs "staging_bucket") "value")
+    $resolvedCluster = [string](Get-JsonProperty (Get-JsonProperty $outputs "cluster_name") "value")
+    $resolvedRegion = [string](Get-JsonProperty (Get-JsonProperty $outputs "region") "value")
+    if ([string]::IsNullOrWhiteSpace($resolvedRegion)) {
+        $resolvedRegion = [string](Get-JsonProperty (Get-JsonProperty $variables "region") "value")
+    }
+    $resourceChanges = @(Get-JsonProperty $doc "resource_changes")
+    foreach ($resourceChange in $resourceChanges) {
+        if ($null -eq $resourceChange) { continue }
+        $resourceType = [string](Get-JsonProperty $resourceChange "type")
+        $after = Get-JsonProperty (Get-JsonProperty $resourceChange "change") "after"
+        if ([string]::IsNullOrWhiteSpace($resolvedRegion) -and $resourceType -eq "google_dataproc_cluster") {
+            $resolvedRegion = [string](Get-JsonProperty $after "region")
+        }
+        if ([string]::IsNullOrWhiteSpace($resolvedCluster) -and $resourceType -eq "google_dataproc_cluster") {
+            $resolvedCluster = [string](Get-JsonProperty $after "name")
+        }
+        if ([string]::IsNullOrWhiteSpace($resolvedBucket) -and $resourceType -eq "google_storage_bucket") {
+            $resolvedBucket = [string](Get-JsonProperty $after "name")
+        }
+    }
+    $resolvedProject = [string](Get-JsonProperty (Get-JsonProperty $variables "project_id") "value")
+    if ([string]::IsNullOrWhiteSpace($resolvedProject) -and $resolvedBucket.EndsWith("-df-v11-dataproc-bench")) {
+        $resolvedProject = $resolvedBucket.Substring(0, $resolvedBucket.Length - "-df-v11-dataproc-bench".Length)
+    }
+    if ($resolvedProject -notmatch "^[a-z][a-z0-9-]{4,28}[a-z0-9]$") {
+        throw "Unable to resolve a valid project_id from the Terraform plan JSON (got '$resolvedProject')."
+    }
+    if ($resolvedBucket -ne "$resolvedProject-df-v11-dataproc-bench") {
+        throw "Planned staging_bucket '$resolvedBucket' does not match planned project '$resolvedProject'."
+    }
+    if ($resolvedCluster -notmatch "^dataforge-v11-[a-z0-9-]{1,30}$") {
+        throw "Planned cluster_name '$resolvedCluster' is not a valid isolated v1.1 cluster name."
+    }
+    if ($resolvedRegion -ne "us-central1") {
+        throw "Planned region '$resolvedRegion' must be us-central1."
+    }
+    return @{
+        ProjectId   = $resolvedProject
+        BucketName  = $resolvedBucket
+        ClusterName = $resolvedCluster
+        Region      = $resolvedRegion
+    }
+}
+
 $isDryRun = $DryRun -or (-not $Execute)
 Assert-RunParameters
 
-$displayProject = if ($ProjectId) { $ProjectId } else { "<approved-gcp-project-id>" }
+if ($ProjectId) {
+    $displayProject = $ProjectId
+} elseif (-not [string]::IsNullOrWhiteSpace($TerraformVarsFile)) {
+    $displayProject = "<from-tfvars-file>"
+} else {
+    $displayProject = "<approved-gcp-project-id>"
+}
 $bucketName = "$displayProject-df-v11-dataproc-bench"
 $clusterName = "dataforge-v11-skew-bench"
 $region = "us-central1"
 $codePrefix = "gs://$bucketName/code"
 $receiptUri = "gs://$bucketName/receipts/$ReceiptName"
-$varPreview = @("-var", "project_id=$displayProject", "-var", "worker_count=$WorkerCount",
-    "-var", "spot_worker_count=$SpotWorkerCount", "-var", "worker_machine_type=$WorkerMachineType")
+$tfVarArgs = @(Build-TerraformVarArgs -AllowMissingVarsFile $isDryRun)
+$varPreview = @($tfVarArgs)
+if ([string]::IsNullOrWhiteSpace($ProjectId)) {
+    $varPreview = @($varPreview | ForEach-Object {
+        if ($_ -eq "project_id=") { "project_id=$displayProject" } else { $_ }
+    })
+}
 
 if ($isDryRun) {
     Write-Host "[v11-dataproc] DRY RUN (default). No terraform/gcloud calls will be made."
@@ -141,6 +231,9 @@ if ($isDryRun) {
     Write-Host "  Cluster          : $clusterName ($region, image 2.2-debian12)"
     Write-Host "  Bucket           : gs://$bucketName"
     Write-Host "  Workers          : primary=$WorkerCount spot=$SpotWorkerCount type=$WorkerMachineType"
+    if (-not [string]::IsNullOrWhiteSpace($TerraformVarsFile)) {
+        Write-Host "  Terraform vars   : -var-file=$TerraformVarsFile (explicit CLI -var overrides take precedence)"
+    }
     Write-Host "  Dataset / iters  : rows=$Rows iterations=$Iterations warmups=$Warmups"
     Write-Host "  Output directory : $OutputDir"
     Write-Host ""
@@ -163,8 +256,8 @@ if ($isDryRun) {
     exit 0
 }
 
-if ([string]::IsNullOrWhiteSpace($ProjectId)) {
-    throw "-ProjectId is required with -Execute."
+if ([string]::IsNullOrWhiteSpace($ProjectId) -and [string]::IsNullOrWhiteSpace($TerraformVarsFile)) {
+    throw "-ProjectId (or -TerraformVarsFile providing project_id) is required with -Execute."
 }
 Assert-CommandAvailable -Name $TerraformExe -FriendlyName "Terraform"
 Assert-CommandAvailable -Name $PythonExe -FriendlyName "Python"
@@ -175,7 +268,6 @@ foreach ($requiredPath in @($TfDir, $Checker, $Renderer)) {
     }
 }
 
-$tfVarArgs = Build-TerraformVarArgs
 $applied = $false
 $stagingBucket = ""
 $failure = $null
@@ -202,6 +294,17 @@ try {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($PlanJson, $jsonText, $utf8NoBom)
 
+    Write-Step "Resolving planned project/bucket/cluster identity from plan JSON"
+    $planIdentity = Resolve-PlanIdentity -PlanJsonPath $PlanJson
+    $ProjectId = $planIdentity.ProjectId
+    $stagingBucket = $planIdentity.BucketName
+    $bucketName = $planIdentity.BucketName
+    $clusterName = $planIdentity.ClusterName
+    $region = $planIdentity.Region
+    $codePrefix = "gs://$stagingBucket/code"
+    $receiptUri = "gs://$stagingBucket/receipts/$ReceiptName"
+    Write-Step "Resolved plan identity: project=$ProjectId bucket=$stagingBucket cluster=$clusterName region=$region"
+
     Write-Step "Step 3/8: fail-closed plan safety checker"
     Invoke-Native -Exe $PythonExe -ArgumentList @($Checker, $PlanJson) -Label "v11 plan safety checker"
 
@@ -222,13 +325,18 @@ try {
     $applied = $true
     Invoke-Native -Exe $TerraformExe -ArgumentList @("-chdir=$TfDir", "apply", "-input=false", "-auto-approve", $PlanFile) -Label "terraform apply"
 
-    $stagingBucket = ((& $TerraformExe "-chdir=$TfDir" output -raw staging_bucket) -join "").Trim()
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($stagingBucket)) {
+    $outputBucket = ((& $TerraformExe "-chdir=$TfDir" output -raw staging_bucket) -join "").Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($outputBucket)) {
         throw "Unable to read staging_bucket output after apply."
     }
     $outputCluster = ((& $TerraformExe "-chdir=$TfDir" output -raw cluster_name) -join "").Trim()
-    if (-not [string]::IsNullOrWhiteSpace($outputCluster)) {
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($outputCluster)) {
+        throw "Unable to read cluster_name output after apply."
+    }
+    if ($outputBucket -ne $stagingBucket -or $outputCluster -ne $clusterName) {
+        $stagingBucket = $outputBucket
         $clusterName = $outputCluster
+        throw "Applied outputs (bucket=$outputBucket, cluster=$outputCluster) disagree with the resolved plan identity."
     }
     $codePrefix = "gs://$stagingBucket/code"
     $receiptUri = "gs://$stagingBucket/receipts/$ReceiptName"
@@ -289,22 +397,32 @@ finally {
             Write-Step "Verifying cluster and bucket absence"
             $clusterOutput = & $GcloudExe dataproc clusters describe $clusterName --project=$ProjectId --region=$region 2>&1
             $clusterRc = $LASTEXITCODE
+            $clusterText = ($clusterOutput | Out-String)
             if ($clusterRc -eq 0) {
                 $cleanupFailure = "Cluster $clusterName still exists after destroy."
                 Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
-                Write-Host ($clusterOutput -join "`n")
-            } else {
+                Write-Host $clusterText
+            } elseif ($clusterText -match "NOT_FOUND|404|does not exist") {
                 Write-Host "[v11-dataproc] Verified cluster absent: $clusterName"
+            } else {
+                $cleanupFailure = "Cluster $clusterName absence could not be verified (gcloud exit $clusterRc, no NOT_FOUND/404 marker)."
+                Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
+                Write-Host $clusterText
             }
 
             $bucketOutput = & $GcloudExe storage buckets describe "gs://$stagingBucket" --project=$ProjectId 2>&1
             $bucketRc = $LASTEXITCODE
+            $bucketText = ($bucketOutput | Out-String)
             if ($bucketRc -eq 0) {
                 $cleanupFailure = "Bucket gs://$stagingBucket still exists after destroy."
                 Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
-                Write-Host ($bucketOutput -join "`n")
-            } else {
+                Write-Host $bucketText
+            } elseif ($bucketText -match "NOT_FOUND|404|does not exist") {
                 Write-Host "[v11-dataproc] Verified bucket absent: gs://$stagingBucket"
+            } else {
+                $cleanupFailure = "Bucket gs://$stagingBucket absence could not be verified (gcloud exit $bucketRc, no NOT_FOUND/404 marker)."
+                Write-Host "[v11-dataproc] ERROR: $cleanupFailure"
+                Write-Host $bucketText
             }
         }
         catch {
