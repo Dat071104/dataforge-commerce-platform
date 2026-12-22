@@ -1,17 +1,18 @@
 # GCP Dataproc Distributed Spark Skew Benchmark (v1.1)
 
-STATUS: LIVE_ATTEMPTS_FAILED_TEARDOWN_VERIFIED_RERUN_PENDING
+STATUS: LIVE_COMPLETE_TEARDOWN_VERIFIED
 
-This document defines the Middle-DE v1.1.0 distributed Spark skew benchmark
-package. The package, Terraform module, plan safety checker, PySpark job,
-FinOps calculator, report renderer and offline tests are built and verified
-locally. Two owner-authorized ephemeral live attempts ran on 2026-12-22; both
-failed on live-only PySpark job-group API misuse, and after each attempt the
-cluster and staging bucket were destroyed and verified absent (`NOT_FOUND`).
-The narrow job-group fix is applied and unit-tested, but the live rerun needs
-fresh authorization beyond the exhausted 2-cluster-creation cap. Every result
-cell below therefore remains intentionally `PENDING_LIVE_RUN`; no benchmark
-number is fabricated. See "Live attempts on 2026-12-22" below.
+This document records the Middle-DE v1.1.0 distributed Spark skew benchmark
+package and its validated live run. The package, Terraform module, plan safety
+checker, PySpark job, FinOps calculator, report renderer and offline tests are
+built and verified locally. After two failed owner-authorized ephemeral
+attempts on 2026-12-22 (live-only PySpark job-group API misuse), a third
+authorized run completed with status `COMPLETE` and semantic parity `PASS`.
+Every measured number below comes from the sanitized validated receipt at
+[`../evidence/v11/dataproc_skew_receipt.json`](../evidence/v11/dataproc_skew_receipt.json);
+no benchmark number is fabricated. After the run the cluster and staging
+bucket were destroyed and verified absent (`NOT_FOUND`/`404`). See
+"Live results" and "Live attempts on 2026-12-22" below.
 
 ## Why upgrade from M6 single-node Spark to distributed Dataproc?
 
@@ -212,72 +213,127 @@ further. Settled GCP invoices, network egress and taxes remain external.
    fails and the wrapper still destroys the cluster and bucket in `finally`.
 6. **Verify cleanup:** the wrapper verifies `gcloud dataproc clusters
    describe` and `gcloud storage buckets describe` both fail with not-found.
-7. **Publish only real results:** replace `PENDING_LIVE_RUN` cells only from a
-   validated live JSON receipt rendered with `--final`; never hand-enter
-   benchmarks from a partial run.
+7. **Publish only real results:** the result cells below come only from the
+   validated live JSON receipt rendered with `--final`; no hand-entered
+   benchmarks.
 
-## Live results placeholder (ZERO fabricated numbers)
+## Live results (validated receipt, 2026-12-22)
 
-Environment (to be filled only from a validated live receipt):
+Source: [`../evidence/v11/dataproc_skew_receipt.json`](../evidence/v11/dataproc_skew_receipt.json)
+(schema `v11.dataproc_skew.receipt.v1`, status `COMPLETE`, generated
+`2026-12-22T14:16:07Z`). The receipt was sanitized: the real GCP project ID is
+replaced with `gcp-project-redacted` and the driver UI host with
+`dataproc-master-redacted`.
+
+Environment (from the validated live receipt):
 
 | Field | Value |
 |---|---|
-| Cluster name | PENDING_LIVE_RUN |
-| Dataproc image / Spark version | PENDING_LIVE_RUN |
-| Rows / products | PENDING_LIVE_RUN |
-| Top-1 / top-10 product share | PENDING_LIVE_RUN |
-| Application ID | PENDING_LIVE_RUN |
-| Iterations / warm-ups | 3 / 1 (protocol) |
+| Cluster name | `dataforge-v11-skew-bench` |
+| Project | `gcp-project-redacted` |
+| Region / master | `us-central1` / `yarn` |
+| Dataproc image / Spark version | `2.2-debian12` / `3.5.3` |
+| Rows / products | 20,000,000 / 5,000 |
+| Top-1 / top-10 product share | 0.158334 / 0.424177 |
+| Application ID | `application_1797948474696_0001` |
+| Iterations / warm-ups | 3 / 1 |
+| Shuffle partitions | 96 |
+| Semantic parity | `PASS` |
+| Result row count | 20,000,000 |
+| Total revenue checksum SHA256 | `5d88496b4aad4989b7ac3aa3c8b034034c5e2ffd0dd8c6fdfe2449de5d0092de` |
+| Row checksum SHA256 | `983cad552596b59f033ed27ed2b154215649a305642f448eb0c9fefbf816df1b` |
 
-Distributed Spark metrics (all cells pending post-D14 live run):
+Distributed Spark metrics (median over 3 timed iterations per strategy; the
+Spark cache was cleared between every warm-up and timed iteration):
 
-| Metric | baseline_default | aqe_skew_join | broadcast_join | salted_join (optional) |
-|---|---|---|---|---|
-| Wall median (s) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Wall p95 (s) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Shuffle read total (B) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Shuffle remote read (B) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Shuffle local read (B) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Shuffle write (B) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Memory spilled (B) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Disk spilled (B) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| JVM GC time (ms) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| GC ratio (%) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Task p50 / p95 / max (ms) | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Task max/median ratio | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Result row count | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| Revenue checksum SHA256 | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
-| USD per run / USD per 10M rows | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN | PENDING_LIVE_RUN |
+| Metric | baseline_default | aqe_skew_join | broadcast_join |
+|---|---:|---:|---:|
+| Wall median (s) | 15.109 | 11.407 | 8.082 |
+| Wall p95 (s) | 16.349 | 11.76 | 8.384 |
+| Shuffle read total (B) | 262,382,645 | 262,293,483 | 13,244 |
+| Shuffle remote read (B) | 125,032,908 | 121,487,097 | 6,617 |
+| Shuffle local read (B) | 137,349,737 | 140,806,386 | 6,627 |
+| Shuffle write (B) | 262,382,645 | 262,289,659 | 13,244 |
+| Memory spilled (B) | 0 | 0 | 0 |
+| Disk spilled (B) | 0 | 0 | 0 |
+| JVM GC time (ms) | 1,177 | 670 | 772 |
+| GC ratio (%) | 1.292 | 0.806 | 1.278 |
+| Task p50 / p95 / max (ms) | 413 / 2,285 / 7,798 | 1,668.5 / 2,302 / 3,082 | 21 / 44 / 63 |
+| Task max/median ratio | 18.88 | 1.85 | 3 |
+| Result row count | 20,000,000 | 20,000,000 | 20,000,000 |
+| Revenue checksum SHA256 (prefix) | `5d88496b4aad4989` | `5d88496b4aad4989` | `5d88496b4aad4989` |
 
-### Live attempts on 2026-12-22 (no benchmark numbers published)
+Per-iteration receipts are in the rendered report and the linked JSON receipt.
+All nine timed runs (3 strategies x 3 iterations) produced 20,000,000 result
+rows with identical total-revenue and grouped-row SHA256 checksums, so
+`protocol.parity = PASS`.
 
-Owner authorized an ephemeral burst (`go dataproc, already logged in`, about
-$0.2-$1.4 envelope) on the default shape: 1 master + 2 primary workers
-`n2-standard-4`, 50 GiB `pd-standard`, `us-central1-a`, 20,000,000 rows,
-3 iterations, 1 warmup. Both attempts ran the fail-closed plan checker
-(`scripts/v11_check_dataproc_plan.py`, exit 0) before `terraform apply`, and
-both were torn down by the wrapper `finally` destroy. No receipt was produced
-by either attempt, so no live number is published in this document.
+FinOps cost estimate (job-level values from the receipt, runtime
+`3.452456` minutes):
 
-| Attempt | Wrapper window (UTC) | Plan checker | PySpark failure | Teardown proof | Gross FinOps estimate |
+| Metric | Value |
+|---|---:|
+| Hourly rate (USD/h) | 0.71092718 |
+| USD per minute | 0.01184879 |
+| USD per run | 0.04090742 |
+| USD per 10M rows | 0.02045371 |
+| Compute total (USD/h) | 0.582708 |
+| Dataproc surcharge (USD/h) | 0.12 |
+| PD-standard disk (USD/h) | 0.00821918 |
+| GCS staging (USD/h) | 0 |
+| Total hourly rate (USD/h) | 0.71092718 |
+
+The default shape is 1 master + 2 primary `n2-standard-4` workers (12 vCPUs,
+150 GiB PD-standard). The receipt `usd_per_run` uses the in-job FinOps runtime
+minutes (`3.452456`), not the full wrapper wall clock.
+
+Teardown proof (captured independently after the run in
+`review_scratch/v11_dataproc_live/teardown_proof.txt`):
+
+- `gcloud dataproc clusters describe dataforge-v11-skew-bench` -> `NOT_FOUND`
+  (exit 1).
+- `gcloud storage buckets describe gs://<project>-df-v11-dataproc-bench` ->
+  `404` not found (exit 1).
+- `gcloud dataproc clusters list --region=us-central1` -> `Listed 0 items.`
+  (0 clusters).
+- `gcloud compute instances list` matches the pre-run baseline: soak VM
+  `dataforge-m5-airflow-m5soak01` is still `TERMINATED` and the external team
+  VMs are untouched.
+- `.terraform/` and `terraform.tfstate*` were moved out of the worktree into
+  the scratch state archive and `.terraform.lock.hcl` was restored, leaving the
+  Terraform module directory clean.
+
+### Live attempts on 2026-12-22 (three authorized ephemeral cluster creations)
+
+Attempts 1 and 2 failed before producing a receipt; attempt 3 produced the
+validated receipt quoted above. All three ran the fail-closed plan checker
+(`scripts/v11_check_dataproc_plan.py`, exit 0) before `terraform apply` on the
+default shape (1 master + 2 primary `n2-standard-4`, 50 GiB `pd-standard`,
+`us-central1-a`, 20,000,000 rows, 3 iterations, 1 warmup), and all three were
+torn down by the wrapper `finally` destroy.
+
+| Attempt | Wrapper window (UTC) | Plan checker | Outcome | Teardown proof | Gross FinOps estimate |
 |---|---|---|---|---|---:|
-| 1 | 13:13:29-13:22:07 (8.6 min) | PASS (5 resources) | `TypeError: 'NoneType' object does not support the context manager protocol` at `run_timed_iteration` (`with spark.sparkContext.setJobGroup(...)`; PySpark `setJobGroup` returns `None`) | Cluster `NOT_FOUND`, bucket `404`, 0 clusters listed; soak VM still `TERMINATED` | ~$0.10 |
-| 2 | 13:23:59-13:34:16 (10.3 min) | PASS (5 resources) | `AttributeError: 'SparkContext' object has no attribute 'clearJobGroup'` in the timed-iteration `finally` (PySpark 3.5 has no Python `clearJobGroup`) | Cluster `NOT_FOUND`, bucket `404`, 0 clusters listed; soak VM still `TERMINATED` | ~$0.12 |
+| 1 | 13:13:29-13:22:07 (8.6 min) | PASS (5 resources) | `TypeError: 'NoneType' object does not support the context manager protocol` at `run_timed_iteration` (`with spark.sparkContext.setJobGroup(...)`; PySpark `setJobGroup` returns `None`) | Cluster `NOT_FOUND`, bucket `404`, 0 clusters listed; soak VM still `TERMINATED` | ~$0.102 |
+| 2 | 13:23:59-13:34:16 (10.3 min) | PASS (5 resources) | `AttributeError: 'SparkContext' object has no attribute 'clearJobGroup'` in the timed-iteration `finally` (PySpark 3.5 has no Python `clearJobGroup`) | Cluster `NOT_FOUND`, bucket `404`, 0 clusters listed; soak VM still `TERMINATED` | ~$0.122 |
+| 3 | 14:04:29-14:18:37 (14.1 min) | PASS (5 resources) | Success: receipt `COMPLETE`, parity `PASS`, 20,000,000 result rows, 3 strategies x 3 iterations | Cluster `NOT_FOUND`, bucket `404`, 0 clusters listed; soak VM still `TERMINATED` | ~$0.167 |
 
-Estimates are gross list-price upper bounds from
+Gross FinOps estimates are list-price upper bounds from
 `labs/dataproc_skew_v11/finops_cost.py` (`$0.01184879/minute` for this shape)
-over the full wrapper windows, which include init/plan/destroy overhead; total
-about `$0.22`, not a settled invoice. Fixes applied after the attempts: timed
-iterations now call `setJobGroup`, collect, then clear job-group state via
-`removeLocalProperty` on the `spark.jobGroup.*` keys; metrics collection also
-falls back to driver-localhost REST on the UI port, and the receipt writer
-flushes explicit UTF-8 bytes. All three are covered by fake-Spark unit tests;
-dataset generation and the baseline warmup query succeeded live in both
-attempts, but REST metrics collection and receipt writing were not reached
-live. A rerun needs authorization for one more ephemeral cluster creation
-(the 2-creation cap for this wave is exhausted) and must replace the
-`PENDING_LIVE_RUN` cells only from a validated `COMPLETE` receipt at
-[`../evidence/v11/dataproc_skew_receipt.json`](../evidence/v11/dataproc_skew_receipt.json).
+over the full wrapper windows, which include Terraform init/plan/apply/destroy
+overhead; they are not a settled invoice. Total burst cost across attempts 1-3
+is about `$0.39` gross (`~$0.102 + ~$0.122 + ~$0.167`); the attempt-3 receipt's
+in-job FinOps estimate is `$0.04090742` over `3.452456` runtime minutes.
+
+Fixes applied before attempt 3 and verified live: `setLocalProperty(key, None)`
+clears job-group local properties (no `clearJobGroup`/`removeLocalProperty`),
+full `taskList?offset=0&length=...` pagination, skipped-stage guard (no
+`/taskList` fetch for AQE-skipped stages), sub-millisecond task-duration ratio
+floor, a short retry loop on weakly consistent `SparkStatusTracker` stage IDs,
+and a PowerShell 5.1 `ErrorActionPreference` guard around the post-destroy
+`describe` absence checks. Dataset generation, warm-ups, all timed iterations,
+REST metrics collection, receipt writing, final report rendering and destroy
+all succeeded live in attempt 3.
 
 ## Verification and limits
 
@@ -296,5 +352,7 @@ live. A rerun needs authorization for one more ephemeral cluster creation
   and must be read from the actual receipt.
 - The 2026-12-22 live attempts above created and destroyed only the isolated
   five-resource benchmark stack; shared soak/week/external resources were not
-  touched, and no live benchmark number is claimed until an authorized rerun
-  produces a validated `COMPLETE` receipt.
+  touched. Attempts 1-2 published no benchmark number; attempt 3 is published
+  only from the validated `COMPLETE` receipt at
+  [`../evidence/v11/dataproc_skew_receipt.json`](../evidence/v11/dataproc_skew_receipt.json)
+  with verified teardown (`NOT_FOUND` cluster, `404` bucket, 0 clusters).
