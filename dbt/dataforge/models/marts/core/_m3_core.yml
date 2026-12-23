@@ -729,11 +729,11 @@ models:
     data_tests:
     - unique:
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - not_null:
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -756,14 +756,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_date')
           field: date_key
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -786,14 +786,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_customer')
           field: customer_key
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -807,14 +807,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_product')
           field: product_key
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -828,14 +828,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_province')
           field: province_key
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -849,14 +849,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_junk_flags')
           field: junk_flags_key
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -897,7 +897,7 @@ models:
     data_tests:
     - not_null:
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - accepted_values:
         arguments:
@@ -907,7 +907,7 @@ models:
           - cancelled
           - processing
         config:
-          where: order_date between date('2022-01-01') and date('2026-12-31')
+          where: order_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1022,11 +1022,11 @@ models:
     data_tests:
     - unique:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - not_null:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1049,14 +1049,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_date')
           field: date_key
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1079,14 +1079,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_date')
           field: date_key
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1109,14 +1109,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_customer')
           field: customer_key
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1130,14 +1130,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_province')
           field: province_key
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1151,14 +1151,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_junk_flags')
           field: junk_flags_key
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1190,7 +1190,7 @@ models:
     data_tests:
     - not_null:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - accepted_values:
         arguments:
@@ -1198,7 +1198,7 @@ models:
           - failed
           - success
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1212,7 +1212,7 @@ models:
     data_tests:
     - not_null:
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - accepted_values:
         arguments:
@@ -1222,7 +1222,7 @@ models:
           - wallet
           - bank_transfer
         config:
-          where: payment_date between date('2022-01-01') and date('2026-12-31')
+          where: payment_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1283,11 +1283,11 @@ models:
     data_tests:
     - unique:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - not_null:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1301,11 +1301,10 @@ models:
     data_tests:
     - relationships:
         arguments:
-          to: '{{ ''(select order_item_id from '' ~ ref(''fct_order_line'') ~ " where order_date between date ''2022-01-01''
-            and date ''2026-12-31'')" }}'
+          to: '{{ ''(select order_item_id from '' ~ ref(''fct_order_line'') ~ " where order_date >= date ''2022-01-01'')" }}'
           field: order_item_id
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1328,14 +1327,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_date')
           field: date_key
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1358,14 +1357,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_date')
           field: date_key
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1388,14 +1387,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_customer')
           field: customer_key
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1409,14 +1408,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_product')
           field: product_key
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1430,14 +1429,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_province')
           field: province_key
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1451,14 +1450,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_junk_flags')
           field: junk_flags_key
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1499,14 +1498,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - accepted_values:
         arguments:
           values:
           - completed
         config:
-          where: return_date between date('2022-01-01') and date('2026-12-31')
+          where: return_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1570,11 +1569,11 @@ models:
     data_tests:
     - unique:
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - not_null:
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1588,14 +1587,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_date')
           field: date_key
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1621,7 +1620,7 @@ models:
           to: ref('dim_date')
           field: date_key
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1647,7 +1646,7 @@ models:
           to: ref('dim_date')
           field: date_key
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1673,7 +1672,7 @@ models:
           to: ref('dim_date')
           field: date_key
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1696,14 +1695,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_customer')
           field: customer_key
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1717,14 +1716,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_province')
           field: province_key
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1756,7 +1755,7 @@ models:
     data_tests:
     - not_null:
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - accepted_values:
         arguments:
@@ -1766,7 +1765,7 @@ models:
           - cancelled
           - processing
         config:
-          where: ordered_date between date('2022-01-01') and date('2026-12-31')
+          where: ordered_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1871,14 +1870,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          where: snapshot_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_date')
           field: date_key
         config:
-          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          where: snapshot_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1892,7 +1891,7 @@ models:
     data_tests:
     - not_null:
         config:
-          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          where: snapshot_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1906,14 +1905,14 @@ models:
     data_tests:
     - not_null:
         config:
-          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          where: snapshot_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     - relationships:
         arguments:
           to: ref('dim_product')
           field: product_key
         config:
-          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          where: snapshot_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:
@@ -1927,7 +1926,7 @@ models:
     data_tests:
     - not_null:
         config:
-          where: snapshot_date between date('2022-01-01') and date('2026-12-31')
+          where: snapshot_date >= date('2022-01-01')
           enabled: '{{ target.name == ''m3_dev'' }}'
     config:
       meta:

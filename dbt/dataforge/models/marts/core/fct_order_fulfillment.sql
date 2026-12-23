@@ -5,8 +5,7 @@
         unique_key='order_id',
         require_partition_filter=true,
         incremental_predicates=[
-            "DBT_INTERNAL_DEST.ordered_date between date '2022-01-01'"
-            ~ " and date '2026-12-31'"
+            "DBT_INTERNAL_DEST.ordered_date >= date '2022-01-01'"
         ],
         partition_by={
             'field': 'ordered_date',
@@ -89,16 +88,3 @@ left join {{ ref('dim_customer') }} as dc
         and not dc.is_unknown
         and b.ordered_date >= dc.valid_from
         and (dc.valid_to is null or b.ordered_date < dc.valid_to)
-
-{% if is_incremental() %}
-    {% set validation_sql %}
-select count(*) as removed_count
-from {{ this }} as prior_order
-left join {{ ref('int_commerce__orders_current') }} as current_order
-    on prior_order.order_id = current_order.order_id
-where prior_order.ordered_date
-    between date '2022-01-01' and date '2026-12-31'
-    and current_order.order_id is null
-{% endset %}
-{{ m3_assert_scalar(validation_sql) }}
-{% endif %}

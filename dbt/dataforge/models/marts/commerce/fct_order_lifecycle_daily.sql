@@ -24,10 +24,14 @@
    actual completed refunds; a cancelled order without a return records
    0 here while net_revenue is forced to 0). Late columns come from ONE
    latest-change row (qualify row_number() ... = 1), never from
-   independent maxima. On incremental runs only partitions inside the
-   bounded late_arrival_lookback_days window (or the explicit
-   late_arrival_backfill_dates partitions) are rewritten via
-   insert_overwrite; all other partitions are untouched. #}
+   independent maxima. On incremental runs only the inclusive
+   late_arrival_lookback_days window (or the explicit
+   late_arrival_backfill_dates partitions) is scanned and rewritten via
+   insert_overwrite, with the partition filter pushed into both source
+   CTEs before GROUP BY so BigQuery prunes partitions on fct_order_line
+   (order_date) and fct_return (return_date); all other partitions are
+   untouched. Full refresh starts at a constant lower bound rather than
+   an upper-bounded literal so later years are never truncated. #}
 
 with line_agg as (
     select
@@ -40,7 +44,11 @@ with line_agg as (
         sum(gross_item_value) as gross_amount,
         sum(net_order_value) as net_order_amount
     from {{ ref('fct_order_line') }}
-    where order_date between date '2022-01-01' and date '2026-12-31'
+    {% if is_incremental() %}
+        where {{ late_arriving_partition_filter('order_date') }}
+    {% else %}
+        where order_date >= date '2022-01-01'
+    {% endif %}
     group by order_id, order_date, order_date_key
 ),
 
@@ -49,7 +57,16 @@ refund_agg as (
         order_id,
         sum(completed_refund_amount) as completed_refund_amount
     from {{ ref('fct_return') }}
-    where order_date between date '2022-01-01' and date '2026-12-31'
+    {% if is_incremental() %}
+        {# fct_return requires a return_date partition filter; the order_date
+           window restricts the reopened order cohort so late refunds whose
+           return_date is after order_date are never dropped. #}
+        where
+            {{ late_arriving_partition_lower_bound('return_date') }}
+            and ({{ late_arriving_partition_filter('order_date') }})
+    {% else %}
+        where return_date >= date '2022-01-01'
+    {% endif %}
     group by order_id
 ),
 
@@ -106,7 +123,7 @@ left join refund_agg as r
 left join late_agg as a
     on l.order_id = a.order_id
 where
-    l.order_date between date '2022-01-01' and date '2026-12-31'
+    l.order_date >= date '2022-01-01'
     {% if is_incremental() %}
         and ({{ late_arriving_partition_filter('l.order_date') }})
     {% endif %}
