@@ -13,7 +13,7 @@ Use the shell to inspect files, move data through small command pipelines, keep 
 | Concept | DataForge path | How it connects |
 |---|---|---|
 | Repository navigation and review | `README.md` | Gives the local setup and the project entry points. |
-| Reproducible command-line practice | `tests/learning/test_linux_cli_lab.py` | Exercises the Linux command-line lab in CI; this shell lab is skipped on Windows. |
+| Reproducible command-line practice | `tests/unit/test_linux_cli_lab.py` | Exercises the Linux command-line lab in CI; this shell lab is skipped on Windows. |
 | Input-to-output steps | `src/dataforge/ingestion.py` | Shows a Python ingestion path whose inputs and results can be inspected from the shell. |
 
 ## Exercises on DataForge

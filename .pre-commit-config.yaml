@@ -48,7 +48,7 @@ repos:
         args: [--strict, -d, "{extends: relaxed, rules: {line-length: {max: 160}}}"]
         # Existing YAML warnings at ab345f7; keep exceptions to these exact files.
         exclude: |
-          (?x)^(?:\.github/workflows/(?:ci|dbt-docs-pages|week7-ci|week8-ci)\.yml|
+          (?x)^(?:\.github/workflows/(?:ci|dbt-docs-pages|week7-ci|ci-streaming-cdc)\.yml|
           cloud/workflows/(?:week7_weather_workflow|week7_workflow)\.yaml|
           contracts/(?:mart_weather_province_daily\.v1|weather_landing\.v1)\.yaml)$
 

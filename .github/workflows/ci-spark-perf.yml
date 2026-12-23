@@ -7,14 +7,14 @@ on:
       - 'labs/spark_depth/**'
       - 'docs/cloud/week6/**'
       - 'docs/perf/**'
-      - '.github/workflows/week6-spark.yml'
+      - '.github/workflows/ci-spark-perf.yml'
   pull_request:
     paths:
       - 'labs/spark_nyc_taxi/**'
       - 'labs/spark_depth/**'
       - 'docs/cloud/week6/**'
       - 'docs/perf/**'
-      - '.github/workflows/week6-spark.yml'
+      - '.github/workflows/ci-spark-perf.yml'
 
 permissions:
   contents: read
