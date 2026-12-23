@@ -38,6 +38,7 @@ def test_lineage_map_covers_daily_dag_task_ids_and_has_nonempty_edges() -> None:
         "commerce_incremental_extract_bronze",
         "weather_cloud_run",
         "dbt_candidate_build",
+        "dq_gates_enforce",
         "dq_gates_shadow",
         "wap_publish",
         "write_run_metadata",

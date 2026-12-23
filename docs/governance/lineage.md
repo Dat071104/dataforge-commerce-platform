@@ -16,7 +16,7 @@ The fixture is opt-in through `DATAFORGE_M8_CI_FIXTURE=1`. It refuses authorized
 | `commerce_incremental_extract_bronze` | `commerce_orders` | `bronze_orders` |
 | `weather_cloud_run` | — | `weather_daily` |
 | `dbt_candidate_build` | `bronze_orders`, `weather_daily` | `candidate_daily` |
-| `dq_gates_shadow` | `candidate_daily` | `dq_results` |
+| `dq_gates_enforce` (historical fixture: `dq_gates_shadow`) | `candidate_daily` | `dq_results` |
 | `wap_publish` | `candidate_daily`, `dq_results` | `mart_daily` |
 | `write_run_metadata` | `mart_daily` | `run_metadata` |
 | `notify_soak_status` | `run_metadata` | — |

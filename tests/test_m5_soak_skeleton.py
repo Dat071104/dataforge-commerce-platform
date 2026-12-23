@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 import pytest
 import yaml
 
+from dataforge.soak import dag_runtime
 from dataforge.soak.platform import (
     DOMAINS,
     ORDERED_STAGES,
@@ -169,7 +170,7 @@ def test_daily_platform_dag_skeleton_integrity_and_live_guard(
     assert dag_kwargs["max_active_runs"] == 1
     assert dag_kwargs["is_paused_upon_creation"] is True
     assert dag_kwargs["dagrun_timeout"] == timedelta(hours=2)
-    assert dag_kwargs["default_args"]["owner"] == "dataforge-m5-soak"
+    assert dag_kwargs["default_args"]["owner"] == "dataforge-platform"
     assert dag_kwargs["default_args"]["retries"] == 1
     assert dag_kwargs["default_args"]["execution_timeout"] == timedelta(minutes=20)
     assert dag_kwargs["deadline"][0] == "DeadlineAlert"
@@ -185,7 +186,7 @@ def test_daily_platform_dag_skeleton_integrity_and_live_guard(
         "commerce_incremental_extract_bronze",
         "weather_cloud_run",
         "dbt_candidate_build",
-        "dq_gates_shadow",
+        "dq_gates_enforce",
         "wap_publish",
         "write_run_metadata",
         "notify_soak_status",
@@ -199,8 +200,8 @@ def test_daily_platform_dag_skeleton_integrity_and_live_guard(
         "commerce_incremental_extract_bronze",
         "weather_cloud_run",
     }
-    assert tasks["dq_gates_shadow"].upstreams == ["dbt_candidate_build"]
-    assert tasks["wap_publish"].upstreams == ["dq_gates_shadow"]
+    assert tasks["dq_gates_enforce"].upstreams == ["dbt_candidate_build"]
+    assert tasks["wap_publish"].upstreams == ["dq_gates_enforce"]
     assert tasks["write_run_metadata"].upstreams == ["resolve_soak_run", "wap_publish"]
     assert tasks["notify_soak_status"].upstreams == ["write_run_metadata"]
 
@@ -212,19 +213,28 @@ def test_daily_platform_dag_skeleton_integrity_and_live_guard(
         tasks["notify_soak_status"].fn({"run_id": "r1", "status": "SUCCESS"})
 
 
-def test_r8_dag_start_date_tracks_config_with_safe_default(
+def test_r8_dag_start_date_tracks_config_with_dynamic_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-01")
+    monkeypatch.delenv("DATAFORGE_DAG_START_DATE", raising=False)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     assert captured["dag_kwargs"]["start_date"] == datetime(
         2026, 12, 1, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
     )
-    assert dag_mod._resolve_soak_start_date("") == datetime(
-        2026, 12, 5, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
+    assert dag_runtime.resolve_dag_start_date("") == datetime(
+        2026, 12, 1, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
     )
+    monkeypatch.setenv("DATAFORGE_DAG_START_DATE", "2026-12-03")
+    assert dag_runtime.resolve_dag_start_date() == datetime(
+        2026, 12, 3, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
+    )
+    monkeypatch.delenv("DATAFORGE_DAG_START_DATE")
+    monkeypatch.delenv("DATAFORGE_SOAK_START_DATE")
+    expected_day = datetime.now(timezone.utc).date() - timedelta(days=1)
+    assert dag_runtime.resolve_dag_start_date().date() == expected_day
 
 
 def test_d2_d3_bootstrap_compose_env_start_date_and_fixed_1000_ict_deadline(
@@ -267,7 +277,7 @@ def test_d2_d3_bootstrap_compose_env_start_date_and_fixed_1000_ict_deadline(
         monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", interpolated)
         captured = _install_airflow_sdk_stub(monkeypatch)
         sys.modules.pop("dags.dataforge_daily_platform", None)
-        dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+        importlib.import_module("dags.dataforge_daily_platform")
         assert captured["dag_kwargs"]["start_date"] == datetime(
             2026, 12, 1, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
         )
@@ -282,17 +292,17 @@ def test_d2_d3_bootstrap_compose_env_start_date_and_fixed_1000_ict_deadline(
     assert logical_sched + deadline_cfg["interval"] == datetime(2026, 12, 5, 10, 0, tzinfo=ict)
 
     for queued in (queued_ontime, queued_late):
-        dl_ict, dl_utc = dag_mod.resolve_dag_deadline(logical_sched, queued)
+        dl_ict, dl_utc = dag_runtime.resolve_dag_deadline(logical_sched, queued)
         assert dl_ict == datetime(2026, 12, 5, 10, 0, tzinfo=ict)
         assert dl_utc == datetime(2026, 12, 5, 3, 0, tzinfo=timezone.utc)
 
     # D3a: manual non-canonical 09:30 or None must fail closed or mark OFF_SLO_DIAGNOSTIC
     with pytest.raises(ValueError, match="canonical 09:00:00"):
-        dag_mod.resolve_dag_deadline(datetime(2026, 12, 5, 9, 30, tzinfo=ict), run_type="manual")
+        dag_runtime.resolve_dag_deadline(datetime(2026, 12, 5, 9, 30, tzinfo=ict), run_type="manual")
     with pytest.raises(ValueError, match="canonical 09:00:00"):
-        dag_mod.resolve_dag_deadline(None, run_type="manual")
+        dag_runtime.resolve_dag_deadline(None, run_type="manual")
     assert (
-        dag_mod.resolve_dag_deadline(
+        dag_runtime.resolve_dag_deadline(
             datetime(2026, 12, 5, 9, 30, tzinfo=ict),
             run_type="manual",
             allow_off_slo_diagnostic=True,
@@ -314,7 +324,7 @@ def test_d2_d3_bootstrap_compose_env_start_date_and_fixed_1000_ict_deadline(
     # Wire real resolve_soak_run DAG task callable against stubbed Airflow context
     resolve_fn = captured["tasks"]["resolve_soak_run"].fn
     fake_ctx: dict[str, Any] = {}
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: fake_ctx)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: fake_ctx)
 
     fake_ctx.update(
         {

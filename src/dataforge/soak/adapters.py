@@ -280,11 +280,11 @@ def reconcile_typed_equality(expected: Any, actual: Any) -> bool:
 def classify_gate_verdicts(
     checks: list[GateCheckOutcome],
     *,
-    dq_mode: str = "warn",
+    dq_mode: str = "enforce",
 ) -> dict[str, Any]:
-    """Separate blocking safety invariants from shadow/advisory DQ quality verdicts."""
-    if dq_mode not in {"warn", "block"}:
-        raise ValueError("dq_mode must be 'warn' or 'block'")
+    """Separate blocking safety invariants from advisory DQ quality verdicts."""
+    if dq_mode not in {"enforce", "warn", "block"}:
+        raise ValueError("dq_mode must be 'enforce', 'warn', or 'block'")
     safety_failures: list[str] = []
     shadow_failures: list[str] = []
     for item in checks:
@@ -296,7 +296,9 @@ def classify_gate_verdicts(
                 safety_failures.append(item.check_id)
             else:
                 shadow_failures.append(item.check_id)
-    blocking = bool(safety_failures) or (dq_mode == "block" and bool(shadow_failures))
+    blocking = bool(safety_failures) or (
+        dq_mode in {"block", "enforce"} and bool(shadow_failures)
+    )
     return {
         "enforced_safety_verdict": "FAIL" if safety_failures else "PASS",
         "shadow_dq_verdict": "WARN" if shadow_failures else "PASS",
@@ -486,7 +488,7 @@ class MockSoakBoundaries:
             validate_soak_dataset(ds)
         envelope = self._envelope(spec)
         telemetry = self._aggregate_upstreams(envelope, upstreams)
-        dq_mode = str(envelope.get("dq_mode") or spec.get("dq_mode") or "warn")
+        dq_mode = str(envelope.get("dq_mode") or spec.get("dq_mode") or "enforce")
         return self._record(
             "dbt_candidate_build",
             {
@@ -506,7 +508,7 @@ class MockSoakBoundaries:
 
     def evaluate_dq_gates(self, spec: dict[str, Any], dbt_build: dict[str, Any]) -> dict[str, Any]:
         envelope = self._envelope(spec if ("run_envelope" in spec or "dq_mode" in spec) else dbt_build)
-        dq_mode = str(envelope.get("dq_mode") or spec.get("dq_mode") or dbt_build.get("dq_mode") or "warn")
+        dq_mode = str(envelope.get("dq_mode") or spec.get("dq_mode") or dbt_build.get("dq_mode") or "enforce")
         actual_controls = dict(dbt_build.get("actual_controls") or {})
         expected_controls = dict(dbt_build.get("expected_controls") or {})
         completeness_ok = (
@@ -535,7 +537,7 @@ class MockSoakBoundaries:
             for c in checks
         }
         return self._record(
-            "dq_gates_shadow",
+            "dq_gates_enforce",
             {
                 **dbt_build,
                 **summary,
@@ -555,7 +557,9 @@ class MockSoakBoundaries:
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]:
         envelope = self._envelope(gate_result if "run_envelope" in gate_result else spec)
         if gate_result.get("publication_blocked"):
-            raise SoakBoundaryError("Dry-run aborted on blocking safety verdict or dq_mode=block")
+            raise SoakBoundaryError(
+                "Dry-run aborted on blocking safety verdict or dq_mode=block/enforce"
+            )
         return self._record(
             "wap_publish",
             {
@@ -705,7 +709,7 @@ class MockSoakBoundaries:
             ),
             "destination": "m_soak_dq.run_metadata",
             "published": published_flag,
-            "dq_mode": str(envelope.get("dq_mode") or spec.get("dq_mode") or "warn"),
+            "dq_mode": str(envelope.get("dq_mode") or spec.get("dq_mode") or "enforce"),
             "dry_run": bool(envelope.get("dry_run", spec.get("dry_run", True))),
         }
         return self._record("write_run_metadata", record)
@@ -846,7 +850,7 @@ def build_fallback_run_spec(context: dict[str, Any] | None) -> dict[str, Any]:
         "is_late_recovery": is_recovery,
         "slo_deadline_ict": dl_ict_str,
         "slo_deadline_utc": dl_utc_str,
-        "dq_mode": str(conf_map.get("dq_mode", params.get("dq_mode", "warn"))),
+        "dq_mode": str(conf_map.get("dq_mode", params.get("dq_mode", "enforce"))),
         "dry_run": bool(conf_map.get("dry_run", params.get("dry_run", True))),
         "expected_controls": {},
         "head_sha": os.environ.get("DATAFORGE_HEAD_SHA", "local-dry-run"),
@@ -881,7 +885,7 @@ def derive_upstream_terminal_outcome(
     dag_run = ctx.get("dag_run")
     current_ti = ctx.get("task_instance")
     # These are the DAG's owned upstream ids, not an ORM DagRun query.
-    task_ids = {"resolve_soak_run", "dbt_candidate_build", "dq_gates_shadow", "wap_publish"}
+    task_ids = {"resolve_soak_run", "dbt_candidate_build", "dq_gates_enforce", "wap_publish"}
     task_ids.update(
         task_id
         for stages in resolve_domain_stage_tasks(DOMAINS).values()

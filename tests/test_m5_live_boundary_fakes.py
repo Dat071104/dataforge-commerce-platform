@@ -21,6 +21,7 @@ from google.cloud import bigquery
 
 from dataforge.incremental.batch import canonical_json
 from dataforge.incremental.source import SequenceBatch
+from dataforge.soak import dag_runtime
 from dataforge.soak import live as live_module
 from dataforge.soak.live import LiveSoakBoundaries
 from tests.test_m5_soak_live import _FakeStorageClient
@@ -445,7 +446,7 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_module = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
 
     project = "demo-project"
     token = "m5token1"
@@ -546,8 +547,8 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     monkeypatch.setenv("DATAFORGE_SOAK_R_TIMESTAMP", retention)
     monkeypatch.setenv("DATAFORGE_HEAD_SHA", "a" * 40)
     monkeypatch.setenv("DATAFORGE_IMAGE_DIGEST", "sha256:" + "b" * 64)
-    monkeypatch.setattr(dag_module, "require_authorized_live_boundaries", lambda: boundaries)
-    monkeypatch.setattr(dag_module, "emit_soak_structured_log", lambda payload, **_kwargs: payload)
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: boundaries)
+    monkeypatch.setattr(dag_runtime, "emit_soak_structured_log", lambda payload, **_kwargs: payload)
 
     ict = __import__("zoneinfo").ZoneInfo("Asia/Ho_Chi_Minh")
     context = {
@@ -561,7 +562,7 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
         "params": {"dry_run": False, "dq_mode": "warn", "allow_off_slo_diagnostic": True},
         "task_instance": SimpleNamespace(try_number=1),
     }
-    monkeypatch.setattr(dag_module, "get_current_context", lambda: context)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: context)
     tasks = captured["tasks"]
 
     spec = tasks["resolve_soak_run"].fn()
@@ -573,7 +574,7 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     built = tasks["dbt_candidate_build"].fn(spec, [extracted, weather])
     consumer_cw = f"{project}.m_soak_marts.mart_soak_commerce_weather_daily"
     assert consumer_cw not in bq.tables
-    gated = tasks["dq_gates_shadow"].fn(built)
+    gated = tasks["dq_gates_enforce"].fn(built)
     assert consumer_cw not in bq.tables
     published = tasks["wap_publish"].fn(gated)
     assert consumer_cw in bq.tables
@@ -702,7 +703,7 @@ def test_recovery_business_date_dispatches_weather_and_preserves_original_schedu
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_module = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
 
     project = "demo-project"
     token = "m5token1"
@@ -750,7 +751,7 @@ def test_recovery_business_date_dispatches_weather_and_preserves_original_schedu
     monkeypatch.setenv("DATAFORGE_SOAK_R_TIMESTAMP", "2027-01-01T00:00:00Z")
     monkeypatch.setenv("DATAFORGE_HEAD_SHA", "c" * 40)
     monkeypatch.setenv("DATAFORGE_IMAGE_DIGEST", "sha256:" + "d" * 64)
-    monkeypatch.setattr(dag_module, "require_authorized_live_boundaries", lambda: boundaries)
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: boundaries)
 
     class _FixedDatetime(datetime):
         @classmethod
@@ -758,11 +759,11 @@ def test_recovery_business_date_dispatches_weather_and_preserves_original_schedu
             base = cls(2026, 12, 12, 10, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
             return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
 
-    monkeypatch.setattr(dag_module, "datetime", _FixedDatetime)
+    monkeypatch.setattr(dag_runtime, "datetime", _FixedDatetime)
     monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
 
     monkeypatch.setattr(
-        dag_module,
+        dag_runtime,
         "get_current_context",
         lambda: {
             "dag_run": SimpleNamespace(

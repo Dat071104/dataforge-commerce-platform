@@ -28,6 +28,9 @@ TASK_DATASETS: dict[str, TaskDatasets] = {
     "dbt_candidate_build": TaskDatasets(
         inputs=("bronze_orders", "weather_daily"), outputs=("candidate_daily",)
     ),
+    "dq_gates_enforce": TaskDatasets(
+        inputs=("candidate_daily",), outputs=("dq_results",)
+    ),
     "dq_gates_shadow": TaskDatasets(
         inputs=("candidate_daily",), outputs=("dq_results",)
     ),

@@ -20,6 +20,7 @@ from cloud.jobs.m5_weather.weather_job import (
     dispatch_manifest_object_name,
     parse_r_expiration,
 )
+from dataforge.soak import dag_runtime
 from dataforge.soak.adapters import (
     SoakBoundaryError,
     build_fallback_run_spec,
@@ -207,10 +208,10 @@ class _LiveRecorder:
 
     def evaluate_dq_gates(self, spec: dict[str, Any], dbt_build: dict[str, Any]) -> dict[str, Any]:
         assert dbt_build["stage"] == "dbt_candidate_build"
-        return self._result("dq_gates_shadow", spec)
+        return self._result("dq_gates_enforce", spec)
 
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]:
-        assert gate_result["stage"] == "dq_gates_shadow"
+        assert gate_result["stage"] == "dq_gates_enforce"
         return self._result("wap_publish", {**spec, "status": "SUCCESS", "published": True})
 
     def persist_run_metadata(self, spec: dict[str, Any], publish_result: dict[str, Any] | None) -> dict[str, Any]:
@@ -304,17 +305,17 @@ def test_dbt_relation_parser_rejects_foreign_or_protected_relations() -> None:
 def test_live_fake_boundaries_execute_entire_dag_path(monkeypatch: pytest.MonkeyPatch) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     recorder = _LiveRecorder()
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
     monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", "demo-project")
     monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", "m5token1")
-    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: recorder)
-    monkeypatch.setattr(dag_mod, "emit_soak_structured_log", lambda payload, **kwargs: payload)
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: recorder)
+    monkeypatch.setattr(dag_runtime, "emit_soak_structured_log", lambda payload, **kwargs: payload)
 
     ict = __import__("zoneinfo").ZoneInfo("Asia/Ho_Chi_Minh")
     monkeypatch.setattr(
-        dag_mod,
+        dag_runtime,
         "get_current_context",
         lambda: {
             "dag_run": SimpleNamespace(run_id="manual__live-test", run_type="manual", conf={"dry_run": False}),
@@ -332,7 +333,7 @@ def test_live_fake_boundaries_execute_entire_dag_path(monkeypatch: pytest.Monkey
     extracted = tasks["commerce_incremental_extract_bronze"].fn(loaded)
     weather = tasks["weather_cloud_run"].fn(spec)
     built = tasks["dbt_candidate_build"].fn(spec, [extracted, weather])
-    gated = tasks["dq_gates_shadow"].fn(built)
+    gated = tasks["dq_gates_enforce"].fn(built)
     published = tasks["wap_publish"].fn(gated)
     metadata = tasks["write_run_metadata"].fn(spec, published)
     notification = tasks["notify_soak_status"].fn(metadata)
@@ -343,7 +344,7 @@ def test_live_fake_boundaries_execute_entire_dag_path(monkeypatch: pytest.Monkey
         "commerce_incremental_extract_bronze",
         "weather_cloud_run",
         "dbt_candidate_build",
-        "dq_gates_shadow",
+        "dq_gates_enforce",
         "wap_publish",
         "write_run_metadata",
         "notify_soak_status",
@@ -380,15 +381,15 @@ def test_effective_dry_run_is_shared_by_resolver_and_callbacks(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     logged_dry_run: list[bool] = []
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", mode)
     monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", schedule_flag)
     monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", "demo-project")
     monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", "m5token1")
-    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: object())
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: object())
     monkeypatch.setattr(
-        dag_mod,
+        dag_runtime,
         "emit_soak_structured_log",
         lambda _payload, *, dry_run=False, **_kwargs: logged_dry_run.append(dry_run),
     )
@@ -400,22 +401,22 @@ def test_effective_dry_run_is_shared_by_resolver_and_callbacks(
         "task_instance": SimpleNamespace(task_id="test_task", try_number=2),
         "exception": RuntimeError("synthetic callback test"),
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: context)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: context)
 
     spec = captured["tasks"]["resolve_soak_run"].fn()
     assert spec["dry_run"] is expected_dry_run
-    dag_mod.local_soak_failure_log(context)
-    dag_mod.local_soak_deadline_log(context=context)
+    dag_runtime.local_soak_failure_log(context)
+    dag_runtime.local_soak_deadline_log(context=context)
     assert logged_dry_run == [expected_dry_run, expected_dry_run]
 
 
 def test_manual_recovery_conf_creates_new_late_recovery_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
     monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", "disabled")
-    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: object())
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: object())
     recovery_day = datetime(2026, 12, 19, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
     context = {
         "dag_run": SimpleNamespace(
@@ -426,7 +427,7 @@ def test_manual_recovery_conf_creates_new_late_recovery_metadata(monkeypatch: py
         "logical_date": recovery_day,
         "params": {"dry_run": True, "is_recovery": False, "dq_mode": "warn"},
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: context)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: context)
 
     spec = captured["tasks"]["resolve_soak_run"].fn()
 
@@ -441,11 +442,11 @@ def test_manual_c2_smoke_conf_allows_null_logical_date_without_moving_t0(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
     monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", "disabled")
     monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
-    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: object())
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: object())
     context = {
         "dag_run": SimpleNamespace(
             run_id="manual_smoke_live_no_logical_date",
@@ -459,7 +460,7 @@ def test_manual_c2_smoke_conf_allows_null_logical_date_without_moving_t0(
         "logical_date": None,
         "params": {"dry_run": True, "dq_mode": "warn"},
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: context)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: context)
 
     spec = captured["tasks"]["resolve_soak_run"].fn()
 
@@ -773,12 +774,12 @@ def test_manual_recovery_business_date_trigger_without_logical_date(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
     monkeypatch.setenv("DATAFORGE_SOAK_LIVE_SCHEDULE", "disabled")
     monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
     monkeypatch.delenv("DATAFORGE_SOAK_E_TIMESTAMP", raising=False)
-    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: object())
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: object())
 
     class _FixedDatetime(datetime):
         @classmethod
@@ -786,7 +787,7 @@ def test_manual_recovery_business_date_trigger_without_logical_date(
             base = cls(2026, 12, 20, 10, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
             return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
 
-    monkeypatch.setattr(dag_mod, "datetime", _FixedDatetime)
+    monkeypatch.setattr(dag_runtime, "datetime", _FixedDatetime)
     monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
 
     context = {
@@ -809,7 +810,7 @@ def test_manual_recovery_business_date_trigger_without_logical_date(
             "dq_mode": "warn",
         },
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: context)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: context)
 
     spec = captured["tasks"]["resolve_soak_run"].fn()
 
@@ -881,7 +882,7 @@ def test_recovery_business_date_rejects_bad_future_and_out_of_window_inputs(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     monkeypatch.setenv("DATAFORGE_SOAK_START_DATE", "2026-12-05")
     monkeypatch.delenv("DATAFORGE_SOAK_E_TIMESTAMP", raising=False)
 
@@ -891,7 +892,7 @@ def test_recovery_business_date_rejects_bad_future_and_out_of_window_inputs(
             base = cls(2026, 12, 12, 10, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
             return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
 
-    monkeypatch.setattr(dag_mod, "datetime", _FixedDatetime)
+    monkeypatch.setattr(dag_runtime, "datetime", _FixedDatetime)
     monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
 
     context = {
@@ -907,7 +908,7 @@ def test_recovery_business_date_rejects_bad_future_and_out_of_window_inputs(
         ),
         "params": {"dry_run": True, "is_recovery": False, "recovery_business_date": None},
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: context)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: context)
 
     with pytest.raises(ValueError, match=error_pattern):
         captured["tasks"]["resolve_soak_run"].fn()
@@ -1011,7 +1012,7 @@ def test_dry_run_dag_full_task_chain_offline_without_live_boundaries(
     def _forbid_live() -> Any:
         raise AssertionError("dry_run DAG execution must never call require_authorized_live_boundaries")
 
-    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", _forbid_live)
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", _forbid_live)
 
     logical_utc = datetime(2026, 12, 5, 2, 0, tzinfo=timezone.utc)
     run_id = "manual__2026-12-05T02:00:00+00:00"
@@ -1022,7 +1023,7 @@ def test_dry_run_dag_full_task_chain_offline_without_live_boundaries(
         "commerce_incremental_extract_bronze",
         "weather_cloud_run",
         "dbt_candidate_build",
-        "dq_gates_shadow",
+        "dq_gates_enforce",
         "wap_publish",
     ]
     fake_ti = SimpleNamespace(
@@ -1044,7 +1045,7 @@ def test_dry_run_dag_full_task_chain_offline_without_live_boundaries(
         "params": {"dry_run": True, "dq_mode": "warn"},
         "run_id": run_id,
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: fake_context)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: fake_context)
 
     spec = captured["tasks"]["resolve_soak_run"].fn()
     c1 = captured["tasks"]["commerce_generator_daily"].fn(spec)
@@ -1052,7 +1053,7 @@ def test_dry_run_dag_full_task_chain_offline_without_live_boundaries(
     c3 = captured["tasks"]["commerce_incremental_extract_bronze"].fn(c2)
     w1 = captured["tasks"]["weather_cloud_run"].fn(spec)
     built = captured["tasks"]["dbt_candidate_build"].fn(spec, [c3, w1])
-    gated = captured["tasks"]["dq_gates_shadow"].fn(built)
+    gated = captured["tasks"]["dq_gates_enforce"].fn(built)
     published = captured["tasks"]["wap_publish"].fn(gated)
     metadata = captured["tasks"]["write_run_metadata"].fn(spec, published)
     notified = captured["tasks"]["notify_soak_status"].fn(metadata)
@@ -1102,7 +1103,7 @@ def _exercise_sdk_enum_contracts(
 
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
     monkeypatch.setenv("DATAFORGE_GCP_PROJECT_ID", "demo-project")
     monkeypatch.setenv("DATAFORGE_SOAK_TOKEN", "m5token1")
@@ -1117,7 +1118,7 @@ def _exercise_sdk_enum_contracts(
             base = cls(2026, 12, 7, 10, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
             return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
 
-    monkeypatch.setattr(dag_mod, "datetime", _FixedDatetime)
+    monkeypatch.setattr(dag_runtime, "datetime", _FixedDatetime)
     monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
 
     # 1. Manual smoke DagRunType -> allow_weather_cloud_smoke matches + weather gate permits manual override.
@@ -1135,7 +1136,7 @@ def _exercise_sdk_enum_contracts(
         "logical_date": None,
         "params": {"dry_run": False, "dq_mode": "warn"},
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: manual_ctx)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: manual_ctx)
     manual_spec = captured["tasks"]["resolve_soak_run"].fn()
     assert manual_spec["run_type"] == "manual"
     assert manual_spec["allow_weather_cloud_smoke"] is True
@@ -1163,7 +1164,7 @@ def _exercise_sdk_enum_contracts(
         "logical_date": sched_logical,
         "params": {"dry_run": False, "dq_mode": "warn"},
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: sched_ctx)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: sched_ctx)
     sched_spec = captured["tasks"]["resolve_soak_run"].fn()
     assert sched_spec["run_type"] == "scheduled"
     assert sched_spec["run_classification"] == "SCHEDULED"
@@ -1185,7 +1186,7 @@ def _exercise_sdk_enum_contracts(
         "logical_date": sched_logical,
         "params": {"dry_run": False, "dq_mode": "warn"},
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: rec_ctx)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: rec_ctx)
     rec_spec = captured["tasks"]["resolve_soak_run"].fn()
     assert rec_spec["run_type"] == "manual"
     assert rec_spec["business_date"] == "2026-12-05"

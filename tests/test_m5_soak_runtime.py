@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 from dataforge.dq.observability import CloudLoggingEventSink
-from dataforge.soak import platform
+from dataforge.soak import dag_runtime, platform
 from dataforge.soak.adapters import (
     DryRunRecorder,
     GateCheckOutcome,
@@ -40,13 +40,13 @@ def test_b_r1_b_r3_small_end_to_end_dag_dry_run_and_cli(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     tasks = captured["tasks"]
 
     assert tasks["weather_cloud_run"].kwargs.get("pool") == "cloud_run_submissions"
 
     recorder = DryRunRecorder()
-    monkeypatch.setattr(dag_mod, "_get_boundaries", lambda payload: MockSoakBoundaries(recorder))
+    monkeypatch.setattr(dag_runtime, "get_runtime_boundaries", lambda payload: MockSoakBoundaries(recorder))
 
     ict = ZoneInfo("Asia/Ho_Chi_Minh")
     fake_ctx = {
@@ -54,7 +54,7 @@ def test_b_r1_b_r3_small_end_to_end_dag_dry_run_and_cli(
         "logical_date": datetime(2026, 12, 5, 9, 0, tzinfo=ict),
         "params": {"dry_run": True, "dq_mode": "warn"},
     }
-    monkeypatch.setattr(dag_mod, "get_current_context", lambda: fake_ctx)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: fake_ctx)
 
     spec = tasks["resolve_soak_run"].fn()
     c_gen = tasks["commerce_generator_daily"].fn(spec)
@@ -62,7 +62,7 @@ def test_b_r1_b_r3_small_end_to_end_dag_dry_run_and_cli(
     c_ext = tasks["commerce_incremental_extract_bronze"].fn(c_pg)
     w_run = tasks["weather_cloud_run"].fn(spec)
     built = tasks["dbt_candidate_build"].fn(spec, [c_ext, w_run])
-    gated = tasks["dq_gates_shadow"].fn(built)
+    gated = tasks["dq_gates_enforce"].fn(built)
     published = tasks["wap_publish"].fn(gated)
     meta = tasks["write_run_metadata"].fn(spec, published)
     notified = tasks["notify_soak_status"].fn(meta)
@@ -73,7 +73,7 @@ def test_b_r1_b_r3_small_end_to_end_dag_dry_run_and_cli(
         "commerce_incremental_extract_bronze",
         "weather_cloud_run",
         "dbt_candidate_build",
-        "dq_gates_shadow",
+        "dq_gates_enforce",
         "wap_publish",
         "write_run_metadata",
         "notify_soak_status",
@@ -225,7 +225,7 @@ def test_f7_dq_mode_block_vs_warn_propagates_through_dag_stages(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     tasks = captured["tasks"]
 
     advisory_fail_checks = [
@@ -235,17 +235,17 @@ def test_f7_dq_mode_block_vs_warn_propagates_through_dag_stages(
     ]
     ict = ZoneInfo("Asia/Ho_Chi_Minh")
 
-    # dq_mode="block" MUST stay "block" across resolve -> dbt_candidate_build -> dq_gates_shadow -> wap_publish
+    # dq_mode="block" MUST stay "block" across resolve -> dbt_candidate_build -> dq_gates_enforce -> wap_publish
     block_recorder = DryRunRecorder()
     monkeypatch.setattr(
-        dag_mod,
-        "_get_boundaries",
+        dag_runtime,
+        "get_runtime_boundaries",
         lambda payload: MockSoakBoundaries(
             block_recorder, gate_checks_override=advisory_fail_checks
         ),
     )
     monkeypatch.setattr(
-        dag_mod,
+        dag_runtime,
         "get_current_context",
         lambda: {
             "dag_run": SimpleNamespace(run_id="scheduled__2026-12-06T02:00:00", run_type="scheduled"),
@@ -257,7 +257,7 @@ def test_f7_dq_mode_block_vs_warn_propagates_through_dag_stages(
     built_block = tasks["dbt_candidate_build"].fn(spec_block, [])
     assert built_block["dq_mode"] == "block"
     assert built_block["run_envelope"]["dq_mode"] == "block"
-    gated_block = tasks["dq_gates_shadow"].fn(built_block)
+    gated_block = tasks["dq_gates_enforce"].fn(built_block)
     assert gated_block["enforced_safety_verdict"] == "PASS"
     assert gated_block["shadow_dq_verdict"] == "WARN"
     assert gated_block["publication_blocked"] is True
@@ -267,14 +267,14 @@ def test_f7_dq_mode_block_vs_warn_propagates_through_dag_stages(
     # dq_mode="warn" allows wap_publish dry-run to proceed on advisory WARN
     warn_recorder = DryRunRecorder()
     monkeypatch.setattr(
-        dag_mod,
-        "_get_boundaries",
+        dag_runtime,
+        "get_runtime_boundaries",
         lambda payload: MockSoakBoundaries(
             warn_recorder, gate_checks_override=advisory_fail_checks
         ),
     )
     monkeypatch.setattr(
-        dag_mod,
+        dag_runtime,
         "get_current_context",
         lambda: {
             "dag_run": SimpleNamespace(run_id="scheduled__2026-12-07T02:00:00", run_type="scheduled"),
@@ -284,7 +284,7 @@ def test_f7_dq_mode_block_vs_warn_propagates_through_dag_stages(
     )
     spec_warn = tasks["resolve_soak_run"].fn()
     built_warn = tasks["dbt_candidate_build"].fn(spec_warn, [])
-    gated_warn = tasks["dq_gates_shadow"].fn(built_warn)
+    gated_warn = tasks["dq_gates_enforce"].fn(built_warn)
     assert gated_warn["publication_blocked"] is False
     published_warn = tasks["wap_publish"].fn(gated_warn)
     assert published_warn["shadow_dq_verdict"] == "WARN"
@@ -295,7 +295,7 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     tasks = captured["tasks"]
 
     assert tasks["write_run_metadata"].kwargs.get("trigger_rule") == "all_done"
@@ -340,7 +340,7 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
     required_props = {p["name"] for p in contract["schema"][0]["properties"] if p.get("required")}
 
     recorder = DryRunRecorder()
-    monkeypatch.setattr(dag_mod, "_get_boundaries", lambda payload: MockSoakBoundaries(recorder))
+    monkeypatch.setattr(dag_runtime, "get_runtime_boundaries", lambda payload: MockSoakBoundaries(recorder))
     ict = ZoneInfo("Asia/Ho_Chi_Minh")
     logical_dt = datetime(2026, 12, 8, 9, 0, tzinfo=ict)
     xcom_store: dict[tuple[str, str], object] = {}
@@ -353,7 +353,7 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
     )
     finalizer_ti = _FakeTI("write_run_metadata", "running", xcom_store=xcom_store)
     monkeypatch.setattr(
-        dag_mod,
+        dag_runtime,
         "get_current_context",
         lambda: {
             "dag_run": dag_run_obj,
@@ -375,7 +375,7 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
             xcom_store=xcom_store,
         ),
     ]
-    dag_mod.local_soak_failure_log(
+    dag_runtime.local_soak_failure_log(
         {"dag_run": dag_run_obj, "task_instance": ti_states[-1], "exception": RuntimeError("wap atomic swap aborted")}
     )
     failed_meta = tasks["write_run_metadata"].fn(spec, None)
@@ -398,13 +398,13 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
         "failed",
         xcom_store=xcom_store,
     )
-    dag_mod.local_soak_failure_log(
+    dag_runtime.local_soak_failure_log(
         {"dag_run": dag_run_obj, "task_instance": timed_out_ti, "exception": _AirflowTaskTimeout("execution timeout 25m")}
     )
     ti_states[:] = [
         _FakeTI("resolve_soak_run", "success", xcom_store=xcom_store),
         timed_out_ti,
-        _FakeTI("dq_gates_shadow", "upstream_failed", xcom_store=xcom_store),
+        _FakeTI("dq_gates_enforce", "upstream_failed", xcom_store=xcom_store),
         _FakeTI("wap_publish", "upstream_failed", xcom_store=xcom_store),
     ]
     timeout_meta = tasks["write_run_metadata"].fn(spec, None)
@@ -429,7 +429,7 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
         ),
         _FakeTI("wap_publish", "upstream_failed", xcom_store=xcom_store),
     ]
-    dag_mod.local_soak_failure_log({
+    dag_runtime.local_soak_failure_log({
         "dag_run": dag_run_obj, "task_instance": ti_states[1],
         "exception": TimeoutError("load task timeout"),
     })
@@ -477,7 +477,7 @@ def test_f6_all_done_failure_telemetry_not_masked_and_zero_weather_completeness(
             {"stage": "weather_cloud_run", "weather_rows": 0, "job_name": "m5-weather-m5token1"},
         ],
     )
-    gated_zero = tasks["dq_gates_shadow"].fn(zero_weather_build)
+    gated_zero = tasks["dq_gates_enforce"].fn(zero_weather_build)
     assert gated_zero["completeness_ok"] is False
     assert gated_zero["enforced_safety_verdict"] == "FAIL"
     assert gated_zero["publication_blocked"] is True
@@ -642,7 +642,7 @@ def test_d1_soak_structured_logging_matches_all_monitoring_filters(
     # Exercise live emission path in unit test using mock CloudLoggingEventSink HTTP client.
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_mod = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
     tasks = captured["tasks"]
 
     monkeypatch.setenv("DATAFORGE_SOAK_EXECUTION_MODE", "authorized_vm")
@@ -663,12 +663,12 @@ def test_d1_soak_structured_logging_matches_all_monitoring_filters(
         run_id="manual__dry-callback",
         conf={"dry_run": True},
     )
-    dag_mod.local_soak_deadline_log(context={"dag_run": dry_dag_run})
-    dag_mod.local_soak_failure_log(
+    dag_runtime.local_soak_deadline_log(context={"dag_run": dry_dag_run})
+    dag_runtime.local_soak_failure_log(
         {
             "dag_run": dry_dag_run,
             "params": {"dry_run": True},
-            "task_instance": SimpleNamespace(task_id="dq_gates_shadow", try_number=1),
+            "task_instance": SimpleNamespace(task_id="dq_gates_enforce", try_number=1),
             "exception": RuntimeError("offline dry-run failure"),
         }
     )
@@ -679,18 +679,18 @@ def test_d1_soak_structured_logging_matches_all_monitoring_filters(
         run_id="scheduled__2026-12-05T02:00:00",
         conf={"dry_run": False},
     )
-    dag_mod.local_soak_deadline_log(context={"dag_run": dag_run})
-    dag_mod.local_soak_failure_log(
+    dag_runtime.local_soak_deadline_log(context={"dag_run": dag_run})
+    dag_runtime.local_soak_failure_log(
         {
             "dag_run": dag_run,
-            "task_instance": SimpleNamespace(task_id="dq_gates_shadow", try_number=1),
+            "task_instance": SimpleNamespace(task_id="dq_gates_enforce", try_number=1),
             "exception": RuntimeError("G1 P1 blocked"),
         }
     )
 
     recorder = DryRunRecorder()
-    monkeypatch.setattr(dag_mod, "_get_boundaries", lambda _payload: MockSoakBoundaries(recorder))
-    monkeypatch.setattr(dag_mod, "require_authorized_live_boundaries", lambda: None)
+    monkeypatch.setattr(dag_runtime, "get_runtime_boundaries", lambda _payload: MockSoakBoundaries(recorder))
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: None)
     tasks["notify_soak_status"].fn(
         {
             "run_id": "run-d1-ok",

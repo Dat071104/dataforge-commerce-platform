@@ -1795,7 +1795,7 @@ class LiveSoakBoundaries:
             GateCheckOutcome(
                 check_id="G0_RAW_SCHEMA_CONTRACT",
                 passed=schema_ok,
-                category="SHADOW_ADVISORY",
+                category="ENFORCED_SAFETY",
                 detail="m_soak_raw required commerce and weather fields match their contracts.",
             ),
             GateCheckOutcome(
@@ -1813,11 +1813,11 @@ class LiveSoakBoundaries:
             GateCheckOutcome(
                 check_id="G2_MART_RECONCILIATION",
                 passed=g2_reconciled,
-                category="SHADOW_ADVISORY",
+                category="ENFORCED_SAFETY",
                 detail=f"source_orders={source_order_count} mart_orders={mart_order_count} net_sales_match={sales_equal}",
             ),
         ]
-        dq_mode = str(spec.get("dq_mode") or "warn")
+        dq_mode = str(spec.get("dq_mode") or "enforce")
         verdicts = classify_gate_verdicts(checks, dq_mode=dq_mode)
 
         dq_rows: list[DQResult] = [
@@ -1848,7 +1848,7 @@ class LiveSoakBoundaries:
         total_slots = int(dbt_build.get("slot_ms", 0)) + d_slots + md_slots + c_slots + r_slots
         return {
             **spec,
-            "stage": "dq_gates_shadow",
+            "stage": "dq_gates_enforce",
             **verdicts,
             "gate_verdicts": {c.check_id: ("PASS" if c.passed else "FAIL") for c in checks},
             "expected_controls": expected,
@@ -1866,6 +1866,13 @@ class LiveSoakBoundaries:
 
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]:
         """Publish consumer mart via convergent WRITE_TRUNCATE copy then pointer MERGE."""
+        if (
+            gate_result.get("publication_blocked") is True
+            or str(gate_result.get("enforced_safety_verdict") or "").upper() == "FAIL"
+        ):
+            raise SoakBoundaryError(
+                "WAP publication aborted: safety/blocking DQ check failed; last-good pointer preserved"
+            )
         from google.cloud import bigquery
 
         pointer_table = f"{self.project_id}.m_soak_marts.wap_publication_pointer"
@@ -2204,7 +2211,7 @@ class LiveSoakBoundaries:
             **record,
             "destination": "m_soak_dq.run_metadata",
             "published": published_flag,
-            "dq_mode": str(envelope.get("dq_mode") or spec.get("dq_mode") or "warn"),
+            "dq_mode": str(envelope.get("dq_mode") or spec.get("dq_mode") or "enforce"),
             "dry_run": bool(envelope.get("dry_run", spec.get("dry_run", False))),
         }
 
