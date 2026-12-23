@@ -43,6 +43,15 @@ bounded contract to order lifecycle facts. Number 0041 is used because
   `run_started_at`, and fails closed when none is available. Explicit
   backfill mode (`late_arrival_backfill_dates`, comma-separated ISO
   dates) restates exactly the listed partitions.
+- The lifecycle model's `refund_agg` CTE prunes `fct_return` on its
+  `return_date` partition with a lower bound only
+  (`late_arriving_partition_lower_bound`: normal mode
+  `return_date >= date_sub(as_of, interval (lookback_days - 1) day)`,
+  explicit backfill `return_date >= min(backfill_dates)`) combined with
+  the reopened `order_date` window predicate. Refunds occurring after
+  `order_date` (including during explicit backfill) are therefore never
+  dropped, while `fct_return`'s `require_partition_filter=true` remains
+  satisfied.
 - Events arriving after the window are never silently dropped or applied:
   `fct_late_arrival_exceptions` surfaces each affected order with
   `recommended_backfill_partition = order_date` for an explicit backfill.

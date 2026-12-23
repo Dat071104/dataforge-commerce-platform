@@ -119,8 +119,8 @@ def _assert_read_only_query(
                 'config', 'ref', 'source', 'var', 'is_incremental',
                 'm3_surrogate_key', 'm3_unknown_key', 'm3_inferred_key',
                 'm3_dedupe_qualify', 'm3_scd2_intervals', 'm3_incremental_date_filter',
-                'late_arriving_partition_filter', 'late_arrival_lookback_days',
-                'late_arrival_as_of_date',
+                'late_arriving_partition_filter', 'late_arriving_partition_lower_bound',
+                'late_arrival_lookback_days', 'late_arrival_as_of_date',
                 'test_not_null', 'test_unique', 'test_relationships',
                 'test_accepted_values',
             }

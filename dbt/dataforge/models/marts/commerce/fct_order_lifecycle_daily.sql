@@ -58,7 +58,12 @@ refund_agg as (
         sum(completed_refund_amount) as completed_refund_amount
     from {{ ref('fct_return') }}
     {% if is_incremental() %}
-        where {{ late_arriving_partition_filter('return_date') }}
+        {# fct_return requires a return_date partition filter; the order_date
+           window restricts the reopened order cohort so late refunds whose
+           return_date is after order_date are never dropped. #}
+        where
+            {{ late_arriving_partition_lower_bound('return_date') }}
+            and ({{ late_arriving_partition_filter('order_date') }})
     {% else %}
         where return_date >= date '2022-01-01'
     {% endif %}

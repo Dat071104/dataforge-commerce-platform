@@ -24,6 +24,12 @@ Semantics (identical in SQL and Python for in-domain inputs):
 - Lines (`fct_order_line`) and refunds (`fct_return`) are aggregated
   independently per order before joining — fact grains are never joined
   directly. Existing `fct_order_line` contracts are untouched.
+- `refund_agg` prunes `fct_return` on its `return_date` partition with a
+  lower bound only (`return_date >=` window start in normal mode,
+  `>= min(backfill_dates)` in explicit backfill mode) plus the reopened
+  `order_date` window predicate, so refunds whose `return_date` is after
+  `order_date` are never dropped while `require_partition_filter=true` is
+  satisfied on the actual partition column.
 - Financial basis is coherent and post-discount: `gross_amount` is
   `sum(gross_item_value)` (pre-discount, informational), `net_order_amount`
   is `sum(net_order_value)`, and `refund_amount` is

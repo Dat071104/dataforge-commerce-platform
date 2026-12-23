@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+import sqlglot
 from jinja2 import Environment
 
 from scripts.m3_preflight import BoundaryViolationError, _assert_read_only_query
@@ -27,6 +28,7 @@ MACRO_FUNCTIONS = {
     'macros/m3/m3_incremental_window.sql': ['m3_incremental_date_filter'],
     'macros/late_arriving_window.sql': [
         'late_arriving_partition_filter',
+        'late_arriving_partition_lower_bound',
         'late_arrival_lookback_days',
         'late_arrival_as_of_date',
     ],
@@ -145,3 +147,49 @@ def test_preflight_rejects_select_clauses_without_from(sql):
 def test_preflight_rejects_validation_sql_captures_and_scalar_macro(sql):
     with pytest.raises(BoundaryViolationError, match='allowlist'):
         _assert_read_only_query('validation-sql-negative', sql, template=True)
+
+
+def render_test_template(rel_path: str, variables: dict) -> str:
+    env = Environment(extensions=['jinja2.ext.do'])
+    context = {
+        'execute': True,
+        'modules': NS(re=re, datetime=datetime),
+        'exceptions': NS(raise_compiler_error=_fail),
+        'var': lambda name, default=None: variables[name] if name in variables else default,
+        'config': lambda **kwargs: '',
+        'ref': lambda name: f'`p1.m3_dev.{name}`',
+        'target': NS(name='m3_dev'),
+        'run_started_at': datetime.datetime(2027, 1, 15, 9, 0),
+    }
+    for macro_file, names in MACRO_FUNCTIONS.items():
+        module = env.from_string(
+            (ROOT / macro_file).read_text(encoding='utf-8')
+        ).make_module(dict(context))
+        for name in names:
+            context[name] = getattr(module, name)
+    return env.from_string((ROOT / rel_path).read_text(encoding='utf-8')).render(context)
+
+
+def test_incremental_fact_partition_completeness_singular_test_renders():
+    rel_path = 'tests/assert_incremental_fact_partitions_complete.sql'
+    raw = (ROOT / rel_path).read_text(encoding='utf-8')
+    _assert_read_only_query('completeness-template', raw, template=True)
+    sql = render_test_template(rel_path, {'ds': '2027-01-15'})
+    _assert_read_only_query('completeness-incremental', sql)
+    parsed = sqlglot.parse(sql, read='bigquery')
+    assert len(parsed) == 1
+    normalized = ' '.join(sql.split())
+    window = (
+        "between date_sub(cast('2027-01-15' as date), interval 2 day) "
+        "and cast('2027-01-15' as date)"
+    )
+    assert normalized.count(window) == 10
+    for fact in (
+        'fct_order_line', 'fct_return', 'fct_inventory_daily',
+        'fct_payment', 'fct_weather_daily',
+    ):
+        assert normalized.count(f"'{fact}' as fact_name") == 2
+    assert 'source_row_count' in normalized
+    assert 'target_row_count' in normalized
+    assert 'full outer join' in normalized.lower()
+    assert '2026-12-31' not in sql

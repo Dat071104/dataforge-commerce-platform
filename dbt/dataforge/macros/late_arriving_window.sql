@@ -102,3 +102,58 @@ date '{{ p | trim }}'{% if not loop.last %}, {% endif %}
 {%- endif -%}
 {{- as_of -}}
 {% endmacro %}
+
+{# Lower-bound-only partition predicate for a source fact whose partition
+   column differs from the reopened order_date cohort (fct_return). Backfill
+   uses the earliest listed date; normal mode drops the as_of upper bound so
+   refunds whose return_date falls after the run date are never pruned. #}
+{% macro late_arriving_partition_lower_bound(date_col) %}
+{%- set lb_raw = var('late_arrival_lookback_days', 14) -%}
+{%- set lookback = (lb_raw | int) if (lb_raw | string | trim != '') else 14 -%}
+{%- set bf_raw = var('late_arrival_backfill_dates', '') -%}
+{%- set backfill = (bf_raw | string | trim) -%}
+{%- if exceptions is defined and (
+    (lb_raw | string | trim) != (lookback | string)
+    or lookback < 1 or lookback > 366
+) -%}
+{{ exceptions.raise_compiler_error(
+    'late_arrival_lookback_days must be a canonical integer between 1 and 366; got ' ~ lb_raw
+) }}
+{%- endif -%}
+{%- if backfill != '' -%}
+{%- set parts = backfill.split(',') -%}
+{%- set ns = namespace(min_date='') -%}
+{%- for p in parts -%}
+{%- set item = p | trim -%}
+{%- if modules is defined -%}
+{%- set _iso_check = modules.datetime.date.fromisoformat(item) -%}
+{%- endif -%}
+{%- if ns.min_date == '' or item < ns.min_date -%}
+{%- set ns.min_date = item -%}
+{%- endif -%}
+{%- endfor -%}
+{{ date_col }} >= date '{{ ns.min_date }}'
+{%- else -%}
+{%- set as_of = '' -%}
+{%- set direct = var('late_arrival_as_of_date', '') -%}
+{%- if direct is not none and (direct | string | trim) != '' -%}
+{%- set as_of = direct | string | trim -%}
+{%- else -%}
+{%- set ds = var('ds', '') -%}
+{%- if ds is not none and (ds | string | trim) != '' -%}
+{%- set as_of = ds | string | trim -%}
+{%- elif run_started_at is defined and run_started_at is not none -%}
+{%- set as_of = run_started_at.strftime('%Y-%m-%d') -%}
+{%- endif -%}
+{%- endif -%}
+{%- if as_of == '' and exceptions is defined -%}
+{{ exceptions.raise_compiler_error(
+    'late_arrival_as_of_date, ds, or run_started_at must supply a valid ISO date'
+) }}
+{%- endif -%}
+{%- if modules is defined -%}
+{%- set _iso_check = modules.datetime.date.fromisoformat(as_of | string) -%}
+{%- endif -%}
+{{ date_col }} >= date_sub(cast('{{ as_of }}' as date), interval {{ lookback - 1 }} day)
+{%- endif -%}
+{% endmacro %}

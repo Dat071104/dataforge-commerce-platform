@@ -577,6 +577,14 @@ def _render_macro(variables: dict, **extra: object) -> str:
     return str(module.late_arriving_partition_filter("order_date")).strip()
 
 
+def _render_lower_bound(variables: dict, **extra: object) -> str:
+    macro = MACRO_PATH.read_text(encoding="utf-8")
+    module = Environment().from_string(macro).make_module(
+        _macro_context(variables, **extra)
+    )
+    return str(module.late_arriving_partition_lower_bound("return_date")).strip()
+
+
 def _render_late_as_of(variables: dict, **extra: object) -> str:
     macro = MACRO_PATH.read_text(encoding="utf-8")
     module = Environment().from_string(macro).make_module(
@@ -633,6 +641,23 @@ def test_macro_renders_bounded_window_and_backfill_modes() -> None:
     with pytest.raises(AssertionError, match="must supply a valid ISO date"):
         _render_macro({})
 
+    backfill_lower = _render_lower_bound(
+        {"late_arrival_backfill_dates": "2027-01-05, 2027-01-01"}
+    )
+    assert backfill_lower == "return_date >= date '2027-01-01'"
+    normal_lower = _render_lower_bound({"ds": "2027-01-15"})
+    assert normal_lower == (
+        "return_date >= date_sub(cast('2027-01-15' as date), interval 13 day)"
+    )
+    assert "2026-12-31" not in normal_lower
+    assert _render_lower_bound(
+        {}, run_started_at=datetime(2027, 6, 15, 9, 0)
+    ) == "return_date >= date_sub(cast('2027-06-15' as date), interval 13 day)"
+    with pytest.raises(AssertionError, match="must supply a valid ISO date"):
+        _render_lower_bound({})
+    with pytest.raises(ValueError):
+        _render_lower_bound({"late_arrival_backfill_dates": "2027-01-01, garbage"})
+
 
 def test_m3_incremental_window_uses_ds_fallback_and_fails_closed() -> None:
     rendered = _render_m3_filter({"ds": "2027-06-15"})
@@ -672,6 +697,7 @@ def _render_commerce_model(path: Path, incremental: bool, variables: dict) -> st
     module = macro.make_module(context)
     for name in (
         "late_arriving_partition_filter",
+        "late_arriving_partition_lower_bound",
         "late_arrival_lookback_days",
         "late_arrival_as_of_date",
     ):
@@ -698,13 +724,15 @@ def test_lifecycle_incremental_pushes_partition_filter_into_source_ctes() -> Non
 
     refund_start = normalized.index("refund_agg as (")
     refund_where = normalized.index(
-        "from `p1.m3_dev.fct_return` where return_date between "
+        "from `p1.m3_dev.fct_return` where return_date >= "
         "date_sub(cast('2027-01-15' as date), interval 13 day) "
-        "and cast('2027-01-15' as date)",
+        "and (order_date between date_sub(cast('2027-01-15' as date), "
+        "interval 13 day) and cast('2027-01-15' as date))",
         refund_start,
     )
     refund_group = normalized.index("group by order_id", refund_where)
     assert refund_where < refund_group
+    assert "return_date between" not in normalized
 
     assert (
         "where l.order_date >= date '2022-01-01' and (l.order_date between "
@@ -713,6 +741,94 @@ def test_lifecycle_incremental_pushes_partition_filter_into_source_ctes() -> Non
     ) in normalized
     parsed = sqlglot.parse(sql, read="bigquery")
     assert len(parsed) == 1
+
+
+def test_lifecycle_backfill_uses_min_return_date_lower_bound_not_in_list() -> None:
+    sql = _render_commerce_model(
+        MODEL_PATH,
+        True,
+        {"late_arrival_backfill_dates": "2027-01-05,2027-01-01"},
+    )
+    _assert_read_only_query("lifecycle-backfill", sql)
+    normalized = " ".join(sql.split())
+    assert "2026-12-31" not in sql
+    assert "return_date in (" not in normalized
+    assert "return_date between" not in normalized
+
+    line_start = normalized.index("with line_agg as (")
+    line_where = normalized.index(
+        "from `p1.m3_dev.fct_order_line` where order_date in "
+        "(date '2027-01-05', date '2027-01-01')",
+        line_start,
+    )
+    line_group = normalized.index(
+        "group by order_id, order_date, order_date_key", line_where
+    )
+    assert line_where < line_group
+
+    refund_start = normalized.index("refund_agg as (")
+    refund_where = normalized.index(
+        "from `p1.m3_dev.fct_return` where return_date >= date '2027-01-01' "
+        "and (order_date in (date '2027-01-05', date '2027-01-01'))",
+        refund_start,
+    )
+    refund_group = normalized.index("group by order_id", refund_where)
+    assert refund_where < refund_group
+
+    assert (
+        "where l.order_date >= date '2022-01-01' and "
+        "(l.order_date in (date '2027-01-05', date '2027-01-01'))"
+    ) in normalized
+    assert len(sqlglot.parse(sql, read="bigquery")) == 1
+
+
+def test_lifecycle_backfill_reconciles_late_refund_after_order_date() -> None:
+    order_day = date(2027, 1, 1)
+    refund_day = date(2027, 1, 20)
+    initial = [_row("ORD-LATE", "L1", order_day, "100.00")]
+    engine = LateArrivingEngine()
+    engine.load_initial(initial)
+    refund = LateEvent(
+        order_id="ORD-LATE",
+        order_line_id="L1",
+        event_ts=_ts(refund_day),
+        source_lsn=20,
+        event_kind="partial_refund",
+        refund_amount=Decimal("30.00"),
+    )
+
+    # lag 19 >= 14 dead-letters; recommended backfill partition is order_date.
+    first = engine.apply_events([refund])
+    assert first.partitions_touched == frozenset()
+    assert len(engine.dead_letter) == 1
+    assert engine.dead_letter[0].recommended_backfill_partition == order_day
+
+    receipt = engine.backfill([order_day], [refund])
+    assert receipt.mode == "backfill"
+    assert receipt.partitions_touched == frozenset({order_day})
+    assert engine.dead_letter == []
+    row = engine.row("ORD-LATE", "L1")
+    assert row.arrival_lag_days == 19
+    assert row.refund_amount == Decimal("30.00")
+    assert row.net_revenue == Decimal("70.00")
+    oracle = LateArrivingEngine.full_refresh_oracle(initial, [refund])
+    assert engine.partitions() == oracle
+
+    # The rendered SQL backfill predicate includes a return_date on 2027-01-20
+    # for the reopened 2027-01-01 order cohort.
+    sql = _render_commerce_model(
+        MODEL_PATH, True, {"late_arrival_backfill_dates": "2027-01-01"}
+    )
+    _assert_read_only_query("lifecycle-backfill-late-refund", sql)
+    normalized = " ".join(sql.split())
+    assert (
+        "refund_agg as ( select order_id, "
+        "sum(completed_refund_amount) as completed_refund_amount "
+        "from `p1.m3_dev.fct_return` "
+        "where return_date >= date '2027-01-01' "
+        "and (order_date in (date '2027-01-01')) group by order_id"
+    ) in normalized
+    assert refund_day >= date.fromisoformat("2027-01-01")
 
 
 def test_lifecycle_full_refresh_and_exceptions_view_use_no_future_cap() -> None:
