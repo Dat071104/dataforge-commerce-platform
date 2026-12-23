@@ -42,8 +42,8 @@ Orders with `arrival_lag_days > 14`, or events outside the rolling 14-day reopen
    ```powershell
    make replay-late-facts DATES=YYYY-MM-DD,YYYY-MM-DD MAX_BYTES_BILLED=1073741824 DRY_RUN=1
    ```
-   Dry-run outputs the `fct_order_lifecycle_daily` `insert_overwrite` reopen plan and the post-replay check command. Live mode requires `DRY_RUN=0` plus `DATAFORGE_ALLOW_LIVE_OPS=1` and `GCP_PROJECT_ID`; it runs dbt, then `python scripts/verify_financial_controls.py` unless `--skip-verify` is passed, failing closed on any non-zero exit code.
-3. **Reconcile:** run `python scripts/verify_financial_controls.py` against the corrected warehouse and record the closeout result with dates, run IDs, control totals, and approver.
+   Dry-run outputs the `fct_order_lifecycle_daily` `insert_overwrite` reopen plan and the post-replay check command. Live mode requires `DRY_RUN=0` plus `DATAFORGE_ALLOW_LIVE_OPS=1` and `GCP_PROJECT_ID`; it runs dbt, then `python scripts/verify_financial_controls.py` unless `--skip-verify` is passed, failing closed on any non-zero exit code. `verify_financial_controls.py` reconciles the local PostgreSQL Gold oracle against the synthetic CSV Decimal oracle; when replaying cloud BigQuery partitions directly (no local PostgreSQL), pass `--skip-verify` and pair the replay with a bounded BigQuery reconciliation query on the rewritten partitions (`fct_order_lifecycle_daily` vs `fct_order_line` and `fct_return`), as recorded in [blocking DQ and Day-2 operations](../benchmarks/blocking_dq_and_day2_ops.md).
+3. **Reconcile:** run `python scripts/verify_financial_controls.py` for the local PostgreSQL Gold oracle, or a bounded BigQuery reconciliation query for cloud partitions, and record the closeout result with dates, run IDs, control totals, and approver.
 
 ## 4. Incident Triage (Cloud Monitoring P1 / Deadman Heartbeat)
 
