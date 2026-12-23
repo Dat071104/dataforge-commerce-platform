@@ -30,7 +30,7 @@ def test_active_adr_numbers_unique_and_legacy_fragments_exist():
 
 def test_connector_cache_key_matches_docker_pin():
     dockerfile = (ROOT / "labs/streaming_cdc/connect/Dockerfile").read_text(encoding="utf-8")
-    workflow = (ROOT / ".github/workflows/week8-ci.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/ci-streaming-cdc.yml").read_text(encoding="utf-8")
     version = re.search(r"^ARG DEBEZIUM_VERSION=(.+)$", dockerfile, re.M)
     digest = re.search(r"^ARG DEBEZIUM_PLUGIN_SHA256=(.+)$", dockerfile, re.M)
     assert version and digest

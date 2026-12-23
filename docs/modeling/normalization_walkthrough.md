@@ -27,7 +27,7 @@ The raw expanded amount is `quantity * unit_price`; both the 1NF relation and st
 
 ```powershell
 $env:RUN_POSTGRES_TESTS = '1'
-.\.venv\Scripts\python.exe -m pytest -q tests/learning/test_normalization_sql.py
+.\.venv\Scripts\python.exe -m pytest -q tests/unit/test_normalization_sql.py
 ```
 
 The test creates a uniquely named database, runs assertions, and drops only that database. CI's existing `pipeline` PostgreSQL stage discovers this test. A passing CI run is execution evidence; course completion and mentor review remain human decisions.
