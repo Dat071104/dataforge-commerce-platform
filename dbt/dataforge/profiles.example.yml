@@ -110,7 +110,7 @@ dataforge:
       threads: 2
       priority: interactive
       # Day-2 FinOps cap overrides the 50 GiB default at profile render time.
-      maximum_bytes_billed: !!int "{{ env_var('DBT_DATAFORGE_MAX_BYTES_BILLED', '53687091200') | int }}"
+      maximum_bytes_billed: "{{ env_var('DBT_DATAFORGE_MAX_BYTES_BILLED', '53687091200') | int }}"
       job_execution_timeout_seconds: 900
       job_retries: 1
 
@@ -133,6 +133,6 @@ dataforge:
       threads: 2
       priority: interactive
       # Day-2 FinOps cap overrides the 50 GiB default at profile render time.
-      maximum_bytes_billed: !!int "{{ env_var('DBT_DATAFORGE_MAX_BYTES_BILLED', '53687091200') | int }}"
+      maximum_bytes_billed: "{{ env_var('DBT_DATAFORGE_MAX_BYTES_BILLED', '53687091200') | int }}"
       job_execution_timeout_seconds: 900
       job_retries: 1

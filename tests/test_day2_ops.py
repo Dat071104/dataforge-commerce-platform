@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from jinja2 import Environment
+from jinja2.nativetypes import NativeEnvironment
 
 import scripts.day2_ops as day2_ops
 
@@ -602,10 +602,21 @@ def test_replay_late_facts_live_skip_verify_and_dbt_failure_fail_closed(
 
 def _render_profile(path: Path, env_values: dict[str, str] | None = None) -> dict:
     values = env_values or {}
-    env = Environment()
+    # Mirror dbt-core's exact parse order: YAML first, then Jinja NativeEnvironment per scalar.
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    env = NativeEnvironment()
     env.globals["env_var"] = lambda name, default="": values.get(name, default)
-    rendered = env.from_string(path.read_text(encoding="utf-8")).render()
-    return yaml.safe_load(rendered)
+
+    def _eval(node: object) -> object:
+        if isinstance(node, dict):
+            return {k: _eval(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [_eval(v) for v in node]
+        if isinstance(node, str) and ("{{" in node or "{%" in node):
+            return env.from_string(node).render()
+        return node
+
+    return _eval(raw)
 
 
 def test_profiles_render_max_bytes_billed_from_finops_env_with_safe_default() -> None:
