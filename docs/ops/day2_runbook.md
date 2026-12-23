@@ -1,6 +1,6 @@
 # Day-2 Operations Runbook
 
-Operational procedures for the scheduled DataForge platform, driven by [`Makefile`](../../Makefile) targets backed by `scripts/day2_ops.py`. Every command defaults to offline dry-run (`DRY_RUN=1`) and prints a deterministic plan with zero cloud calls. Live mode fails closed unless `DRY_RUN=0`, `DATAFORGE_ALLOW_LIVE_OPS=1`, and `GCP_PROJECT_ID` are set. Run all commands from the repository root with `PYTHON` pointing to the project interpreter.
+Operational procedures for the scheduled DataForge platform, driven by [`Makefile`](../../Makefile) targets backed by `scripts/day2_ops.py`. `backfill` and `replay-late-facts` default to offline dry-run (`DRY_RUN=1`, zero cloud calls) and fail closed in live mode (`DRY_RUN=0`) unless `DATAFORGE_ALLOW_LIVE_OPS=1` and `GCP_PROJECT_ID` are set, whereas `contract-check` and `incident-triage` are always read-only / non-mutating. Run all commands from the repository root with `PYTHON` pointing to the project interpreter.
 
 ## 1. Upstream Schema Drift (Breaking Change)
 
