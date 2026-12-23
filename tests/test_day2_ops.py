@@ -9,8 +9,11 @@ import subprocess
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+import scripts.day2_ops as day2_ops
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "day2_ops.py"
@@ -78,6 +81,9 @@ def test_makefile_declares_day2_targets_and_preserves_existing_targets() -> None
     assert "DRY_RUN ?= 1" in text
     assert "MAX_BYTES_BILLED ?= 1073741824" in text
     assert "LOOKBACK_HOURS ?= 24" in text
+    assert "DBT_TARGET ?= m3_dev" in text
+    assert "PROFILES_DIR ?=" in text
+    assert "DBT_BIN ?=" in text
 
 
 def test_contract_check_passes_offline() -> None:
@@ -113,6 +119,11 @@ def test_backfill_three_days_is_one_chunk() -> None:
     assert chunk["inclusive_days"] == 3
     assert chunk["strategy"] == "insert_overwrite"
     assert chunk["finops_flag"] == "--maximum_bytes_billed=1073741824"
+    assert chunk["dbt_vars"] == {
+        "late_arrival_backfill_dates": "2026-01-01,2026-01-02,2026-01-03"
+    }
+    assert "late_arrival_backfill_dates" in chunk["dbt_command"]
+    assert "2026-01-01,2026-01-02,2026-01-03" in chunk["dbt_command"]
     assert "--maximum_bytes_billed=1073741824" in proc.stdout
 
 
@@ -137,6 +148,20 @@ def test_backfill_thirty_days_is_five_chunks() -> None:
         ("2026-01-29", "2026-01-30"),
     ]
     assert [(chunk["start"], chunk["end"]) for chunk in plan["chunks"]] == expected_windows
+    expected_vars = [
+        "2026-01-01,2026-01-02,2026-01-03,2026-01-04,2026-01-05,2026-01-06,2026-01-07",
+        "2026-01-08,2026-01-09,2026-01-10,2026-01-11,2026-01-12,2026-01-13,2026-01-14",
+        "2026-01-15,2026-01-16,2026-01-17,2026-01-18,2026-01-19,2026-01-20,2026-01-21",
+        "2026-01-22,2026-01-23,2026-01-24,2026-01-25,2026-01-26,2026-01-27,2026-01-28",
+        "2026-01-29,2026-01-30",
+    ]
+    assert [
+        chunk["dbt_vars"]["late_arrival_backfill_dates"] for chunk in plan["chunks"]
+    ] == expected_vars
+    for chunk, expected_dates in zip(plan["chunks"], expected_vars):
+        assert expected_dates in chunk["dbt_command"]
+        assert "backfill_start" not in chunk["dbt_command"]
+        assert "backfill_end" not in chunk["dbt_command"]
 
 
 @pytest.mark.parametrize(
@@ -254,47 +279,51 @@ def test_incident_triage_dry_run_has_three_steps_and_no_hardcoded_project() -> N
     assert [step["step"] for step in plan["steps"]] == [1, 2, 3]
     output = proc.stdout
     for expected in (
-        "dataforge-m5-airflow-m5soak01",
-        "m5-weather-m5soak01",
+        "dataforge-m5-airflow-<run_token>",
+        "m5-weather-<run_token>",
         "INFORMATION_SCHEMA.JOBS_BY_PROJECT",
         "m_soak_dq.dq_results",
         "m_soak_dq.run_metadata",
-        "m5-m5soak01-dq-p1",
-        "m5-m5soak01-deadman",
+        "m5-<run_token>-dq-p1",
+        "m5-<run_token>-deadman",
         "--maximum_bytes_billed",
         "<GCP_PROJECT_ID>",
     ):
         assert expected in output, expected
     assert "projects/" not in output
+    assert "m5soak01" not in output
     source = SCRIPT.read_text(encoding="utf-8")
     assert "dataforge-p7-lab" not in source
     assert "955038620072" not in source
+    assert "m5soak01" not in source
 
 
 def test_day2_runbook_is_concise_and_links_resolve() -> None:
     assert RUNBOOK.is_file()
     text = RUNBOOK.read_text(encoding="utf-8")
     lines = text.splitlines()
-    assert len(lines) <= 140
+    assert len(lines) < 90
     for target in NEW_TARGETS:
         assert f"make {target}" in text, target
     for expected in (
-        "F14",
         "Expand-and-Contract",
         "--maximum_bytes_billed",
         "arrival_lag_days > 14",
         "fct_late_arrival_exceptions",
         "fct_order_lifecycle_daily",
         "verify_financial_controls.py",
-        "m5-m5soak01-dq-p1",
-        "m5-m5soak01-deadman",
-        "dataforge-m5-airflow-m5soak01",
-        "m5-weather-m5soak01",
+        "late_arrival_backfill_dates",
+        "m5-<run_token>-dq-p1",
+        "m5-<run_token>-deadman",
+        "dataforge-m5-airflow-<run_token>",
+        "m5-weather-<run_token>",
         "INFORMATION_SCHEMA.JOBS_BY_PROJECT",
         "m_soak_dq.dq_results",
         "m_soak_dq.run_metadata",
     ):
         assert expected in text, expected
+    assert "F14" not in text
+    assert "m5soak01" not in text
     broken: list[str] = []
     checked = 0
     for match in INLINE_LINK_RE.finditer(text):
@@ -310,3 +339,254 @@ def test_day2_runbook_is_concise_and_links_resolve() -> None:
             broken.append(target)
     assert checked > 0
     assert broken == []
+
+
+def _fake_run_factory(
+    calls: list[tuple[list[str], dict[str, object]]],
+    returncodes: list[int],
+) -> object:
+    remaining = list(returncodes)
+
+    def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        calls.append((list(cmd), dict(kwargs)))
+        rc = remaining.pop(0) if remaining else 0
+        return SimpleNamespace(
+            returncode=rc,
+            stdout="ok" if rc == 0 else "",
+            stderr="" if rc == 0 else f"dbt failed rc={rc}",
+        )
+
+    return fake_run
+
+
+def test_backfill_live_executes_every_chunk_with_finops_env(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[tuple[list[str], dict[str, object]]] = []
+    monkeypatch.setenv("DATAFORGE_ALLOW_LIVE_OPS", "1")
+    monkeypatch.setenv("GCP_PROJECT_ID", "demo-project")
+    monkeypatch.delenv("DATAFORGE_GCP_PROJECT", raising=False)
+    monkeypatch.setattr(
+        day2_ops.subprocess, "run", _fake_run_factory(calls, [0, 0, 0])
+    )
+
+    rc = day2_ops.main(
+        [
+            "backfill",
+            "--start",
+            "2026-01-01",
+            "--end",
+            "2026-01-15",
+            "--chunk-days",
+            "7",
+            "--max-bytes-billed",
+            "1073741824",
+            "--dbt-bin",
+            "dbt-fake",
+            "--profiles-dir",
+            "profiles",
+            "--target",
+            "m3_dev",
+        ]
+    )
+
+    assert rc == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["mode"] == "live"
+    assert plan["status"] == "SUCCESS"
+    assert plan["returncodes"] == [0, 0, 0]
+    assert [entry["chunk"] for entry in plan["executed_chunks"]] == [1, 2, 3]
+    assert len(calls) == 3
+    expected_vars = [
+        "2026-01-01,2026-01-02,2026-01-03,2026-01-04,2026-01-05,2026-01-06,2026-01-07",
+        "2026-01-08,2026-01-09,2026-01-10,2026-01-11,2026-01-12,2026-01-13,2026-01-14",
+        "2026-01-15",
+    ]
+    for (cmd, kwargs), expected_dates in zip(calls, expected_vars):
+        assert cmd[:2] == ["dbt-fake", "run"]
+        assert cmd[cmd.index("--select") + 1] == "fct_order_lifecycle_daily"
+        assert cmd[cmd.index("--target") + 1] == "m3_dev"
+        assert cmd[cmd.index("--profiles-dir") + 1] == "profiles"
+        assert json.loads(cmd[cmd.index("--vars") + 1]) == {
+            "late_arrival_backfill_dates": expected_dates
+        }
+        env = kwargs["env"]
+        assert isinstance(env, dict)
+        assert env["DBT_DATAFORGE_PROJECT_ID"] == "demo-project"
+        assert env["DATAFORGE_M3_ENTRY_PROJECT"] == "demo-project"
+        assert env["DBT_DATAFORGE_MAX_BYTES_BILLED"] == "1073741824"
+
+
+def test_backfill_live_stops_on_first_nonzero_chunk(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[tuple[list[str], dict[str, object]]] = []
+    monkeypatch.setenv("DATAFORGE_ALLOW_LIVE_OPS", "1")
+    monkeypatch.setenv("GCP_PROJECT_ID", "demo-project")
+    monkeypatch.delenv("DATAFORGE_GCP_PROJECT", raising=False)
+    monkeypatch.setattr(
+        day2_ops.subprocess, "run", _fake_run_factory(calls, [0, 3, 0])
+    )
+
+    rc = day2_ops.main(
+        [
+            "backfill",
+            "--start",
+            "2026-01-01",
+            "--end",
+            "2026-01-15",
+            "--chunk-days",
+            "7",
+            "--max-bytes-billed",
+            "1073741824",
+            "--dbt-bin",
+            "dbt-fake",
+        ]
+    )
+
+    assert rc == 1
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["mode"] == "live"
+    assert plan["status"] == "FAILED"
+    assert "chunk 2" in plan["error"]
+    assert [entry["chunk"] for entry in plan["executed_chunks"]] == [1, 2]
+    assert [entry["returncode"] for entry in plan["executed_chunks"]] == [0, 3]
+    assert plan["returncodes"] == [0, 3]
+    assert len(calls) == 2
+
+
+def test_backfill_live_accepts_dataforge_gcp_project_alias(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[tuple[list[str], dict[str, object]]] = []
+    monkeypatch.setenv("DATAFORGE_ALLOW_LIVE_OPS", "1")
+    monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
+    monkeypatch.setenv("DATAFORGE_GCP_PROJECT", "alias-project")
+    monkeypatch.setattr(
+        day2_ops.subprocess, "run", _fake_run_factory(calls, [0])
+    )
+
+    rc = day2_ops.main(
+        [
+            "backfill",
+            "--start",
+            "2026-01-01",
+            "--end",
+            "2026-01-03",
+            "--dbt-bin",
+            "dbt-fake",
+        ]
+    )
+
+    assert rc == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["status"] == "SUCCESS"
+    assert calls[0][1]["env"]["DBT_DATAFORGE_PROJECT_ID"] == "alias-project"
+
+
+def test_live_ops_refuses_missing_project_even_with_allow_flag(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATAFORGE_ALLOW_LIVE_OPS", "1")
+    monkeypatch.delenv("GCP_PROJECT_ID", raising=False)
+    monkeypatch.delenv("DATAFORGE_GCP_PROJECT", raising=False)
+    rc = day2_ops.main(["backfill", "--start", "2026-01-01", "--end", "2026-01-03"])
+    assert rc == 2
+    assert "live mode refused" in capsys.readouterr().err
+
+
+def test_replay_late_facts_live_runs_dbt_then_verify_financial_controls(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[tuple[list[str], dict[str, object]]] = []
+    monkeypatch.setenv("DATAFORGE_ALLOW_LIVE_OPS", "1")
+    monkeypatch.setenv("GCP_PROJECT_ID", "demo-project")
+    monkeypatch.delenv("DATAFORGE_GCP_PROJECT", raising=False)
+    monkeypatch.setattr(
+        day2_ops.subprocess, "run", _fake_run_factory(calls, [0, 0])
+    )
+
+    rc = day2_ops.main(
+        [
+            "replay-late-facts",
+            "--dates",
+            "2026-01-02,2026-01-01,2026-01-02",
+            "--max-bytes-billed",
+            "1073741824",
+            "--dbt-bin",
+            "dbt-fake",
+            "--profiles-dir",
+            "profiles",
+            "--target",
+            "m3_dev",
+        ]
+    )
+
+    assert rc == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["mode"] == "live"
+    assert plan["status"] == "SUCCESS"
+    assert plan["dbt_returncode"] == 0
+    assert plan["verify_returncode"] == 0
+    assert len(calls) == 2
+    dbt_cmd, dbt_kwargs = calls[0]
+    assert dbt_cmd[:2] == ["dbt-fake", "run"]
+    assert dbt_cmd[dbt_cmd.index("--target") + 1] == "m3_dev"
+    assert dbt_cmd[dbt_cmd.index("--profiles-dir") + 1] == "profiles"
+    assert json.loads(dbt_cmd[dbt_cmd.index("--vars") + 1]) == {
+        "late_arrival_backfill_dates": "2026-01-01,2026-01-02"
+    }
+    assert dbt_kwargs["env"]["DBT_DATAFORGE_PROJECT_ID"] == "demo-project"
+    assert dbt_kwargs["env"]["DBT_DATAFORGE_MAX_BYTES_BILLED"] == "1073741824"
+    verify_cmd, verify_kwargs = calls[1]
+    assert verify_cmd == [sys.executable, "scripts/verify_financial_controls.py"]
+    assert verify_kwargs["cwd"] == ROOT
+    assert verify_kwargs["env"]["DATAFORGE_M3_ENTRY_PROJECT"] == "demo-project"
+
+
+def test_replay_late_facts_live_skip_verify_and_dbt_failure_fail_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATAFORGE_ALLOW_LIVE_OPS", "1")
+    monkeypatch.setenv("GCP_PROJECT_ID", "demo-project")
+    monkeypatch.delenv("DATAFORGE_GCP_PROJECT", raising=False)
+    skip_calls: list[tuple[list[str], dict[str, object]]] = []
+    monkeypatch.setattr(
+        day2_ops.subprocess, "run", _fake_run_factory(skip_calls, [0])
+    )
+    rc = day2_ops.main(
+        [
+            "replay-late-facts",
+            "--dates",
+            "2026-01-01",
+            "--dbt-bin",
+            "dbt-fake",
+            "--skip-verify",
+        ]
+    )
+    assert rc == 0
+    skipped = json.loads(capsys.readouterr().out)
+    assert skipped["status"] == "SUCCESS"
+    assert skipped["verify_skipped"] is True
+    assert skipped["verify_returncode"] is None
+    assert len(skip_calls) == 1
+
+    failed_calls: list[tuple[list[str], dict[str, object]]] = []
+    monkeypatch.setattr(
+        day2_ops.subprocess, "run", _fake_run_factory(failed_calls, [2])
+    )
+    rc_failed = day2_ops.main(
+        [
+            "replay-late-facts",
+            "--dates",
+            "2026-01-01",
+            "--dbt-bin",
+            "dbt-fake",
+        ]
+    )
+    assert rc_failed == 1
+    failed = json.loads(capsys.readouterr().out)
+    assert failed["status"] == "FAILED"
+    assert failed["dbt_returncode"] == 2
+    assert "dbt run failed" in failed["error"]
+    assert len(failed_calls) == 1
