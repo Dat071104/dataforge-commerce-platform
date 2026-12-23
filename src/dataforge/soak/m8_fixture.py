@@ -284,7 +284,7 @@ class CIFixtureSoakBoundaries:
             )
         return {
             **dbt_build,
-            "stage": "dq_gates_shadow",
+            "stage": "dq_gates_enforce",
             "passed": passed,
             "status": verdict,
             "shadow_dq_verdict": verdict,

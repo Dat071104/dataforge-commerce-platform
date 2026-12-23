@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -26,6 +27,7 @@ if str(ROOT) not in sys.path:
 MAX_BYTES_BILLED_CAP = 10 * 1024**3
 DEFAULT_MAX_BYTES_BILLED = 1024**3
 DEFAULT_LOOKBACK_HOURS = 24
+DEFAULT_SUBPROCESS_TIMEOUT_S = 900
 MAX_CHUNK_DAYS = 14
 MAX_REPLAY_DATES = 31
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -73,15 +75,60 @@ def validate_max_bytes_billed(value: int) -> int:
     return value
 
 
+def _live_project_id() -> str:
+    return (
+        os.environ.get("GCP_PROJECT_ID", "").strip()
+        or os.environ.get("DATAFORGE_GCP_PROJECT", "").strip()
+    )
+
+
 def require_live_authorization() -> str | None:
     if os.environ.get("DATAFORGE_ALLOW_LIVE_OPS") != "1":
         return (
-            "live mode refused: set DATAFORGE_ALLOW_LIVE_OPS=1 and GCP_PROJECT_ID, "
+            "live mode refused: set DATAFORGE_ALLOW_LIVE_OPS=1 and GCP_PROJECT_ID "
+            "(or DATAFORGE_GCP_PROJECT), or pass --dry-run"
+        )
+    if not _live_project_id():
+        return (
+            "live mode refused: GCP_PROJECT_ID (or DATAFORGE_GCP_PROJECT) is required, "
             "or pass --dry-run"
         )
-    if not os.environ.get("GCP_PROJECT_ID", "").strip():
-        return "live mode refused: GCP_PROJECT_ID is required, or pass --dry-run"
     return None
+
+
+def _default_dbt_bin() -> str:
+    return os.environ.get("DBT_BIN") or shutil.which("dbt") or "dbt"
+
+
+def _live_dbt_env(project_id: str, max_bytes_billed: int) -> dict[str, str]:
+    env = os.environ.copy()
+    env["DBT_DATAFORGE_PROJECT_ID"] = project_id
+    env["DATAFORGE_M3_ENTRY_PROJECT"] = project_id
+    env["DBT_DATAFORGE_MAX_BYTES_BILLED"] = str(max_bytes_billed)
+    return env
+
+
+def _dbt_command(
+    dbt_bin: str,
+    *,
+    dbt_vars: dict[str, str],
+    profiles_dir: str | None = None,
+    target: str = "m3_dev",
+) -> list[str]:
+    cmd = [
+        dbt_bin,
+        "run",
+        "--project-dir",
+        "dbt/dataforge",
+        "--select",
+        "fct_order_lifecycle_daily",
+        "--target",
+        target,
+    ]
+    if profiles_dir:
+        cmd.extend(["--profiles-dir", profiles_dir])
+    cmd.extend(["--vars", json.dumps(dbt_vars, sort_keys=True)])
+    return cmd
 
 
 def _relative(path: Path) -> str:
@@ -213,6 +260,11 @@ def build_backfill_plan(
     cursor = start
     while cursor <= end:
         chunk_end = min(cursor + timedelta(days=chunk_days - 1), end)
+        chunk_days_list = [
+            (cursor + timedelta(days=offset)).isoformat()
+            for offset in range((chunk_end - cursor).days + 1)
+        ]
+        date_csv = ",".join(chunk_days_list)
         chunks.append(
             {
                 "chunk": len(chunks) + 1,
@@ -223,11 +275,11 @@ def build_backfill_plan(
                 "partition_column": "order_date",
                 "maximum_bytes_billed": max_bytes_billed,
                 "finops_flag": f"--maximum_bytes_billed={max_bytes_billed}",
+                "dbt_vars": {"late_arrival_backfill_dates": date_csv},
                 "dbt_command": (
                     "dbt run --project-dir dbt/dataforge "
                     "--select fct_order_lifecycle_daily "
-                    f"--vars \"{{backfill_start: '{cursor.isoformat()}', "
-                    f"backfill_end: '{chunk_end.isoformat()}'}}\""
+                    f"--vars \"{{late_arrival_backfill_dates: '{date_csv}'}}\""
                 ),
             }
         )
@@ -295,10 +347,170 @@ def build_replay_plan(
     }
 
 
+def execute_backfill_plan(
+    plan: dict[str, Any],
+    *,
+    dbt_bin: str,
+    profiles_dir: str | None = None,
+    target: str = "m3_dev",
+    project_id: str | None = None,
+    runner: Any = None,
+) -> tuple[dict[str, Any], int]:
+    run_fn = runner or subprocess.run
+    project = project_id or _live_project_id()
+    env = _live_dbt_env(project, int(plan["maximum_bytes_billed"]))
+    executed: list[dict[str, Any]] = []
+    for chunk in plan["chunks"]:
+        cmd = _dbt_command(
+            dbt_bin,
+            dbt_vars=dict(chunk["dbt_vars"]),
+            profiles_dir=profiles_dir,
+            target=target,
+        )
+        try:
+            proc = run_fn(
+                cmd,
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=DEFAULT_SUBPROCESS_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            executed.append(
+                {
+                    "chunk": chunk["chunk"],
+                    "start": chunk["start"],
+                    "end": chunk["end"],
+                    "returncode": 124,
+                    "timed_out": True,
+                    "dbt_command": cmd,
+                    "error": f"dbt run timed out after {DEFAULT_SUBPROCESS_TIMEOUT_S}s",
+                }
+            )
+            plan["executed_chunks"] = executed
+            plan["returncodes"] = [item["returncode"] for item in executed]
+            plan["status"] = "FAILED"
+            plan["error"] = (
+                f"dbt run timed out for chunk {chunk['chunk']} "
+                f"after {DEFAULT_SUBPROCESS_TIMEOUT_S}s"
+            )
+            return plan, 1
+        rc = int(getattr(proc, "returncode", 1))
+        entry: dict[str, Any] = {
+            "chunk": chunk["chunk"],
+            "start": chunk["start"],
+            "end": chunk["end"],
+            "returncode": rc,
+            "dbt_command": cmd,
+        }
+        if rc != 0:
+            detail = str(getattr(proc, "stderr", "") or getattr(proc, "stdout", "") or "").strip()[-400:]
+            if detail:
+                entry["error"] = detail
+        executed.append(entry)
+        if rc != 0:
+            plan["executed_chunks"] = executed
+            plan["returncodes"] = [item["returncode"] for item in executed]
+            plan["status"] = "FAILED"
+            plan["error"] = f"dbt run failed for chunk {chunk['chunk']} (rc={rc})"
+            return plan, 1
+    plan["executed_chunks"] = executed
+    plan["returncodes"] = [item["returncode"] for item in executed]
+    plan["status"] = "SUCCESS"
+    return plan, 0
+
+
+def execute_replay_plan(
+    plan: dict[str, Any],
+    *,
+    dbt_bin: str,
+    profiles_dir: str | None = None,
+    target: str = "m3_dev",
+    project_id: str | None = None,
+    skip_verify: bool = False,
+    runner: Any = None,
+) -> tuple[dict[str, Any], int]:
+    run_fn = runner or subprocess.run
+    project = project_id or _live_project_id()
+    env = _live_dbt_env(project, int(plan["maximum_bytes_billed"]))
+    cmd = _dbt_command(
+        dbt_bin,
+        dbt_vars=dict(plan["dbt_vars"]),
+        profiles_dir=profiles_dir,
+        target=target,
+    )
+    plan["executed_dbt_command"] = cmd
+    try:
+        proc = run_fn(
+            cmd,
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=DEFAULT_SUBPROCESS_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        plan["dbt_returncode"] = 124
+        plan["timed_out"] = True
+        plan["status"] = "FAILED"
+        plan["error"] = f"dbt run timed out after {DEFAULT_SUBPROCESS_TIMEOUT_S}s"
+        return plan, 1
+    rc = int(getattr(proc, "returncode", 1))
+    plan["dbt_returncode"] = rc
+    if rc != 0:
+        plan["status"] = "FAILED"
+        plan["error"] = f"dbt run failed (rc={rc})"
+        return plan, 1
+    if skip_verify:
+        plan["verify_returncode"] = None
+        plan["verify_skipped"] = True
+        plan["status"] = "SUCCESS"
+        return plan, 0
+    verify_cmd = [sys.executable, "scripts/verify_financial_controls.py"]
+    plan["executed_verify_command"] = verify_cmd
+    try:
+        vproc = run_fn(
+            verify_cmd,
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=DEFAULT_SUBPROCESS_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        plan["verify_returncode"] = 124
+        plan["timed_out"] = True
+        plan["status"] = "FAILED"
+        plan["error"] = (
+            f"verify_financial_controls.py timed out after {DEFAULT_SUBPROCESS_TIMEOUT_S}s"
+        )
+        return plan, 1
+    vrc = int(getattr(vproc, "returncode", 1))
+    plan["verify_returncode"] = vrc
+    if vrc != 0:
+        plan["status"] = "FAILED"
+        plan["error"] = f"verify_financial_controls.py failed (rc={vrc})"
+        return plan, 1
+    plan["status"] = "SUCCESS"
+    return plan, 0
+
+
 def build_incident_plan(lookback_hours: int, dry_run: bool) -> dict[str, Any]:
     if not 1 <= lookback_hours <= 720:
         raise ValueError("--lookback-hours must be within 1..720")
-    project = os.environ.get("GCP_PROJECT_ID", "").strip() or "<GCP_PROJECT_ID>"
+    project = os.environ.get("GCP_PROJECT_ID", "").strip() or os.environ.get(
+        "DATAFORGE_GCP_PROJECT", ""
+    ).strip() or "<GCP_PROJECT_ID>"
+    raw_token = os.environ.get("DATAFORGE_SOAK_TOKEN", "").strip()
+    run_token = raw_token if re.fullmatch(r"[a-z0-9]{8}", raw_token) else "<run_token>"
+    airflow_instance = f"dataforge-m5-airflow-{run_token}"
+    weather_job = f"m5-weather-{run_token}"
+    dq_alert = f"m5-{run_token}-dq-p1"
+    deadman_alert = f"m5-{run_token}-deadman"
     jobs_sql = (
         "SELECT job_id, job_type, state, error_result.message AS error_message,\n"
         "       total_bytes_billed, creation_time\n"
@@ -327,22 +539,22 @@ def build_incident_plan(lookback_hours: int, dry_run: bool) -> dict[str, Any]:
         "read_only": True,
         "mutates_cloud_state": False,
         "lookback_hours": lookback_hours,
-        "alert_policies": ["m5-m5soak01-dq-p1", "m5-m5soak01-deadman"],
+        "alert_policies": [dq_alert, deadman_alert],
         "steps": [
             {
                 "step": 1,
                 "name": "Airflow VM status and scheduler heartbeat",
                 "checks": [
-                    "dataforge-m5-airflow-m5soak01 status is RUNNING or TERMINATED",
+                    f"{airflow_instance} status is RUNNING or TERMINATED",
                     "scheduler heartbeat logs inside the lookback window",
                 ],
                 "commands": [
-                    "gcloud compute instances describe dataforge-m5-airflow-m5soak01 "
+                    f"gcloud compute instances describe {airflow_instance} "
                     "--format='value(status)'",
                     "gcloud logging read "
                     "'resource.type=\"gce_instance\" AND "
                     "labels.\"compute.googleapis.com/resource_name\"="
-                    "\"dataforge-m5-airflow-m5soak01\"' "
+                    f"\"{airflow_instance}\"' "
                     f"--freshness={lookback_hours}h --limit=50",
                 ],
             },
@@ -350,7 +562,7 @@ def build_incident_plan(lookback_hours: int, dry_run: bool) -> dict[str, Any]:
                 "step": 2,
                 "name": "Cloud Run executions and BigQuery job errors",
                 "commands": [
-                    "gcloud run jobs executions list --job m5-weather-m5soak01 "
+                    f"gcloud run jobs executions list --job {weather_job} "
                     "--region us-central1 --limit 20",
                 ],
                 "queries": [
@@ -404,6 +616,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--max-bytes-billed", type=int, default=DEFAULT_MAX_BYTES_BILLED
     )
     backfill.add_argument("--dry-run", action="store_true")
+    backfill.add_argument("--dbt-bin", default=_default_dbt_bin())
+    backfill.add_argument("--profiles-dir", default=None)
+    backfill.add_argument("--target", default="m3_dev")
 
     replay = subparsers.add_parser(
         "replay-late-facts", help="plan controlled late-fact partition reopen"
@@ -413,6 +628,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--max-bytes-billed", type=int, default=DEFAULT_MAX_BYTES_BILLED
     )
     replay.add_argument("--dry-run", action="store_true")
+    replay.add_argument("--dbt-bin", default=_default_dbt_bin())
+    replay.add_argument("--profiles-dir", default=None)
+    replay.add_argument("--target", default="m3_dev")
+    replay.add_argument("--skip-verify", action="store_true")
 
     triage = subparsers.add_parser(
         "incident-triage", help="print read-only 3-step incident triage plan"
@@ -440,6 +659,15 @@ def main(argv: list[str] | None = None) -> int:
                 args.max_bytes_billed,
                 args.dry_run,
             )
+            returncode = 0
+            if not args.dry_run:
+                plan, returncode = execute_backfill_plan(
+                    plan,
+                    dbt_bin=args.dbt_bin,
+                    profiles_dir=args.profiles_dir,
+                    target=args.target,
+                    project_id=_live_project_id(),
+                )
         elif args.command == "replay-late-facts":
             if not args.dry_run:
                 refusal = require_live_authorization()
@@ -451,13 +679,24 @@ def main(argv: list[str] | None = None) -> int:
                 args.max_bytes_billed,
                 args.dry_run,
             )
+            returncode = 0
+            if not args.dry_run:
+                plan, returncode = execute_replay_plan(
+                    plan,
+                    dbt_bin=args.dbt_bin,
+                    profiles_dir=args.profiles_dir,
+                    target=args.target,
+                    project_id=_live_project_id(),
+                    skip_verify=args.skip_verify,
+                )
         else:
             plan = build_incident_plan(args.lookback_hours, args.dry_run)
+            returncode = 0
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(plan, indent=2, sort_keys=True))
-    return 0
+    return returncode
 
 
 if __name__ == "__main__":

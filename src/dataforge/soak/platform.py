@@ -54,7 +54,7 @@ ORDERED_STAGES: tuple[str, ...] = (
     "incremental_extract_bronze",
     "weather_cloud_run",
     "dbt_candidate_build",
-    "dq_gates_shadow",
+    "dq_gates_enforce",
     "wap_publish",
     "write_run_metadata",
     "notify_soak_status",
@@ -71,7 +71,7 @@ class DailyRunSpec:
     business_date: date
     as_of: datetime
     lookback_days: int
-    dq_mode: str = "warn"
+    dq_mode: str = "enforce"
     dry_run: bool = True
     domains: tuple[str, ...] = DOMAINS
     slo_deadline_ict: datetime | None = None
@@ -326,13 +326,13 @@ def build_run_spec(
     dag_run_id: str,
     business_date: date | None = None,
     lookback_days: int = 1,
-    dq_mode: str = "warn",
+    dq_mode: str = "enforce",
     dry_run: bool = True,
     domains: tuple[str, ...] = DOMAINS,
 ) -> DailyRunSpec:
     """Validate and freeze daily soak execution inputs without reading cloud state."""
-    if dq_mode not in {"warn", "block"}:
-        raise ValueError("dq_mode must be 'warn' or 'block'")
+    if dq_mode not in {"enforce", "warn", "block"}:
+        raise ValueError("dq_mode must be 'enforce', 'warn', or 'block'")
     if isinstance(lookback_days, bool) or lookback_days < 0 or lookback_days > 30:
         raise ValueError("lookback_days must be between 0 and 30")
     resolved_business = (
@@ -366,7 +366,7 @@ def run_local_dry_run(
     *,
     dag_run_id: str = "manual__local_dry_run",
     domains: tuple[str, ...] = DOMAINS,
-    dq_mode: str = "warn",
+    dq_mode: str = "enforce",
 ) -> dict[str, Any]:
     """Execute a complete no-cloud local dry run of the M5 soak task sequence."""
     spec = build_run_spec(
@@ -436,7 +436,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Small offline M5.2 dry-run CLI exercising task boundaries without cloud or PG."""
     parser = argparse.ArgumentParser(description="Run offline M5.2 soak dry-run simulation.")
     parser.add_argument("--logical-date", type=date.fromisoformat, default=date(2026, 12, 5))
-    parser.add_argument("--dq-mode", choices=("warn", "block"), default="warn")
+    parser.add_argument("--dq-mode", choices=("enforce", "warn", "block"), default="enforce")
     parser.add_argument("--dry-run", action="store_true", default=True)
     args = parser.parse_args(list(argv) if argv is not None else None)
     receipt = run_local_dry_run(args.logical_date, dq_mode=args.dq_mode)

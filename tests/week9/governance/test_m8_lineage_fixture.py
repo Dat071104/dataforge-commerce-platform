@@ -38,11 +38,12 @@ def test_lineage_map_covers_daily_dag_task_ids_and_has_nonempty_edges() -> None:
         "commerce_incremental_extract_bronze",
         "weather_cloud_run",
         "dbt_candidate_build",
-        "dq_gates_shadow",
+        "dq_gates_enforce",
         "wap_publish",
         "write_run_metadata",
         "notify_soak_status",
     }
+    assert datasets_for_task("dq_gates_shadow") == datasets_for_task("dq_gates_enforce")
     assert datasets_for_task("dbt_candidate_build").inputs == (
         "bronze_orders",
         "weather_daily",
