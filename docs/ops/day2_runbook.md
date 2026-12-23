@@ -23,7 +23,7 @@ make contract-check
 
 ## 2. Multi-Day Backfill Within FinOps Guardrails
 
-Use this for a 3-day Airflow VM outage or a 30-day revenue restatement without full-table rescans. The planner partitions `[START, END]` into contiguous inclusive windows (default 7 days, maximum 14 days per chunk) and emits one idempotent dbt `insert_overwrite` run per chunk under `--maximum_bytes_billed`. Each chunk passes the real dbt var `late_arrival_backfill_dates` (comma-separated ISO dates) consumed by `dbt/dataforge/macros/late_arriving_window.sql`.
+Use this for a 3-day Airflow VM outage or a 30-day revenue restatement without full-table rescans. The planner partitions `[START, END]` into contiguous inclusive windows (default 7 days, maximum 14 days per chunk) and emits one idempotent dbt `insert_overwrite` run per chunk under the profile `maximum_bytes_billed` cap. Each chunk passes the real dbt var `late_arrival_backfill_dates` (comma-separated ISO dates) consumed by `dbt/dataforge/macros/late_arriving_window.sql`.
 
 FinOps hard ceiling: `MAX_BYTES_BILLED` must be greater than 0 and at most `10737418240` (10 GiB); larger or non-positive caps fail closed. Optional Makefile variables: `DBT_TARGET` (default `m3_dev`), `PROFILES_DIR`, `DBT_BIN`. The `m3_dev` and `soak` dbt profile outputs read `DBT_DATAFORGE_MAX_BYTES_BILLED` (50 GiB fallback) so each query enforces the requested cap. See [bounded backfill](../incremental/backfill.md) and [FinOps unit costs](../finops/unit_costs.md).
 
