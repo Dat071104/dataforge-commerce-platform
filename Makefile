@@ -32,6 +32,6 @@ contract-check:
 backfill:
 	$(PYTHON) scripts/day2_ops.py backfill --start "$(START)" --end "$(END)" --max-bytes-billed "$(MAX_BYTES_BILLED)" --target "$(DBT_TARGET)" $(if $(PROFILES_DIR),--profiles-dir "$(PROFILES_DIR)",) $(if $(DBT_BIN),--dbt-bin "$(DBT_BIN)",) $(if $(filter 1,$(DRY_RUN)),--dry-run,)
 replay-late-facts:
-	$(PYTHON) scripts/day2_ops.py replay-late-facts --dates "$(DATES)" --max-bytes-billed "$(MAX_BYTES_BILLED)" --target "$(DBT_TARGET)" $(if $(PROFILES_DIR),--profiles-dir "$(PROFILES_DIR)",) $(if $(DBT_BIN),--dbt-bin "$(DBT_BIN)",) $(if $(SKIP_VERIFY),--skip-verify,) $(if $(filter 1,$(DRY_RUN)),--dry-run,)
+	$(PYTHON) scripts/day2_ops.py replay-late-facts --dates "$(DATES)" --max-bytes-billed "$(MAX_BYTES_BILLED)" --target "$(DBT_TARGET)" $(if $(PROFILES_DIR),--profiles-dir "$(PROFILES_DIR)",) $(if $(DBT_BIN),--dbt-bin "$(DBT_BIN)",) $(if $(filter 1,$(SKIP_VERIFY)),--skip-verify,) $(if $(filter 1,$(DRY_RUN)),--dry-run,)
 incident-triage:
 	$(PYTHON) scripts/day2_ops.py incident-triage --lookback-hours "$(LOOKBACK_HOURS)" $(if $(filter 1,$(DRY_RUN)),--dry-run,)

@@ -98,7 +98,7 @@ dataforge:
       maximum_bytes_billed: 33554432
 
     # Isolated M3 dimensional warehouse target. Routes all M3 layers into one
-    # dataset (m3_dev) with a 50 GiB runaway guard and 900s job timeout.
+    # dataset (m3_dev) with a bounded runaway guard and 900s job timeout.
     m3_dev:
       type: bigquery
       method: oauth
@@ -109,7 +109,8 @@ dataforge:
       location: "{{ env_var('DBT_DATAFORGE_LOCATION', 'us-central1') }}"
       threads: 2
       priority: interactive
-      maximum_bytes_billed: 53687091200
+      # Day-2 FinOps cap overrides the 50 GiB default at profile render time.
+      maximum_bytes_billed: !!int "{{ env_var('DBT_DATAFORGE_MAX_BYTES_BILLED', '53687091200') | int }}"
       job_execution_timeout_seconds: 900
       job_retries: 1
 
@@ -131,6 +132,7 @@ dataforge:
       location: "{{ env_var('DBT_DATAFORGE_LOCATION', 'us-central1') }}"
       threads: 2
       priority: interactive
-      maximum_bytes_billed: 53687091200
+      # Day-2 FinOps cap overrides the 50 GiB default at profile render time.
+      maximum_bytes_billed: !!int "{{ env_var('DBT_DATAFORGE_MAX_BYTES_BILLED', '53687091200') | int }}"
       job_execution_timeout_seconds: 900
       job_retries: 1

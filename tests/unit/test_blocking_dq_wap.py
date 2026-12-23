@@ -17,9 +17,9 @@ import pytest
 from google.cloud import bigquery
 
 from dataforge.soak import dag_runtime
-from dataforge.soak.adapters import SoakBoundaryError
+from dataforge.soak.adapters import MockSoakBoundaries, SoakBoundaryError
 from dataforge.soak.live import LiveSoakBoundaries
-from tests.test_m5_live_boundary_fakes import _BigQueryFake
+from tests.test_m5_live_boundary_fakes import _BigQueryFake, _FakeDbtRunner
 from tests.test_m5_soak_live import _FakeStorageClient
 from tests.test_m5_soak_skeleton import _install_airflow_sdk_stub
 
@@ -357,7 +357,10 @@ def test_duplicate_primary_key_blocks_wap_and_preserves_pointer() -> None:
     candidate_table = _seed_source_tables(
         bq,
         orders_rows=duplicate_orders,
-        candidate_rows=[_candidate_row(order_count=2, net_sales="1000.00")],
+        candidate_rows=[
+            _candidate_row(order_count=1, net_sales="500.00"),
+            _candidate_row(order_count=1, net_sales="500.00"),
+        ],
     )
     boundaries = _boundaries(bq, storage)
     spec = _spec("duplicate-pk-run-001", dq_mode="enforce")
@@ -373,11 +376,14 @@ def test_duplicate_primary_key_blocks_wap_and_preserves_pointer() -> None:
     )
 
     assert gated["gate_verdicts"]["SAFETY_DUPLICATE_PK"] == "FAIL"
+    assert gated["gate_verdicts"]["G2_MART_RECONCILIATION"] == "PASS"
     assert gated["enforced_safety_verdict"] == "FAIL"
     assert gated["publication_blocked"] is True
     dup_row = _dq_row(bq, "SAFETY_DUPLICATE_PK")
     assert dup_row["severity"] == "P1"
     assert dup_row["status"] == "FAIL"
+    assert dup_row["failing_rows"] == 2
+    assert _dq_row(bq, "G2_MART_RECONCILIATION")["failing_rows"] == 0
     assert len(_quarantine_objects(storage, spec["run_id"])) == 1
     _assert_publish_blocked_without_side_effects(
         boundaries, bq, spec, gated, prior_pointer, consumer_mart, prior_consumer_rows
@@ -489,3 +495,134 @@ def test_dag_is_clean_under_150_lines_defaults_enforce_and_propagates_ds(
     assert spec["dbt_vars"] == {"ds": "2026-12-05"}
     assert spec["run_envelope"]["dbt_vars"] == {"ds": "2026-12-05"}
     assert spec["dq_mode"] == "enforce"
+
+
+def test_live_dbt_build_forwards_envelope_ds_and_fails_closed_when_missing(
+    tmp_path: Path,
+) -> None:
+    storage = _FakeStorageClient()
+    bq = _BigQueryFake(PROJECT)
+    _seed_source_tables(bq)
+    dbt_runner = _FakeDbtRunner(bq, PROJECT)
+    boundaries = LiveSoakBoundaries(
+        project_id=PROJECT,
+        run_token=TOKEN,
+        bucket_name=BUCKET,
+        r_timestamp=RETENTION,
+        soak_start_date="2026-12-05",
+        dbt_project_dir=tmp_path / "dbt",
+        dbt_profiles_dir=tmp_path / "profiles",
+        storage_client=storage,
+        bigquery_client=bq,
+        dbt_runner=dbt_runner,
+    )
+    spec = {
+        "run_id": "ds-forward-run-001",
+        "dag_run_id": "scheduled__2026-12-06T02:00:00",
+        "logical_date": "2026-12-06",
+        "business_date": "2026-12-05",
+        "dry_run": False,
+        "head_sha": "a" * 40,
+        "image_digest": "sha256:" + "b" * 64,
+        "run_envelope": {
+            "dry_run": False,
+            "logical_date": "2026-12-06",
+            "dbt_vars": {"ds": "2026-12-06"},
+        },
+    }
+    upstreams = [
+        {
+            "stage": "commerce_incremental_extract_bronze",
+            "rows_extracted": 1,
+            "expected_controls": {"commerce_orders": 1, "weather_rows": 1},
+        },
+        {
+            "stage": "weather_cloud_run",
+            "weather_rows": 1,
+            "expected_controls": {"weather_rows": 1},
+        },
+    ]
+
+    built = boundaries.run_dbt_soak_candidate(spec, upstreams)
+
+    assert built["stage"] == "dbt_candidate_build"
+    expected_vars = {"ds": "2026-12-06", "soak_t0_date": "2026-12-05"}
+    assert dbt_runner.build_vars == [expected_vars]
+    build_cmd = dbt_runner.commands[0]
+    assert build_cmd[1] == "build"
+    assert build_cmd[build_cmd.index("--target") + 1] == "soak"
+    assert json.loads(build_cmd[build_cmd.index("--vars") + 1]) == expected_vars
+    commands_before_missing = len(dbt_runner.commands)
+    with pytest.raises(ValueError, match="requires ds or logical_date"):
+        boundaries.run_dbt_soak_candidate(
+            {
+                "run_id": "missing-ds-run",
+                "business_date": "2026-12-05",
+                "dry_run": False,
+                "run_envelope": {"dry_run": False},
+            },
+            upstreams,
+        )
+    assert len(dbt_runner.commands) == commands_before_missing
+
+
+def test_evaluate_dq_unwraps_envelope_mode_and_marks_shadow_warnings() -> None:
+    storage = _FakeStorageClient()
+    bq = _BigQueryFake(PROJECT)
+    _, consumer_mart, _, _ = _seed_prior_good_pointer(bq)
+    candidate_table = _seed_source_tables(bq)
+    boundaries = _boundaries(bq, storage)
+    spec = _spec("shadow-warn-run-001", dq_mode=None)
+    spec["run_envelope"] = {"dq_mode": "warn"}
+    dbt_build = _dbt_build(
+        candidate_table,
+        consumer_mart,
+        expected_orders=2,
+        actual_orders=1,
+    )
+
+    warned = boundaries.evaluate_dq_gates(spec, dbt_build)
+
+    assert warned["gate_verdicts"]["G1_COMMERCE_CONTROLS"] == "WARN"
+    assert warned["gate_verdicts"]["G2_MART_RECONCILIATION"] == "PASS"
+    assert warned["shadow_dq_verdict"] == "WARN"
+    assert warned["publication_blocked"] is False
+    assert _dq_row(bq, "G1_COMMERCE_CONTROLS")["status"] == "WARN"
+    assert _dq_row(bq, "G1_COMMERCE_CONTROLS")["severity"] == "P2"
+    assert _dq_row(bq, "G1_COMMERCE_CONTROLS")["failing_rows"] == 1
+    assert _quarantine_objects(storage, spec["run_id"]) == []
+
+    spec["run_envelope"] = {"dq_mode": "enforce"}
+    blocked = boundaries.evaluate_dq_gates(spec, dbt_build)
+    assert blocked["gate_verdicts"]["G1_COMMERCE_CONTROLS"] == "WARN"
+    assert blocked["publication_blocked"] is True
+    assert len(_quarantine_objects(storage, spec["run_id"])) == 1
+
+
+def test_get_runtime_boundaries_fails_closed_without_explicit_dry_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guard_calls: list[bool] = []
+
+    def _forbid_live() -> object:
+        guard_calls.append(True)
+        raise SoakBoundaryError("live boundary guard")
+
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", _forbid_live)
+    for payload in ({}, None, {"dry_run": False}, {"dry_run": 0}, {"dry_run": "true"}):
+        with pytest.raises(SoakBoundaryError, match="live boundary guard"):
+            dag_runtime.get_runtime_boundaries(payload)
+    assert len(guard_calls) == 5
+    assert isinstance(
+        dag_runtime.get_runtime_boundaries({"dry_run": True}), MockSoakBoundaries
+    )
+
+
+def test_get_runtime_boundaries_missing_dry_run_hits_live_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DATAFORGE_SOAK_EXECUTION_MODE", raising=False)
+    monkeypatch.delenv("DATAFORGE_M8_CI_FIXTURE", raising=False)
+    for payload in ({}, None, {"dry_run": False}):
+        with pytest.raises(NotImplementedError, match="authorized_vm"):
+            dag_runtime.get_runtime_boundaries(payload)

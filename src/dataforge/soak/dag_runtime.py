@@ -120,13 +120,14 @@ def _context_is_dry_run(context: Any) -> bool:
 
 def get_runtime_boundaries(payload: Mapping[str, Any] | None = None) -> Any:
     data = payload if isinstance(payload, Mapping) else {}
+    dry_run = data.get("dry_run") is True
     if ci_fixture_mode_enabled(os.environ):
-        if not data.get("dry_run", True):
+        if not dry_run:
             raise RuntimeError("M8 CI fixture mode requires dry_run=true")
         return CIFixtureSoakBoundaries()
-    if not data.get("dry_run", True):
-        return require_authorized_live_boundaries()
-    return MockSoakBoundaries()
+    if dry_run:
+        return MockSoakBoundaries()
+    return require_authorized_live_boundaries()
 
 
 def local_soak_failure_log(context: dict[str, Any]) -> None:

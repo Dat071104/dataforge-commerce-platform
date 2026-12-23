@@ -1529,6 +1529,25 @@ class LiveSoakBoundaries:
     ) -> dict[str, Any]:
         from dataforge.soak.adapters import MockSoakBoundaries
 
+        envelope = spec.get("run_envelope") if isinstance(spec.get("run_envelope"), dict) else {}
+        dbt_vars = dict(envelope.get("dbt_vars") or spec.get("dbt_vars") or {})
+        ds = (
+            dbt_vars.get("ds")
+            or spec.get("ds")
+            or envelope.get("ds")
+            or spec.get("logical_date")
+            or envelope.get("logical_date")
+        )
+        if not ds or not str(ds).strip():
+            raise ValueError(
+                "live dbt candidate build requires ds or logical_date in the run envelope"
+            )
+        cli_vars = {
+            **dbt_vars,
+            "ds": str(ds).strip(),
+            "soak_t0_date": self.soak_start_date,
+        }
+
         summary = MockSoakBoundaries._aggregate_upstreams(spec, upstreams)
         actual_controls = summary["actual_controls"]
         evaluate_pre_materialization_scalar(
@@ -1563,7 +1582,7 @@ class LiveSoakBoundaries:
             "--selector",
             "m5_soak",
             "--vars",
-            json.dumps({"soak_t0_date": self.soak_start_date}),
+            json.dumps(cli_vars, sort_keys=True),
         ]
         if self._dbt_runner is not None:
             rc, stdout, stderr, run_results = self._dbt_runner(cmd, dbt_env, target_path)
@@ -1817,8 +1836,18 @@ class LiveSoakBoundaries:
                 detail=f"source_orders={source_order_count} mart_orders={mart_order_count} net_sales_match={sales_equal}",
             ),
         ]
-        dq_mode = str(spec.get("dq_mode") or "enforce")
+        envelope = spec.get("run_envelope") if isinstance(spec.get("run_envelope"), dict) else {}
+        dq_mode = str(
+            envelope.get("dq_mode") or spec.get("dq_mode") or dbt_build.get("dq_mode") or "enforce"
+        )
         verdicts = classify_gate_verdicts(checks, dq_mode=dq_mode)
+
+        def _failing_rows(check: GateCheckOutcome) -> int:
+            if check.passed:
+                return 0
+            if check.check_id == "SAFETY_DUPLICATE_PK":
+                return max(1, dup_count + mart_dup_count)
+            return 1
 
         dq_rows: list[DQResult] = [
             make_result(
@@ -1829,7 +1858,7 @@ class LiveSoakBoundaries:
                 status="PASS" if chk.passed else ("FAIL" if chk.category == "ENFORCED_SAFETY" else "WARN"),
                 observed={"detail": chk.detail},
                 threshold={"expected": expected},
-                failing_rows=0 if chk.passed else max(1, dup_count),
+                failing_rows=_failing_rows(chk),
                 contract_version="1.0.0",
             )
             for chk in checks
@@ -1850,7 +1879,12 @@ class LiveSoakBoundaries:
             **spec,
             "stage": "dq_gates_enforce",
             **verdicts,
-            "gate_verdicts": {c.check_id: ("PASS" if c.passed else "FAIL") for c in checks},
+            "gate_verdicts": {
+                c.check_id: (
+                    "PASS" if c.passed else ("FAIL" if c.category == "ENFORCED_SAFETY" else "WARN")
+                )
+                for c in checks
+            },
             "expected_controls": expected,
             "actual_controls": actual,
             "layer_counts": dbt_build.get("layer_counts"),

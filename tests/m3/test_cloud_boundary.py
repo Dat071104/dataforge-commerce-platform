@@ -25,8 +25,16 @@ ROOT = Path(__file__).resolve().parents[2]
 DBT_ROOT = ROOT / "dbt" / "dataforge"
 
 
+def _render_profile(path: Path, env_values: dict[str, str] | None = None) -> dict:
+    values = env_values or {}
+    env = Environment()
+    env.globals["env_var"] = lambda name, default="": values.get(name, default)
+    rendered = env.from_string(path.read_text(encoding="utf-8")).render()
+    return yaml.safe_load(rendered)
+
+
 def test_profiles_example_defines_isolated_m3_dev_target() -> None:
-    profiles = yaml.safe_load((DBT_ROOT / "profiles.example.yml").read_text(encoding="utf-8"))
+    profiles = _render_profile(DBT_ROOT / "profiles.example.yml")
     outputs = profiles["dataforge"]["outputs"]
     m3_dev = outputs["m3_dev"]
     assert m3_dev["type"] == "bigquery"

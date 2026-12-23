@@ -365,12 +365,17 @@ class _FakeDbtRunner:
         self.bq = bq
         self.project_id = project_id
         self.commands: list[list[str]] = []
+        self.build_vars: list[dict[str, Any]] = []
 
     def __call__(self, cmd: list[str], env: dict[str, str], _target_path: Path) -> tuple[int, str, str, dict[str, Any]]:
         self.commands.append(cmd)
         assert "--profiles-dir" in cmd
         assert env["DBT_PROFILES_DIR"] == cmd[cmd.index("--profiles-dir") + 1]
         if cmd[1] == "build":
+            build_vars = json_module.loads(cmd[cmd.index("--vars") + 1])
+            assert build_vars.get("ds")
+            assert build_vars.get("soak_t0_date")
+            self.build_vars.append(build_vars)
             orders_table = f"{self.project_id}.m_soak_raw.commerce_orders"
             weather_table = f"{self.project_id}.m_soak_raw.weather_landing"
             grouped: dict[tuple[str, str], dict[str, Any]] = {}
@@ -587,6 +592,10 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     assert len(http.posts) == 1
     assert http.lists == 0
     assert built["candidate_table"].startswith(f"{project}.m_soak_marts.candidate_")
+    assert dbt_runner.build_vars == [{"ds": "2026-12-05", "soak_t0_date": "2026-12-05"}]
+    assert json_module.loads(
+        dbt_runner.commands[0][dbt_runner.commands[0].index("--vars") + 1]
+    ) == {"ds": "2026-12-05", "soak_t0_date": "2026-12-05"}
     assert gated["enforced_safety_verdict"] == "PASS"
     assert gated["shadow_dq_verdict"] == "PASS"
     assert published["wap_action"] == "PUBLISHED"
@@ -969,6 +978,20 @@ def test_p2_22_blocked_gates_preserve_consumer_marts_byte_identically(tmp_path: 
     assert not any(tbl == consumer_cw for _, tbl in bq.write_log), bq.write_log
     assert bq.rows[consumer_cw] == v1_cw_rows
     assert {"soak_date": "2026-12-06", "scheduled_run_status": "FAILED"} in bq.rows[consumer_slo]
+    assert dbt_runner.build_vars == [{"ds": "2026-12-06", "soak_t0_date": "2026-12-05"}]
+
+    commands_before_missing = len(dbt_runner.commands)
+    with pytest.raises(ValueError, match="requires ds or logical_date"):
+        boundaries.run_dbt_soak_candidate(
+            {
+                "run_id": "missing-ds-run",
+                "business_date": "2026-12-05",
+                "dry_run": False,
+                "run_envelope": {"dry_run": False},
+            },
+            upstreams,
+        )
+    assert len(dbt_runner.commands) == commands_before_missing
 
 
 def test_p2_22_passing_gates_publish_consumer_mart_convergently(tmp_path: Path) -> None:
@@ -1066,6 +1089,7 @@ def test_p2_22_passing_gates_publish_consumer_mart_convergently(tmp_path: Path) 
     consumer_slo = f"{project}.m_soak_marts.mart_ops_slo_daily"
 
     built = boundaries.run_dbt_soak_candidate(spec, upstreams)
+    assert dbt_runner.build_vars == [{"ds": "2026-12-06", "soak_t0_date": "2026-12-05"}]
     gated = boundaries.evaluate_dq_gates(spec, built)
     assert gated["publication_blocked"] is False
     assert not any(tbl == consumer_cw for _, tbl in bq.write_log)

@@ -12,6 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
+from jinja2 import Environment
 
 import scripts.day2_ops as day2_ops
 
@@ -84,6 +86,7 @@ def test_makefile_declares_day2_targets_and_preserves_existing_targets() -> None
     assert "DBT_TARGET ?= m3_dev" in text
     assert "PROFILES_DIR ?=" in text
     assert "DBT_BIN ?=" in text
+    assert "$(if $(filter 1,$(SKIP_VERIFY)),--skip-verify,)" in text
 
 
 def test_contract_check_passes_offline() -> None:
@@ -410,11 +413,14 @@ def test_backfill_live_executes_every_chunk_with_finops_env(
         assert json.loads(cmd[cmd.index("--vars") + 1]) == {
             "late_arrival_backfill_dates": expected_dates
         }
+        assert kwargs["timeout"] == day2_ops.DEFAULT_SUBPROCESS_TIMEOUT_S
         env = kwargs["env"]
         assert isinstance(env, dict)
         assert env["DBT_DATAFORGE_PROJECT_ID"] == "demo-project"
         assert env["DATAFORGE_M3_ENTRY_PROJECT"] == "demo-project"
         assert env["DBT_DATAFORGE_MAX_BYTES_BILLED"] == "1073741824"
+    for executed, (cmd, _kwargs) in zip(plan["executed_chunks"], calls):
+        assert executed["dbt_command"] == cmd
 
 
 def test_backfill_live_stops_on_first_nonzero_chunk(
@@ -453,6 +459,8 @@ def test_backfill_live_stops_on_first_nonzero_chunk(
     assert [entry["returncode"] for entry in plan["executed_chunks"]] == [0, 3]
     assert plan["returncodes"] == [0, 3]
     assert len(calls) == 2
+    for executed, (cmd, _kwargs) in zip(plan["executed_chunks"], calls):
+        assert executed["dbt_command"] == cmd
 
 
 def test_backfill_live_accepts_dataforge_gcp_project_alias(
@@ -590,3 +598,134 @@ def test_replay_late_facts_live_skip_verify_and_dbt_failure_fail_closed(
     assert failed["dbt_returncode"] == 2
     assert "dbt run failed" in failed["error"]
     assert len(failed_calls) == 1
+
+
+def _render_profile(path: Path, env_values: dict[str, str] | None = None) -> dict:
+    values = env_values or {}
+    env = Environment()
+    env.globals["env_var"] = lambda name, default="": values.get(name, default)
+    rendered = env.from_string(path.read_text(encoding="utf-8")).render()
+    return yaml.safe_load(rendered)
+
+
+def test_profiles_render_max_bytes_billed_from_finops_env_with_safe_default() -> None:
+    example = ROOT / "dbt" / "dataforge" / "profiles.example.yml"
+    soak = ROOT / "dbt" / "dataforge" / "profiles.soak.yml"
+
+    configured = _render_profile(
+        example,
+        {
+            "DATAFORGE_M3_ENTRY_PROJECT": "demo-project",
+            "DBT_DATAFORGE_MAX_BYTES_BILLED": "1073741824",
+        },
+    )
+    outputs = configured["dataforge"]["outputs"]
+    assert outputs["m3_dev"]["maximum_bytes_billed"] == 1073741824
+    assert isinstance(outputs["m3_dev"]["maximum_bytes_billed"], int)
+    assert outputs["soak"]["maximum_bytes_billed"] == 1073741824
+    assert isinstance(outputs["soak"]["maximum_bytes_billed"], int)
+
+    defaulted = _render_profile(example)
+    default_outputs = defaulted["dataforge"]["outputs"]
+    assert default_outputs["m3_dev"]["maximum_bytes_billed"] == 53687091200
+    assert isinstance(default_outputs["m3_dev"]["maximum_bytes_billed"], int)
+    assert default_outputs["soak"]["maximum_bytes_billed"] == 53687091200
+    assert isinstance(default_outputs["soak"]["maximum_bytes_billed"], int)
+
+    soak_configured = _render_profile(
+        soak, {"DBT_DATAFORGE_MAX_BYTES_BILLED": "1073741824"}
+    )
+    assert (
+        soak_configured["dataforge"]["outputs"]["soak"]["maximum_bytes_billed"]
+        == 1073741824
+    )
+    soak_default = _render_profile(soak)
+    assert (
+        soak_default["dataforge"]["outputs"]["soak"]["maximum_bytes_billed"]
+        == 53687091200
+    )
+
+
+def test_backfill_live_timeout_fails_closed_and_stops_remaining_chunks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def fake_timeout(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        calls.append((list(cmd), dict(kwargs)))
+        raise subprocess.TimeoutExpired(cmd, day2_ops.DEFAULT_SUBPROCESS_TIMEOUT_S)
+
+    monkeypatch.setenv("DATAFORGE_ALLOW_LIVE_OPS", "1")
+    monkeypatch.setenv("GCP_PROJECT_ID", "demo-project")
+    monkeypatch.delenv("DATAFORGE_GCP_PROJECT", raising=False)
+    monkeypatch.setattr(day2_ops.subprocess, "run", fake_timeout)
+
+    rc = day2_ops.main(
+        [
+            "backfill",
+            "--start",
+            "2026-01-01",
+            "--end",
+            "2026-01-15",
+            "--chunk-days",
+            "7",
+            "--dbt-bin",
+            "dbt-fake",
+        ]
+    )
+
+    assert rc == 1
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["status"] == "FAILED"
+    assert "timed out" in plan["error"]
+    assert len(calls) == 1
+    assert calls[0][1]["timeout"] == day2_ops.DEFAULT_SUBPROCESS_TIMEOUT_S
+    assert len(plan["executed_chunks"]) == 1
+    entry = plan["executed_chunks"][0]
+    assert entry["returncode"] == 124
+    assert entry["timed_out"] is True
+    assert entry["dbt_command"] == calls[0][0]
+    assert plan["returncodes"] == [124]
+
+
+def test_replay_live_timeout_fails_closed_for_dbt_and_verify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("DATAFORGE_ALLOW_LIVE_OPS", "1")
+    monkeypatch.setenv("GCP_PROJECT_ID", "demo-project")
+    monkeypatch.delenv("DATAFORGE_GCP_PROJECT", raising=False)
+
+    def fake_dbt_timeout(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        assert kwargs["timeout"] == day2_ops.DEFAULT_SUBPROCESS_TIMEOUT_S
+        raise subprocess.TimeoutExpired(cmd, day2_ops.DEFAULT_SUBPROCESS_TIMEOUT_S)
+
+    monkeypatch.setattr(day2_ops.subprocess, "run", fake_dbt_timeout)
+    rc_dbt = day2_ops.main(
+        ["replay-late-facts", "--dates", "2026-01-01", "--dbt-bin", "dbt-fake"]
+    )
+    assert rc_dbt == 1
+    dbt_plan = json.loads(capsys.readouterr().out)
+    assert dbt_plan["status"] == "FAILED"
+    assert dbt_plan["dbt_returncode"] == 124
+    assert "timed out" in dbt_plan["error"]
+
+    calls: list[list[str]] = []
+
+    def fake_verify_timeout(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        assert kwargs["timeout"] == day2_ops.DEFAULT_SUBPROCESS_TIMEOUT_S
+        calls.append(list(cmd))
+        if "dbt-fake" in cmd:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        raise subprocess.TimeoutExpired(cmd, day2_ops.DEFAULT_SUBPROCESS_TIMEOUT_S)
+
+    monkeypatch.setattr(day2_ops.subprocess, "run", fake_verify_timeout)
+    rc_verify = day2_ops.main(
+        ["replay-late-facts", "--dates", "2026-01-01", "--dbt-bin", "dbt-fake"]
+    )
+    assert rc_verify == 1
+    verify_plan = json.loads(capsys.readouterr().out)
+    assert verify_plan["status"] == "FAILED"
+    assert verify_plan["dbt_returncode"] == 0
+    assert verify_plan["verify_returncode"] == 124
+    assert "timed out" in verify_plan["error"]
+    assert len(calls) == 2

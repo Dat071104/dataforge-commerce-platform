@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
 MAX_BYTES_BILLED_CAP = 10 * 1024**3
 DEFAULT_MAX_BYTES_BILLED = 1024**3
 DEFAULT_LOOKBACK_HOURS = 24
+DEFAULT_SUBPROCESS_TIMEOUT_S = 900
 MAX_CHUNK_DAYS = 14
 MAX_REPLAY_DATES = 31
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -366,13 +367,43 @@ def execute_backfill_plan(
             profiles_dir=profiles_dir,
             target=target,
         )
-        proc = run_fn(cmd, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+        try:
+            proc = run_fn(
+                cmd,
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=DEFAULT_SUBPROCESS_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            executed.append(
+                {
+                    "chunk": chunk["chunk"],
+                    "start": chunk["start"],
+                    "end": chunk["end"],
+                    "returncode": 124,
+                    "timed_out": True,
+                    "dbt_command": cmd,
+                    "error": f"dbt run timed out after {DEFAULT_SUBPROCESS_TIMEOUT_S}s",
+                }
+            )
+            plan["executed_chunks"] = executed
+            plan["returncodes"] = [item["returncode"] for item in executed]
+            plan["status"] = "FAILED"
+            plan["error"] = (
+                f"dbt run timed out for chunk {chunk['chunk']} "
+                f"after {DEFAULT_SUBPROCESS_TIMEOUT_S}s"
+            )
+            return plan, 1
         rc = int(getattr(proc, "returncode", 1))
         entry: dict[str, Any] = {
             "chunk": chunk["chunk"],
             "start": chunk["start"],
             "end": chunk["end"],
             "returncode": rc,
+            "dbt_command": cmd,
         }
         if rc != 0:
             detail = str(getattr(proc, "stderr", "") or getattr(proc, "stdout", "") or "").strip()[-400:]
@@ -411,7 +442,22 @@ def execute_replay_plan(
         target=target,
     )
     plan["executed_dbt_command"] = cmd
-    proc = run_fn(cmd, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    try:
+        proc = run_fn(
+            cmd,
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=DEFAULT_SUBPROCESS_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        plan["dbt_returncode"] = 124
+        plan["timed_out"] = True
+        plan["status"] = "FAILED"
+        plan["error"] = f"dbt run timed out after {DEFAULT_SUBPROCESS_TIMEOUT_S}s"
+        return plan, 1
     rc = int(getattr(proc, "returncode", 1))
     plan["dbt_returncode"] = rc
     if rc != 0:
@@ -425,7 +471,24 @@ def execute_replay_plan(
         return plan, 0
     verify_cmd = [sys.executable, "scripts/verify_financial_controls.py"]
     plan["executed_verify_command"] = verify_cmd
-    vproc = run_fn(verify_cmd, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    try:
+        vproc = run_fn(
+            verify_cmd,
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=DEFAULT_SUBPROCESS_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        plan["verify_returncode"] = 124
+        plan["timed_out"] = True
+        plan["status"] = "FAILED"
+        plan["error"] = (
+            f"verify_financial_controls.py timed out after {DEFAULT_SUBPROCESS_TIMEOUT_S}s"
+        )
+        return plan, 1
     vrc = int(getattr(vproc, "returncode", 1))
     plan["verify_returncode"] = vrc
     if vrc != 0:
