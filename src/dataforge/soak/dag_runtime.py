@@ -6,7 +6,7 @@ import logging
 import os
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 from dataforge.soak.adapters import (
@@ -29,6 +29,7 @@ from dataforge.soak.platform import (
 
 DAG_ID = "dataforge_daily_platform"
 TIMEZONE = "Asia/Ho_Chi_Minh"
+DEFAULT_DAG_START_DATE = date(2025, 1, 1)
 SLO_DEADLINE_INTERVAL = timedelta(minutes=60)
 _LOGGER = logging.getLogger("airflow.task")
 
@@ -57,7 +58,7 @@ def resolve_dag_deadline(
 
 
 def resolve_dag_start_date(raw_value: str | None = None) -> datetime:
-    """Resolve tz-aware DAG start_date from env or yesterday in UTC as safe fallback."""
+    """Resolve tz-aware DAG start_date from env or a fixed static epoch fallback."""
     if raw_value is not None and raw_value.strip():
         candidate = raw_value.strip()
     else:
@@ -65,15 +66,14 @@ def resolve_dag_start_date(raw_value: str | None = None) -> datetime:
             os.environ.get("DATAFORGE_DAG_START_DATE", "").strip()
             or os.environ.get("DATAFORGE_SOAK_START_DATE", "").strip()
         )
-    if candidate:
-        day = date.fromisoformat(candidate)
-    else:
-        day = datetime.now(timezone.utc).date() - timedelta(days=1)
+    day = date.fromisoformat(candidate) if candidate else DEFAULT_DAG_START_DATE
     return datetime(day.year, day.month, day.day, 9, 0, tzinfo=ZoneInfo(TIMEZONE))
 
 
 def get_current_context() -> dict[str, Any]:
-    from airflow.sdk import get_current_context as _sdk_get_current_context
+    from airflow.sdk import (  # type: ignore[import-not-found]
+        get_current_context as _sdk_get_current_context,
+    )
 
     try:
         context = _sdk_get_current_context()
@@ -284,17 +284,17 @@ def dispatch_domain_stage(
 ) -> dict[str, Any]:
     boundaries = get_runtime_boundaries(upstream_payload)
     if stage == "commerce_generator_daily":
-        return boundaries.generate_daily_commerce(upstream_payload)
+        return cast(dict[str, Any], boundaries.generate_daily_commerce(upstream_payload))
     if stage == "commerce_pg16_load":
-        return boundaries.load_pg16_commerce(upstream_payload, upstream_payload)
+        return cast(dict[str, Any], boundaries.load_pg16_commerce(upstream_payload, upstream_payload))
     if stage == "commerce_incremental_extract_bronze":
-        return boundaries.extract_bronze_commerce(upstream_payload, upstream_payload)
+        return cast(dict[str, Any], boundaries.extract_bronze_commerce(upstream_payload, upstream_payload))
     if stage == "weather_cloud_run":
         task_context = context if context is not None else get_current_context()
         weather_spec = dict(upstream_payload)
         task_instance = task_context.get("task_instance") if isinstance(task_context, dict) else None
         weather_spec["try_number"] = max(1, int(getattr(task_instance, "try_number", 1) or 1))
-        return boundaries.invoke_weather_cloud_run(weather_spec)
+        return cast(dict[str, Any], boundaries.invoke_weather_cloud_run(weather_spec))
     raise ValueError(f"unsupported stage: {stage}")
 
 
@@ -321,7 +321,10 @@ def finalize_run_metadata(
         resolved_spec["upstream_status"] = terminal_status
         resolved_spec["upstream_error"] = terminal_error
         resolved_spec["upstream_gate_verdicts"] = upstream_verdicts
-    return get_runtime_boundaries(resolved_spec).persist_run_metadata(resolved_spec, publish_result)
+    return cast(
+        dict[str, Any],
+        get_runtime_boundaries(resolved_spec).persist_run_metadata(resolved_spec, publish_result),
+    )
 
 
 def emit_run_notifications(metadata: dict[str, Any] | None) -> dict[str, Any]:
@@ -386,4 +389,4 @@ def emit_run_notifications(metadata: dict[str, Any] | None) -> dict[str, Any]:
         dry_run=dry_run,
         raise_on_cloud_error=not dry_run,
     )
-    return event
+    return cast(dict[str, Any], event)

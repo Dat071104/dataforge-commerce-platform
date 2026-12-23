@@ -31,9 +31,6 @@ TASK_DATASETS: dict[str, TaskDatasets] = {
     "dq_gates_enforce": TaskDatasets(
         inputs=("candidate_daily",), outputs=("dq_results",)
     ),
-    "dq_gates_shadow": TaskDatasets(
-        inputs=("candidate_daily",), outputs=("dq_results",)
-    ),
     "wap_publish": TaskDatasets(inputs=("candidate_daily", "dq_results"), outputs=("mart_daily",)),
     "write_run_metadata": TaskDatasets(
         inputs=("mart_daily",), outputs=("run_metadata",)
@@ -41,10 +38,16 @@ TASK_DATASETS: dict[str, TaskDatasets] = {
     "notify_soak_status": TaskDatasets(inputs=("run_metadata",)),
 }
 
+# Preserve historical fixture replay compatibility without requiring an obsolete task in live DAG runs.
+_LEGACY_TASK_DATASETS: dict[str, TaskDatasets] = {
+    "dq_gates_shadow": TASK_DATASETS["dq_gates_enforce"],
+}
+
 
 def datasets_for_task(task_id: str) -> TaskDatasets:
     """Return known fixture edges, rejecting task IDs outside the daily graph."""
-    try:
+    if task_id in TASK_DATASETS:
         return TASK_DATASETS[task_id]
-    except KeyError as exc:
-        raise ValueError(f"unsupported M8 fixture task_id: {task_id!r}") from exc
+    if task_id in _LEGACY_TASK_DATASETS:
+        return _LEGACY_TASK_DATASETS[task_id]
+    raise ValueError(f"unsupported M8 fixture task_id: {task_id!r}")

@@ -1529,8 +1529,10 @@ class LiveSoakBoundaries:
     ) -> dict[str, Any]:
         from dataforge.soak.adapters import MockSoakBoundaries
 
-        envelope = spec.get("run_envelope") if isinstance(spec.get("run_envelope"), dict) else {}
-        dbt_vars = dict(envelope.get("dbt_vars") or spec.get("dbt_vars") or {})
+        raw_envelope = spec.get("run_envelope")
+        envelope: dict[str, Any] = raw_envelope if isinstance(raw_envelope, dict) else {}
+        raw_dbt_vars = envelope.get("dbt_vars") or spec.get("dbt_vars")
+        dbt_vars: dict[str, Any] = dict(raw_dbt_vars) if isinstance(raw_dbt_vars, dict) else {}
         ds = (
             dbt_vars.get("ds")
             or spec.get("ds")
@@ -1836,7 +1838,8 @@ class LiveSoakBoundaries:
                 detail=f"source_orders={source_order_count} mart_orders={mart_order_count} net_sales_match={sales_equal}",
             ),
         ]
-        envelope = spec.get("run_envelope") if isinstance(spec.get("run_envelope"), dict) else {}
+        raw_envelope = spec.get("run_envelope")
+        envelope: dict[str, Any] = raw_envelope if isinstance(raw_envelope, dict) else {}
         dq_mode = str(
             envelope.get("dq_mode") or spec.get("dq_mode") or dbt_build.get("dq_mode") or "enforce"
         )

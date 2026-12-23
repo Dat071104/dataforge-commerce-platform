@@ -233,8 +233,9 @@ def test_r8_dag_start_date_tracks_config_with_dynamic_fallback(
     )
     monkeypatch.delenv("DATAFORGE_DAG_START_DATE")
     monkeypatch.delenv("DATAFORGE_SOAK_START_DATE")
-    expected_day = datetime.now(timezone.utc).date() - timedelta(days=1)
-    assert dag_runtime.resolve_dag_start_date().date() == expected_day
+    assert dag_runtime.resolve_dag_start_date() == datetime(
+        2025, 1, 1, 9, 0, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh")
+    )
 
 
 def test_d2_d3_bootstrap_compose_env_start_date_and_fixed_1000_ict_deadline(
