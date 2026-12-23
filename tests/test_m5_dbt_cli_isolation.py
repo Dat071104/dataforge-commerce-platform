@@ -172,6 +172,7 @@ def test_m5_soak_profile_is_shipped_in_airflow_image() -> None:
     assert "DATAFORGE_DBT_PROFILES_DIR" in dockerfile or "profiles.yml" in dockerfile
     assert "method: oauth" in profile
     assert "env_var('DBT_DATAFORGE_PROJECT_ID')" in profile
+    assert "env_var('DBT_DATAFORGE_MAX_BYTES_BILLED', '53687091200') | int" in profile
     assert "53687091200" in profile
     assert "offline-soak-test-project" not in profile
     compose = (ROOT / "deploy" / "airflow_vm" / "m5_soak" / "compose.soak.yaml").read_text(encoding="utf-8")

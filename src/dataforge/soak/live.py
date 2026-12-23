@@ -1529,6 +1529,27 @@ class LiveSoakBoundaries:
     ) -> dict[str, Any]:
         from dataforge.soak.adapters import MockSoakBoundaries
 
+        raw_envelope = spec.get("run_envelope")
+        envelope: dict[str, Any] = raw_envelope if isinstance(raw_envelope, dict) else {}
+        raw_dbt_vars = envelope.get("dbt_vars") or spec.get("dbt_vars")
+        dbt_vars: dict[str, Any] = dict(raw_dbt_vars) if isinstance(raw_dbt_vars, dict) else {}
+        ds = (
+            dbt_vars.get("ds")
+            or spec.get("ds")
+            or envelope.get("ds")
+            or spec.get("logical_date")
+            or envelope.get("logical_date")
+        )
+        if not ds or not str(ds).strip():
+            raise ValueError(
+                "live dbt candidate build requires ds or logical_date in the run envelope"
+            )
+        cli_vars = {
+            **dbt_vars,
+            "ds": str(ds).strip(),
+            "soak_t0_date": self.soak_start_date,
+        }
+
         summary = MockSoakBoundaries._aggregate_upstreams(spec, upstreams)
         actual_controls = summary["actual_controls"]
         evaluate_pre_materialization_scalar(
@@ -1563,7 +1584,7 @@ class LiveSoakBoundaries:
             "--selector",
             "m5_soak",
             "--vars",
-            json.dumps({"soak_t0_date": self.soak_start_date}),
+            json.dumps(cli_vars, sort_keys=True),
         ]
         if self._dbt_runner is not None:
             rc, stdout, stderr, run_results = self._dbt_runner(cmd, dbt_env, target_path)
@@ -1795,7 +1816,7 @@ class LiveSoakBoundaries:
             GateCheckOutcome(
                 check_id="G0_RAW_SCHEMA_CONTRACT",
                 passed=schema_ok,
-                category="SHADOW_ADVISORY",
+                category="ENFORCED_SAFETY",
                 detail="m_soak_raw required commerce and weather fields match their contracts.",
             ),
             GateCheckOutcome(
@@ -1813,12 +1834,23 @@ class LiveSoakBoundaries:
             GateCheckOutcome(
                 check_id="G2_MART_RECONCILIATION",
                 passed=g2_reconciled,
-                category="SHADOW_ADVISORY",
+                category="ENFORCED_SAFETY",
                 detail=f"source_orders={source_order_count} mart_orders={mart_order_count} net_sales_match={sales_equal}",
             ),
         ]
-        dq_mode = str(spec.get("dq_mode") or "warn")
+        raw_envelope = spec.get("run_envelope")
+        envelope: dict[str, Any] = raw_envelope if isinstance(raw_envelope, dict) else {}
+        dq_mode = str(
+            envelope.get("dq_mode") or spec.get("dq_mode") or dbt_build.get("dq_mode") or "enforce"
+        )
         verdicts = classify_gate_verdicts(checks, dq_mode=dq_mode)
+
+        def _failing_rows(check: GateCheckOutcome) -> int:
+            if check.passed:
+                return 0
+            if check.check_id == "SAFETY_DUPLICATE_PK":
+                return max(1, dup_count + mart_dup_count)
+            return 1
 
         dq_rows: list[DQResult] = [
             make_result(
@@ -1829,7 +1861,7 @@ class LiveSoakBoundaries:
                 status="PASS" if chk.passed else ("FAIL" if chk.category == "ENFORCED_SAFETY" else "WARN"),
                 observed={"detail": chk.detail},
                 threshold={"expected": expected},
-                failing_rows=0 if chk.passed else max(1, dup_count),
+                failing_rows=_failing_rows(chk),
                 contract_version="1.0.0",
             )
             for chk in checks
@@ -1848,9 +1880,14 @@ class LiveSoakBoundaries:
         total_slots = int(dbt_build.get("slot_ms", 0)) + d_slots + md_slots + c_slots + r_slots
         return {
             **spec,
-            "stage": "dq_gates_shadow",
+            "stage": "dq_gates_enforce",
             **verdicts,
-            "gate_verdicts": {c.check_id: ("PASS" if c.passed else "FAIL") for c in checks},
+            "gate_verdicts": {
+                c.check_id: (
+                    "PASS" if c.passed else ("FAIL" if c.category == "ENFORCED_SAFETY" else "WARN")
+                )
+                for c in checks
+            },
             "expected_controls": expected,
             "actual_controls": actual,
             "layer_counts": dbt_build.get("layer_counts"),
@@ -1866,6 +1903,13 @@ class LiveSoakBoundaries:
 
     def publish_wap(self, spec: dict[str, Any], gate_result: dict[str, Any]) -> dict[str, Any]:
         """Publish consumer mart via convergent WRITE_TRUNCATE copy then pointer MERGE."""
+        if (
+            gate_result.get("publication_blocked") is True
+            or str(gate_result.get("enforced_safety_verdict") or "").upper() == "FAIL"
+        ):
+            raise SoakBoundaryError(
+                "WAP publication aborted: safety/blocking DQ check failed; last-good pointer preserved"
+            )
         from google.cloud import bigquery
 
         pointer_table = f"{self.project_id}.m_soak_marts.wap_publication_pointer"
@@ -2204,7 +2248,7 @@ class LiveSoakBoundaries:
             **record,
             "destination": "m_soak_dq.run_metadata",
             "published": published_flag,
-            "dq_mode": str(envelope.get("dq_mode") or spec.get("dq_mode") or "warn"),
+            "dq_mode": str(envelope.get("dq_mode") or spec.get("dq_mode") or "enforce"),
             "dry_run": bool(envelope.get("dry_run", spec.get("dry_run", False))),
         }
 
