@@ -17,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import sqlglot
 import yaml
 from jinja2 import Environment
 
@@ -26,6 +27,7 @@ from dataforge.warehouse.late_arriving import (
     LateEvent,
     OrderFactRow,
 )
+from scripts.m3_preflight import _assert_read_only_query
 
 ROOT = Path(__file__).resolve().parents[1]
 D = date(2025, 1, 6)  # Day D (original order_date)
@@ -102,30 +104,49 @@ def test_day7_late_cancellation_rewrites_only_partition_d() -> None:
     _assert_no_duplicates(engine)
 
 
-# Test 2: Day D+14 boundary refund succeeds and matches the full-refresh oracle.
-def test_day14_boundary_refund_matches_full_refresh_oracle() -> None:
+# Test 2: Day D+13 boundary refund succeeds and matches the full-refresh oracle.
+def test_day13_boundary_refund_matches_full_refresh_oracle() -> None:
+    # Inclusive 14-partition window [D, D+13]: lag 13 is the last in-window day.
     engine = _engine()
     partial = LateEvent(
         order_id="ORD-B", order_line_id="B1",
-        event_ts=_ts(D + timedelta(days=14)), source_lsn=14,
+        event_ts=_ts(D + timedelta(days=13)), source_lsn=13,
         event_kind="partial_refund", refund_amount=Decimal("30.00"),
     )
     full = LateEvent(
         order_id="ORD-C", order_line_id="C1",
-        event_ts=_ts(D + timedelta(days=1) + timedelta(days=14)), source_lsn=15,
+        event_ts=_ts(D + timedelta(days=1) + timedelta(days=13)), source_lsn=14,
         event_kind="full_refund",
     )
     receipt = engine.apply_events([partial, full])
 
     assert receipt.partitions_touched == frozenset({D, D + timedelta(days=1)})
     row_b = engine.row("ORD-B", "B1")
-    assert row_b.arrival_lag_days == 14
+    assert row_b.arrival_lag_days == 13
     assert row_b.refund_amount == Decimal("30.00")
     assert row_b.net_revenue == Decimal("50.00")
     assert engine.row("ORD-C", "C1").net_revenue == Decimal("0")
     oracle = LateArrivingEngine.full_refresh_oracle(_initial_rows(), [partial, full])
     assert engine.partitions() == oracle
     _assert_no_duplicates(engine)
+
+
+# Test 2b: Day D+14 is already outside the inclusive 14-partition window.
+def test_day14_out_of_window_event_emits_explicit_exception() -> None:
+    engine = _engine()
+    before = engine.canonical_bytes()
+    late = LateEvent(
+        order_id="ORD-B", order_line_id="B1",
+        event_ts=_ts(D + timedelta(days=14)), source_lsn=14,
+        event_kind="partial_refund", refund_amount=Decimal("30.00"),
+    )
+    receipt = engine.apply_events([late])
+
+    assert receipt.partitions_touched == frozenset()
+    assert receipt.exceptions_emitted == 1
+    assert engine.canonical_bytes() == before
+    assert engine.dead_letter[-1].order_date == D
+    assert engine.dead_letter[-1].arrival_lag_days == 14
 
 
 # Test 3: Day D+15 out-of-window event dead-letters explicitly, partition untouched.
@@ -183,7 +204,7 @@ def test_replay_and_out_of_order_events_are_idempotent() -> None:
     )
     refund = LateEvent(
         order_id="ORD-B", order_line_id="B1",
-        event_ts=_ts(D + timedelta(days=14)), source_lsn=14,
+        event_ts=_ts(D + timedelta(days=13)), source_lsn=13,
         event_kind="partial_refund", refund_amount=Decimal("30.00"),
     )
     stale = LateEvent(  # older ts/lsn arriving late must not regress state
@@ -321,14 +342,24 @@ def test_lag_zero_applies_without_late_flag_and_boundaries() -> None:
     assert row.refund_amount == Decimal("10.00")
 
     boundary = _engine()
+    at_13 = LateEvent(
+        order_id="ORD-A", order_line_id="A1",
+        event_ts=_ts(D + timedelta(days=13)), source_lsn=13,
+        event_kind="partial_refund", refund_amount=Decimal("10.00"),
+    )
+    boundary.apply_events([at_13])
+    assert boundary.row("ORD-A", "A1").arrival_lag_days == 13
+    assert boundary.row("ORD-A", "A1").is_late_adjusted is True
+
+    out = _engine()
     at_14 = LateEvent(
         order_id="ORD-A", order_line_id="A1",
         event_ts=_ts(D + timedelta(days=14)), source_lsn=14,
         event_kind="partial_refund", refund_amount=Decimal("10.00"),
     )
-    boundary.apply_events([at_14])
-    assert boundary.row("ORD-A", "A1").arrival_lag_days == 14
-    assert boundary.row("ORD-A", "A1").is_late_adjusted is True
+    out.apply_events([at_14])
+    assert len(out.dead_letter) == 1
+    assert out.dead_letter[0].arrival_lag_days == 14
 
 
 def test_as_of_window_dead_letters_lag14_event_processed_late() -> None:
@@ -339,8 +370,8 @@ def test_as_of_window_dead_letters_lag14_event_processed_late() -> None:
         event_ts=_ts(D + timedelta(days=14)), source_lsn=14,
         event_kind="partial_refund", refund_amount=Decimal("10.00"),
     )
-    # as_of = D+21 -> reopen threshold D+7; partition D is outside it, so
-    # the lag-14 event must dead-letter, never be silently dropped.
+    # as_of = D+21 -> reopen window [D+8, D+21]; partition D is outside it,
+    # so the lag-14 event must dead-letter, never be silently dropped.
     receipt = engine.apply_events(
         [event_at_14], as_of_date=D + timedelta(days=21)
     )
@@ -351,14 +382,33 @@ def test_as_of_window_dead_letters_lag14_event_processed_late() -> None:
     assert engine.dead_letter[0].recommended_backfill_partition == D
     assert engine.dead_letter[0].arrival_lag_days == 14
 
-    # Without as_of (lag-only semantics) the same event applies, and with
-    # as_of = D+14 the partition is still inside the reopen window.
+    # lag >= lookback_days is out-of-window even without as_of.
     lag_only = _engine()
     lag_only.apply_events([event_at_14])
-    assert lag_only.row("ORD-A", "A1").refund_amount == Decimal("10.00")
+    assert lag_only.row("ORD-A", "A1").refund_amount == Decimal("0")
+    assert len(lag_only.dead_letter) == 1
+
+    # lag 13 is in-window at as_of D+13 ([D, D+13]), but the same event
+    # dead-letters when the run date is D+14 ([D+1, D+14]) because
+    # partition D is now outside the inclusive 14-partition window.
+    event_at_13 = LateEvent(
+        order_id="ORD-A", order_line_id="A1",
+        event_ts=_ts(D + timedelta(days=13)), source_lsn=13,
+        event_kind="partial_refund", refund_amount=Decimal("10.00"),
+    )
+    no_as_of = _engine()
+    no_as_of.apply_events([event_at_13])
+    assert no_as_of.row("ORD-A", "A1").refund_amount == Decimal("10.00")
+
     in_window = _engine()
-    in_window.apply_events([event_at_14], as_of_date=D + timedelta(days=14))
+    in_window.apply_events([event_at_13], as_of_date=D + timedelta(days=13))
     assert in_window.row("ORD-A", "A1").refund_amount == Decimal("10.00")
+
+    late_run = _engine()
+    late_run.apply_events([event_at_13], as_of_date=D + timedelta(days=14))
+    assert late_run.row("ORD-A", "A1").refund_amount == Decimal("0")
+    assert len(late_run.dead_letter) == 1
+    assert late_run.dead_letter[0].arrival_lag_days == 13
 
 
 def test_refund_bounds_and_cumulative_partial_non_regression() -> None:
@@ -495,37 +545,86 @@ def test_sql_static_semantics_qualify_completed_and_as_of() -> None:
     assert "DATE_DIFF(DATE(C.RECORDED_AT), O.ORDER_DATE, DAY) > 0" in exceptions_sql
     # P1-2: as_of window predicate in the exceptions view.
     assert "LATE_ARRIVAL_AS_OF_DATE" in exceptions_sql
-    assert "L.ARRIVAL_LAG_DAYS >" in exceptions_sql
+    assert "L.ARRIVAL_LAG_DAYS >=" in exceptions_sql
     assert "L.ARRIVAL_LAG_DAYS > 0 AND L.ORDER_DATE < DATE_SUB( CAST(" in exceptions_sql
     # P2-4: canonical lookback validation + ISO date validation (in the
     # macro helpers the exceptions view invokes).
     assert "LATE_ARRIVAL_LOOKBACK_DAYS()" in exceptions_sql
     assert "CANONICAL INTEGER" in macro_sql
     assert "FROMISOFORMAT" in macro_sql
+    assert "SET OFFSET = LOOKBACK - 1" in macro_sql
 
 
 # Test 6: dbt SQL/macro static verification (Jinja render; dbt parse if present).
-def _render_macro(variables: dict) -> str:
-    macro = MACRO_PATH.read_text(encoding="utf-8")
-
+def _macro_context(variables: dict, **extra: object) -> dict:
     def _raise(message: str) -> None:
         raise AssertionError(message)
 
-    module = Environment().from_string(macro).make_module({
+    context = {
         "var": lambda name, default=None: variables.get(name, default),
         "exceptions": SimpleNamespace(raise_compiler_error=_raise),
         "modules": SimpleNamespace(datetime=SimpleNamespace(date=date)),
-    })
+    }
+    context.update(extra)
+    return context
+
+
+def _render_macro(variables: dict, **extra: object) -> str:
+    macro = MACRO_PATH.read_text(encoding="utf-8")
+    module = Environment().from_string(macro).make_module(
+        _macro_context(variables, **extra)
+    )
     return str(module.late_arriving_partition_filter("order_date")).strip()
 
 
-def test_macro_renders_bounded_window_and_backfill_modes() -> None:
-    normal = _render_macro({})
-    assert "date_sub(cast('2025-12-31' as date), interval 14 day)" in normal
-    assert "order_date between" in normal
+def _render_lower_bound(variables: dict, **extra: object) -> str:
+    macro = MACRO_PATH.read_text(encoding="utf-8")
+    module = Environment().from_string(macro).make_module(
+        _macro_context(variables, **extra)
+    )
+    return str(module.late_arriving_partition_lower_bound("return_date")).strip()
 
-    custom = _render_macro({"late_arrival_lookback_days": 7})
-    assert "interval 7 day" in custom
+
+def _render_late_as_of(variables: dict, **extra: object) -> str:
+    macro = MACRO_PATH.read_text(encoding="utf-8")
+    module = Environment().from_string(macro).make_module(
+        _macro_context(variables, **extra)
+    )
+    return str(module.late_arrival_as_of_date()).strip()
+
+
+def _render_m3_filter(variables: dict, **extra: object) -> str:
+    path = ROOT / "dbt/dataforge/macros/m3/m3_incremental_window.sql"
+    module = Environment().from_string(path.read_text(encoding="utf-8")).make_module(
+        _macro_context(variables, **extra)
+    )
+    return str(module.m3_incremental_date_filter("order_date")).strip()
+
+
+def test_macro_renders_bounded_window_and_backfill_modes() -> None:
+    normal = _render_macro({"late_arrival_as_of_date": "2027-01-14"})
+    assert "date_sub(cast('2027-01-14' as date), interval 13 day)" in normal
+    assert "and cast('2027-01-14' as date)" in normal
+    assert "order_date between" in normal
+    assert "2026-12-31" not in normal
+
+    via_ds = _render_macro({"ds": "2027-01-01"})
+    assert "date_sub(cast('2027-01-01' as date), interval 13 day)" in via_ds
+    assert "and cast('2027-01-01' as date)" in via_ds
+    assert "2026-12-31" not in via_ds
+
+    via_run = _render_macro({}, run_started_at=datetime(2027, 6, 15, 9, 0))
+    assert "date_sub(cast('2027-06-15' as date), interval 13 day)" in via_run
+    assert "and cast('2027-06-15' as date)" in via_run
+    assert "2026-12-31" not in via_run
+
+    assert _render_late_as_of({"ds": "2027-01-14"}) == "2027-01-14"
+    assert _render_late_as_of({}, run_started_at=datetime(2027, 1, 14, 9, 0)) == "2027-01-14"
+    with pytest.raises(AssertionError, match="must supply a valid ISO date"):
+        _render_late_as_of({})
+
+    custom = _render_macro({"late_arrival_lookback_days": 7, "ds": "2027-01-14"})
+    assert "interval 6 day" in custom
 
     backfill = _render_macro({"late_arrival_backfill_dates": "2025-01-06, 2025-01-20"})
     assert backfill == "order_date in (date '2025-01-06', date '2025-01-20')"
@@ -538,6 +637,219 @@ def test_macro_renders_bounded_window_and_backfill_modes() -> None:
 
     with pytest.raises(ValueError):
         _render_macro({"late_arrival_backfill_dates": "2025-01-06, garbage"})
+
+    with pytest.raises(AssertionError, match="must supply a valid ISO date"):
+        _render_macro({})
+
+    backfill_lower = _render_lower_bound(
+        {"late_arrival_backfill_dates": "2027-01-05, 2027-01-01"}
+    )
+    assert backfill_lower == "return_date >= date '2027-01-01'"
+    normal_lower = _render_lower_bound({"ds": "2027-01-15"})
+    assert normal_lower == (
+        "return_date >= date_sub(cast('2027-01-15' as date), interval 13 day)"
+    )
+    assert "2026-12-31" not in normal_lower
+    assert _render_lower_bound(
+        {}, run_started_at=datetime(2027, 6, 15, 9, 0)
+    ) == "return_date >= date_sub(cast('2027-06-15' as date), interval 13 day)"
+    with pytest.raises(AssertionError, match="must supply a valid ISO date"):
+        _render_lower_bound({})
+    with pytest.raises(ValueError):
+        _render_lower_bound({"late_arrival_backfill_dates": "2027-01-01, garbage"})
+
+
+def test_m3_incremental_window_uses_ds_fallback_and_fails_closed() -> None:
+    rendered = _render_m3_filter({"ds": "2027-06-15"})
+    normalized = " ".join(rendered.split())
+    assert (
+        "between date_sub(cast('2027-06-15' as date), interval 2 day) "
+        "and cast('2027-06-15' as date)"
+    ) in normalized
+    assert "2026-12-31" not in rendered
+
+    explicit = _render_m3_filter({"m3_as_of_date": "2027-01-01", "ds": "2027-06-15"})
+    assert "cast('2027-01-01' as date)" in explicit
+
+    via_run = _render_m3_filter({}, run_started_at=datetime(2027, 1, 1, 9, 0))
+    assert "cast('2027-01-01' as date)" in via_run
+
+    with pytest.raises(AssertionError, match="must supply a valid ISO date"):
+        _render_m3_filter({})
+
+    with pytest.raises(ValueError):
+        _render_m3_filter({"ds": "not-a-date"})
+
+
+def _render_commerce_model(path: Path, incremental: bool, variables: dict) -> str:
+    def _raise(message: str) -> None:
+        raise AssertionError(message)
+
+    context = {
+        "var": lambda name, default=None: variables.get(name, default),
+        "exceptions": SimpleNamespace(raise_compiler_error=_raise),
+        "modules": SimpleNamespace(datetime=SimpleNamespace(date=date)),
+        "config": lambda **kwargs: "",
+        "ref": lambda name: f"`p1.m3_dev.{name}`",
+        "is_incremental": lambda: incremental,
+    }
+    macro = Environment().from_string(MACRO_PATH.read_text(encoding="utf-8"))
+    module = macro.make_module(context)
+    for name in (
+        "late_arriving_partition_filter",
+        "late_arriving_partition_lower_bound",
+        "late_arrival_lookback_days",
+        "late_arrival_as_of_date",
+    ):
+        context[name] = getattr(module, name)
+    return Environment().from_string(path.read_text(encoding="utf-8")).render(context)
+
+
+def test_lifecycle_incremental_pushes_partition_filter_into_source_ctes() -> None:
+    sql = _render_commerce_model(MODEL_PATH, True, {"ds": "2027-01-15"})
+    _assert_read_only_query("lifecycle-incremental", sql)
+    normalized = " ".join(sql.split())
+    assert "2026-12-31" not in sql
+    line_start = normalized.index("with line_agg as (")
+    line_where = normalized.index(
+        "from `p1.m3_dev.fct_order_line` where order_date between "
+        "date_sub(cast('2027-01-15' as date), interval 13 day) "
+        "and cast('2027-01-15' as date)",
+        line_start,
+    )
+    line_group = normalized.index(
+        "group by order_id, order_date, order_date_key", line_where
+    )
+    assert line_where < line_group
+
+    refund_start = normalized.index("refund_agg as (")
+    refund_where = normalized.index(
+        "from `p1.m3_dev.fct_return` where return_date >= "
+        "date_sub(cast('2027-01-15' as date), interval 13 day) "
+        "and (order_date between date_sub(cast('2027-01-15' as date), "
+        "interval 13 day) and cast('2027-01-15' as date))",
+        refund_start,
+    )
+    refund_group = normalized.index("group by order_id", refund_where)
+    assert refund_where < refund_group
+    assert "return_date between" not in normalized
+
+    assert (
+        "where l.order_date >= date '2022-01-01' and (l.order_date between "
+        "date_sub(cast('2027-01-15' as date), interval 13 day) "
+        "and cast('2027-01-15' as date))"
+    ) in normalized
+    parsed = sqlglot.parse(sql, read="bigquery")
+    assert len(parsed) == 1
+
+
+def test_lifecycle_backfill_uses_min_return_date_lower_bound_not_in_list() -> None:
+    sql = _render_commerce_model(
+        MODEL_PATH,
+        True,
+        {"late_arrival_backfill_dates": "2027-01-05,2027-01-01"},
+    )
+    _assert_read_only_query("lifecycle-backfill", sql)
+    normalized = " ".join(sql.split())
+    assert "2026-12-31" not in sql
+    assert "return_date in (" not in normalized
+    assert "return_date between" not in normalized
+
+    line_start = normalized.index("with line_agg as (")
+    line_where = normalized.index(
+        "from `p1.m3_dev.fct_order_line` where order_date in "
+        "(date '2027-01-05', date '2027-01-01')",
+        line_start,
+    )
+    line_group = normalized.index(
+        "group by order_id, order_date, order_date_key", line_where
+    )
+    assert line_where < line_group
+
+    refund_start = normalized.index("refund_agg as (")
+    refund_where = normalized.index(
+        "from `p1.m3_dev.fct_return` where return_date >= date '2027-01-01' "
+        "and (order_date in (date '2027-01-05', date '2027-01-01'))",
+        refund_start,
+    )
+    refund_group = normalized.index("group by order_id", refund_where)
+    assert refund_where < refund_group
+
+    assert (
+        "where l.order_date >= date '2022-01-01' and "
+        "(l.order_date in (date '2027-01-05', date '2027-01-01'))"
+    ) in normalized
+    assert len(sqlglot.parse(sql, read="bigquery")) == 1
+
+
+def test_lifecycle_backfill_reconciles_late_refund_after_order_date() -> None:
+    order_day = date(2027, 1, 1)
+    refund_day = date(2027, 1, 20)
+    initial = [_row("ORD-LATE", "L1", order_day, "100.00")]
+    engine = LateArrivingEngine()
+    engine.load_initial(initial)
+    refund = LateEvent(
+        order_id="ORD-LATE",
+        order_line_id="L1",
+        event_ts=_ts(refund_day),
+        source_lsn=20,
+        event_kind="partial_refund",
+        refund_amount=Decimal("30.00"),
+    )
+
+    # lag 19 >= 14 dead-letters; recommended backfill partition is order_date.
+    first = engine.apply_events([refund])
+    assert first.partitions_touched == frozenset()
+    assert len(engine.dead_letter) == 1
+    assert engine.dead_letter[0].recommended_backfill_partition == order_day
+
+    receipt = engine.backfill([order_day], [refund])
+    assert receipt.mode == "backfill"
+    assert receipt.partitions_touched == frozenset({order_day})
+    assert engine.dead_letter == []
+    row = engine.row("ORD-LATE", "L1")
+    assert row.arrival_lag_days == 19
+    assert row.refund_amount == Decimal("30.00")
+    assert row.net_revenue == Decimal("70.00")
+    oracle = LateArrivingEngine.full_refresh_oracle(initial, [refund])
+    assert engine.partitions() == oracle
+
+    # The rendered SQL backfill predicate includes a return_date on 2027-01-20
+    # for the reopened 2027-01-01 order cohort.
+    sql = _render_commerce_model(
+        MODEL_PATH, True, {"late_arrival_backfill_dates": "2027-01-01"}
+    )
+    _assert_read_only_query("lifecycle-backfill-late-refund", sql)
+    normalized = " ".join(sql.split())
+    assert (
+        "refund_agg as ( select order_id, "
+        "sum(completed_refund_amount) as completed_refund_amount "
+        "from `p1.m3_dev.fct_return` "
+        "where return_date >= date '2027-01-01' "
+        "and (order_date in (date '2027-01-01')) group by order_id"
+    ) in normalized
+    assert refund_day >= date.fromisoformat("2027-01-01")
+
+
+def test_lifecycle_full_refresh_and_exceptions_view_use_no_future_cap() -> None:
+    full_sql = _render_commerce_model(MODEL_PATH, False, {})
+    _assert_read_only_query("lifecycle-full-refresh", full_sql)
+    normalized = " ".join(full_sql.split())
+    assert "where order_date >= date '2022-01-01'" in normalized
+    assert "where return_date >= date '2022-01-01'" in normalized
+    assert "2026-12-31" not in full_sql
+    assert "2025-12-31" not in full_sql
+    assert len(sqlglot.parse(full_sql, read="bigquery")) == 1
+
+    exceptions_sql = _render_commerce_model(
+        EXCEPTIONS_PATH, False, {"ds": "2027-01-14"}
+    )
+    _assert_read_only_query("exceptions-view", exceptions_sql)
+    normalized_exceptions = " ".join(exceptions_sql.split())
+    assert "l.arrival_lag_days >= 14" in normalized_exceptions
+    assert "cast('2027-01-14' as date), interval 13 day" in normalized_exceptions
+    assert "2026-12-31" not in exceptions_sql
+    assert len(sqlglot.parse(exceptions_sql, read="bigquery")) == 1
 
 
 def test_dbt_models_use_insert_overwrite_and_partition_filter() -> None:

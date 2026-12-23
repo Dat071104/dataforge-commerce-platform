@@ -17,14 +17,14 @@ models:
     - not_null:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
-          where: observation_date between date '2024-01-01' and date '2025-12-31'
+          where: observation_date >= date '2024-01-01'
     - relationships:
         arguments:
           to: ref('dim_date')
           field: date_key
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
-          where: observation_date between date '2024-01-01' and date '2025-12-31'
+          where: observation_date >= date '2024-01-01'
     config:
       meta:
         classification: internal
@@ -38,7 +38,7 @@ models:
     - not_null:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
-          where: observation_date between date '2024-01-01' and date '2025-12-31'
+          where: observation_date >= date '2024-01-01'
     config:
       meta:
         classification: internal
@@ -52,14 +52,14 @@ models:
     - not_null:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
-          where: observation_date between date '2024-01-01' and date '2025-12-31'
+          where: observation_date >= date '2024-01-01'
     - relationships:
         arguments:
           to: ref('dim_province')
           field: province_key
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
-          where: observation_date between date '2024-01-01' and date '2025-12-31'
+          where: observation_date >= date '2024-01-01'
     config:
       meta:
         classification: confidential
@@ -73,7 +73,7 @@ models:
     - not_null:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
-          where: observation_date between date '2024-01-01' and date '2025-12-31'
+          where: observation_date >= date '2024-01-01'
     config:
       meta:
         classification: internal
@@ -114,14 +114,14 @@ models:
     - not_null:
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
-          where: observation_date between date '2024-01-01' and date '2025-12-31'
+          where: observation_date >= date '2024-01-01'
     - accepted_values:
         arguments:
           values:
           - synthetic
         config:
           enabled: '{{ target.name == ''m3_dev'' }}'
-          where: observation_date between date '2024-01-01' and date '2025-12-31'
+          where: observation_date >= date '2024-01-01'
     config:
       meta:
         classification: internal

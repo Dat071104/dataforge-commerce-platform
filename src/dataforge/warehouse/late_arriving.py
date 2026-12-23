@@ -10,8 +10,11 @@ being silently dropped or silently corrupting a closed partition.
 ``net_revenue`` uses the post-discount ``net_order_amount`` basis minus
 completed refunds (clamped at 0; cancelled orders net 0 while recording
 their actual refund). With ``as_of_date`` the window is run-date based:
-post-order changes for partitions older than ``as_of_date - lookback``
-dead-letter even when their lag is within the lookback.
+the inclusive reopen window of ``lookback_days`` calendar partitions with
+``lookback_days = 14`` is ``[as_of_date - 13 days, as_of_date]``;
+post-order changes for partitions before
+``as_of_date - (lookback_days - 1)`` dead-letter, and events with
+``lag >= lookback_days`` are out-of-window even without ``as_of_date``.
 
 Pure standard library; no cloud, database, or filesystem access.
 """
@@ -137,7 +140,7 @@ class LateEvent:
 
 @dataclass(frozen=True)
 class LateArrivalException:
-    """Dead-letter record for an out-of-window (``lag > lookback``) event.
+    """Dead-letter record for an out-of-window (``lag >= lookback``) event.
 
     Never raised for control flow; collected on the engine so an operator
     can run an explicit backfill of ``recommended_backfill_partition``.
@@ -292,23 +295,27 @@ class LateArrivingEngine:
         """Apply a batch in deterministic ``(event_ts, source_lsn)`` order.
 
         Negative lag (``event_ts.date() < order_date``) raises ``ValueError``
-        before the stale check. In-window events (``0 <= lag <=
+        before the stale check. In-window events (``0 <= lag <
         lookback_days``) reopen only their own ``order_date`` partition.
-        Out-of-window events go to ``dead_letter`` unless their partition
-        is listed in ``backfill_partitions`` (explicit backfill mode), in
-        which case they apply and every dead-letter entry for the key
-        superseded by the applied ``(event_ts, source_lsn)`` is cleared.
-        Dead-letter appends are deduplicated by ``(key, event_ts,
-        source_lsn, event_kind)`` so replays are idempotent.
+        Out-of-window events (``lag >= lookback_days``, or a post-order
+        change whose ``order_date < as_of_date - (lookback_days - 1)
+        days``) go to ``dead_letter`` unless their partition is listed in
+        ``backfill_partitions`` (explicit backfill mode), in which case they
+        apply and every dead-letter entry for the key superseded by the
+        applied ``(event_ts, source_lsn)`` is cleared. Dead-letter appends
+        are deduplicated by ``(key, event_ts, source_lsn, event_kind)`` so
+        replays are idempotent.
 
-        When ``as_of_date`` (the run date) is supplied, an event is also
+        When ``as_of_date`` (the run date) is supplied, the reopen window is
+        the inclusive ``lookback_days`` calendar partitions
+        ``[as_of_date - (lookback_days - 1), as_of_date]``; an event is also
         out-of-window when it is a post-order change (``lag > 0``) whose
-        ``order_date < as_of_date - lookback_days`` — the same predicate
-        as ``fct_late_arrival_exceptions`` — so e.g. a lag-14 event seen
-        by a run at ``as_of = order_date + 21`` dead-letters instead of
-        being silently dropped outside the reopen window. Events whose
-        ``(event_ts, source_lsn)`` is not newer than the stored row are
-        stale replays and never regress state.
+        ``order_date < as_of_date - (lookback_days - 1)`` — the same
+        predicate as ``fct_late_arrival_exceptions`` — so e.g. a lag-14
+        event seen by a run at ``as_of = order_date + 21`` dead-letters
+        instead of being silently dropped outside the reopen window.
+        Events whose ``(event_ts, source_lsn)`` is not newer than the
+        stored row are stale replays and never regress state.
         """
         if isinstance(as_of_date, datetime):
             as_of_date = as_of_date.date()
@@ -332,10 +339,11 @@ class LateArrivingEngine:
                     f"late event timestamp {event.event_ts!r} precedes "
                     f"order_date {partition_date} for {event.key} (lag {lag})"
                 )
-            out_of_window = lag > self.lookback_days or (
+            out_of_window = lag >= self.lookback_days or (
                 as_of_date is not None
                 and lag > 0
-                and partition_date < as_of_date - timedelta(days=self.lookback_days)
+                and partition_date
+                < as_of_date - timedelta(days=self.lookback_days - 1)
             )
             if out_of_window and partition_date not in backfill:
                 if self._append_dead_letter(LateArrivalException(

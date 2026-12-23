@@ -25,7 +25,7 @@ with sales_daily as (
         sum(fulfilled_cogs_proxy) as fulfilled_cogs_proxy,
         sum(gross_margin_proxy) as gross_margin_proxy
     from {{ ref('fct_order_line') }}
-    where order_date between date '2022-01-01' and date '2026-12-31'
+    where order_date >= date '2022-01-01'
     group by 1, 2, 3, 4
 ),
 
@@ -40,7 +40,7 @@ weather_daily as (
         is_rain_day,
         weather_source
     from {{ ref('fct_weather_daily') }}
-    where observation_date between date '2022-01-01' and date '2026-12-31'
+    where observation_date >= date '2022-01-01'
 )
 
 select
