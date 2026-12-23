@@ -5,7 +5,7 @@ with spine as (
     from unnest(
         generate_date_array(
             date '2022-01-01',
-            date '2026-12-31',
+            date_add(current_date(), interval 5 year),
             interval 1 day
         )
     ) as calendar_date

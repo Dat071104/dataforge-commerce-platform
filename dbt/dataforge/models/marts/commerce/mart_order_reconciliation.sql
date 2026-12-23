@@ -19,7 +19,7 @@ with lines_by_order as (
         sum(fulfilled_cogs_proxy) as fulfilled_cogs_proxy,
         sum(gross_margin_proxy) as gross_margin_proxy
     from {{ ref('fct_order_line') }}
-    where order_date between date '2022-01-01' and date '2026-12-31'
+    where order_date >= date '2022-01-01'
     group by order_id
 ),
 
@@ -30,7 +30,7 @@ payments_by_order as (
         sum(collected_amount) as collected_amount,
         sum(attempt_count) as payment_attempt_count
     from {{ ref('fct_payment') }}
-    where payment_date between date '2022-01-01' and date '2026-12-31'
+    where payment_date >= date '2022-01-01'
     group by order_id
 ),
 
@@ -41,7 +41,7 @@ returns_by_order as (
         sum(completed_refund_amount) as completed_refund_amount,
         sum(return_count) as return_count
     from {{ ref('fct_return') }}
-    where return_date between date '2022-01-01' and date '2026-12-31'
+    where return_date >= date '2022-01-01'
     group by order_id
 )
 
@@ -79,4 +79,4 @@ left join payments_by_order as p
     on f.order_id = p.order_id
 left join returns_by_order as r
     on f.order_id = r.order_id
-where f.ordered_date between date '2022-01-01' and date '2026-12-31'
+where f.ordered_date >= date '2022-01-01'

@@ -1,14 +1,14 @@
 # ADR 0041: Late-arriving facts use a bounded 14-day partition-reopen window
 
-**Status:** Accepted for v1.1.0 (semantics clarified by the W15B Plan 2A
-audit fix; see the financial-basis and window bullets below).
+**Status:** Accepted for v1.1.0.
 
 ## Context
 
-Order cancellations and refunds can arrive 7–14 days after the original
-`order_date`. A daily incremental run that only appends new partitions
-silently loses those corrections; a full-table rebuild on every arrival
-rewrites every partition. The existing M3 facts (`fct_order_line`,
+Order cancellations and refunds can arrive after the original
+`order_date` within or beyond the declared lookback window. A daily
+incremental run that only appends new partitions silently loses those
+corrections; a full-table rebuild on every arrival rewrites every
+partition. The existing M3 facts (`fct_order_line`,
 `fct_return`) already use `insert_overwrite` partitioned by date, and
 ADR-0019 established the bounded-reopen pattern ("only handles a declared
 lateness bound") for the updated-at lab. This decision applies the same
@@ -33,18 +33,23 @@ bounded contract to order lifecycle facts. Number 0041 is used because
   (gross 100.00, 10% discount, completed refund 90.00) therefore nets
   `0.00`, never the discount amount.
 - A dbt macro `late_arriving_partition_filter` renders the reopen filter
-  from vars: normal mode restates
-  `order_date between date_sub(as_of, interval late_arrival_lookback_days day) and as_of`
-  (default lookback 14, canonical-integer and ISO-date validated at
-  compile time), so only partitions inside the window are rewritten.
-  Explicit backfill mode (`late_arrival_backfill_dates`,
-  comma-separated ISO dates) restates exactly the listed partitions.
+  from vars: normal mode restates the inclusive window of exactly
+  `late_arrival_lookback_days` calendar partitions,
+  `order_date between date_sub(as_of, interval (lookback_days - 1) day) and as_of`
+  (default 14, so `as_of = 2027-01-14` reopens `2027-01-01` through
+  `2027-01-14`; canonical-integer and ISO-date validated at compile
+  time), so only partitions inside the window are rewritten. `as_of`
+  resolves from var `late_arrival_as_of_date`, then var `ds`, then
+  `run_started_at`, and fails closed when none is available. Explicit
+  backfill mode (`late_arrival_backfill_dates`, comma-separated ISO
+  dates) restates exactly the listed partitions.
 - Events arriving after the window are never silently dropped or applied:
   `fct_late_arrival_exceptions` surfaces each affected order with
   `recommended_backfill_partition = order_date` for an explicit backfill.
-  "After the window" is the union of `arrival_lag_days > lookback_days`
-  and any post-order change (`lag > 0`) whose `order_date` partition lies
-  before `date_sub(as_of, interval lookback_days day)` — e.g. a lag-14
+  "After the window" is the union of `arrival_lag_days >= lookback_days`
+  (the last in-window lag is 13 for `lookback_days = 14`) and any
+  post-order change (`lag > 0`) whose `order_date` partition lies before
+  `date_sub(as_of, interval (lookback_days - 1) day)` — e.g. a lag-14
   event processed at `as_of = order_date + 21` dead-letters instead of
   falling between the lag rule and the run-date window. The Python engine
   expresses the identical predicate with `apply_events(as_of_date=...)`.
@@ -89,8 +94,8 @@ operator action, not a silent job. The bound is a declared contract: if
 a source's real lateness exceeds 14 days, raise
 `late_arrival_lookback_days` deliberately rather than reopening
 unbounded history. Evidence: `tests/test_v11_late_arriving_facts.py`
-(Day+7 rewrite, Day+14 boundary vs full-refresh oracle, Day+15
-dead-letter, explicit backfill incl. supersede clearing, replay
-idempotency, discounted full-return parity, negative-lag/refund-bounds
-validation, `as_of` window dead-lettering, SQL static checks)
-and `docs/modeling/late_arriving_facts.md`.
+(Day+7 rewrite, Day+13 boundary vs full-refresh oracle, Day+14
+dead-letter, Day+15 dead-letter, explicit backfill incl. supersede
+clearing, replay idempotency, discounted full-return parity,
+negative-lag/refund-bounds validation, `as_of` window dead-lettering,
+SQL static checks) and `docs/modeling/late_arriving_facts.md`.

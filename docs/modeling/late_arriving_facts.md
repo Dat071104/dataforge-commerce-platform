@@ -1,9 +1,11 @@
-# Late-arriving facts: bounded 7–14 day partition reopen (v1.1.0)
+# Late-arriving facts: bounded 14-day partition reopen (v1.1.0)
 
 ## Problem
 
-Cancellations and refunds can land 7–14 days after `order_date`. Appending
-only new partitions loses the correction; rebuilding the whole fact wastes
+Cancellations and refunds can land several days after `order_date`.
+Within the declared 14-partition reopen window they reconcile in place;
+later arrivals dead-letter for explicit backfill. Appending only new
+partitions loses corrections, while rebuilding the whole fact wastes
 compute and delays close-out. ADR-0041 bounds the reopen to a declared
 14-day window and makes anything later an explicit, auditable backfill.
 
@@ -46,11 +48,18 @@ Semantics (identical in SQL and Python for in-domain inputs):
   `is_late_adjusted = arrival_lag_days > 0` in both SQL and Python
   (lag 0 → `False`). `fct_late_arrival_exceptions.late_event_count`
   counts only late changes (`lag > 0`), not initial inserts.
-- Reopen/dead-letter window is run-date based. In normal mode a
-  post-order event dead-letters when `lag > lookback_days` **or** when
-  `lag > 0` and `order_date < as_of_date - lookback_days` (the partition
-  is outside the current reopen window) — so a lag-14 event processed by
-  a run at `as_of = order_date + 21` is dead-lettered with
+- Reopen/dead-letter window is run-date based and covers exactly
+  `lookback_days` calendar partitions inclusive:
+  `[as_of - (lookback_days - 1), as_of]` (default `14`; for
+  `as_of = 2027-01-14` this is `2027-01-01` through `2027-01-14`).
+  `as_of` resolves from var `late_arrival_as_of_date`, then var `ds`,
+  then dbt `run_started_at`, and fails closed when no date is available.
+  A late event is out-of-window when `arrival_lag_days >= lookback_days`
+  or when it is a post-order change (`lag > 0`) whose
+  `order_date < as_of - (lookback_days - 1)` — for example, a lag-14
+  event is dead-lettered because the last in-window lag is 13 for
+  `lookback_days = 14`. Out-of-window events are surfaced in
+  `fct_late_arrival_exceptions` with
   `recommended_backfill_partition = order_date`, never silently dropped.
   Python expresses the same predicate via
   `apply_events(..., as_of_date=...)`. Explicit backfill
@@ -100,8 +109,9 @@ engine's `RunReceipt.partitions_touched` proves this exactly in tests.
 1. D+7 cancellation: only partition `D` touched, status/net zeroed,
    `is_late_adjusted`, lag 7, no duplicates; refund records the actual
    completed refund (0 without a return, explicit amount when supplied).
-2. D+14 boundary partial/full refunds: exact-boundary success, 100%
-   equality with the full-refresh oracle across partitions.
+2. D+13 boundary partial/full refunds: exact in-window boundary success
+   (lag 13 is the last in-window day of 14 partitions), 100% equality
+   with the full-refresh oracle across partitions; D+14 dead-letters.
 3. D+15 event: explicit `LateArrivalException`, partition byte-identical;
    replaying it twice leaves exactly one dead-letter entry.
 4. Explicit backfill: resolves the exception (a superseding newer event
@@ -120,8 +130,11 @@ engine's `RunReceipt.partitions_touched` proves this exactly in tests.
 9. `as_of = D+21` with an event at D+14 dead-letters instead of being
    silently dropped outside the reopen window.
 10. SQL static verification: macro Jinja render (window + backfill modes,
-    invalid lookback/ISO dates rejected), `QUALIFY ROW_NUMBER()` latest
-    row, `completed_refund_amount`/`net_order_value` basis, `as_of`
-    exception predicate, model config checks, classification-meta
-    checks for every new column, and `dbt parse --target offline` when
-    dbt is installed in the venv (skipped otherwise).
+    invalid lookback/ISO dates rejected, `ds`/`run_started_at` fallback
+    and fail-closed resolution, `2027-01-01` and `2027-06-15` windows),
+    `QUALIFY ROW_NUMBER()` latest row,
+    `completed_refund_amount`/`net_order_value` basis, `as_of`
+    exception predicate, model config checks, rendered lifecycle CTE
+    partition-pushdown verification, classification-meta checks for every
+    new column, and `dbt parse --target offline` when dbt is installed in
+    the venv (skipped otherwise).

@@ -3,20 +3,19 @@
         materialized='view'
     )
 }}
-{%- set lookback_days = late_arrival_lookback_days() | trim -%}
-{%- set as_of_date = late_arrival_as_of_date() | trim -%}
-
 {# v1.1.0 out-of-window dead-letter surface (ADR-0041). One row per order
-   whose latest recorded change is outside the current reopen window,
-   either because arrival_lag_days > lookback_days or because it is a
-   post-order change (lag > 0) whose order_date partition lies before
-   date_sub(as_of, interval lookback_days day) -- e.g. a lag-14 event
-   processed by a run at as_of = order_date + 21 is surfaced here instead
-   of being silently dropped. recommended_backfill_partition is the exact
-   order_date partition an operator must reopen (var
-   late_arrival_backfill_dates) to reconcile. Latest-change columns come
-   from ONE latest-change row (qualify row_number() ... = 1);
-   late_event_count counts only late changes (lag > 0), not inserts. #}
+   whose latest recorded change is outside the inclusive reopen window of
+   late_arrival_lookback_days calendar partitions: either arrival_lag_days
+   >= lookback_days, or a post-order change (lag > 0) whose order_date
+   partition lies before date_sub(as_of, interval (lookback_days - 1) day).
+   For lookback 14 and as_of 2027-01-14 the reopen window is 2027-01-01
+   through 2027-01-14; a lag-14 event processed at as_of = order_date + 21
+   is surfaced here instead of being silently dropped.
+   recommended_backfill_partition is the exact order_date partition an
+   operator must reopen (var late_arrival_backfill_dates) to reconcile.
+   Latest-change columns come from ONE latest-change row (qualify
+   row_number() ... = 1); late_event_count counts only late changes
+   (lag > 0), not inserts. #}
 
 with latest_changes as (
     select
@@ -68,11 +67,11 @@ from latest_change as l
 left join late_counts as cnt
     on l.order_id = cnt.order_id
 where
-    l.arrival_lag_days > {{ lookback_days }}
+    l.arrival_lag_days >= {{ late_arrival_lookback_days() | trim }}
     or (
         l.arrival_lag_days > 0
         and l.order_date < date_sub(
-            cast('{{ as_of_date }}' as date),
-            interval {{ lookback_days }} day
+            cast('{{ late_arrival_as_of_date() | trim }}' as date),
+            interval {{ (late_arrival_lookback_days() | trim | int) - 1 }} day
         )
     )

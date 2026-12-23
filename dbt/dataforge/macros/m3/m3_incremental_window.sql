@@ -1,6 +1,16 @@
 {% macro m3_incremental_date_filter(date_col) %}
-{%- set as_of_raw = var('m3_as_of_date', '2025-12-31') -%}
-{%- set as_of = as_of_raw or '2025-12-31' -%}
+{%- set as_of = '' -%}
+{%- set direct = var('m3_as_of_date', '') -%}
+{%- if direct is not none and (direct | string | trim) != '' -%}
+{%- set as_of = direct | string | trim -%}
+{%- else -%}
+{%- set ds = var('ds', '') -%}
+{%- if ds is not none and (ds | string | trim) != '' -%}
+{%- set as_of = ds | string | trim -%}
+{%- elif run_started_at is defined and run_started_at is not none -%}
+{%- set as_of = run_started_at.strftime('%Y-%m-%d') -%}
+{%- endif -%}
+{%- endif -%}
 {%- set lb_raw = var('m3_lookback_days', 3) -%}
 {%- set lookback = (lb_raw | int) if (lb_raw | string | trim != '') else 3 -%}
 {%- set bf_start = var('m3_backfill_start_date', none) -%}
@@ -53,6 +63,11 @@
 {%- set start_sql = "cast('" ~ s_str ~ "' as date)" -%}
 {%- set end_sql = "cast('" ~ e_str ~ "' as date)" -%}
 {%- else -%}
+{%- if as_of == '' and exceptions is defined -%}
+{{ exceptions.raise_compiler_error(
+    'm3_as_of_date, ds, or run_started_at must supply a valid ISO date'
+) }}
+{%- endif -%}
 {%- set offset = lookback - 1 -%}
 {%- set a_str = as_of | string -%}
 {%- if modules is defined -%}
