@@ -32,6 +32,10 @@ data/powerbi_gold_export/
 **/.pbi-workbook-path-backups/
 .DS_Store
 
+# Local agent workspace files stay untracked; never published to the public repo.
+.agents/
+/AGENTS.md
+
 # Generated or local-only artifacts
 /tmp/
 /codex/

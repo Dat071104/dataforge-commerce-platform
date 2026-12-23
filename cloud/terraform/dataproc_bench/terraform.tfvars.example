@@ -1,0 +1,19 @@
+# Copy to a private *.tfvars file outside version control before planning.
+# Supply the approved project ID privately; never commit real project IDs,
+# emails, IP addresses or credentials.
+
+project_id = "your-gcp-project-id"
+
+# Optional conservative overrides (defaults shown):
+# region                      = "us-central1"
+# zone                        = "us-central1-a"
+# cluster_name                = "dataforge-v11-skew-bench"
+# dataproc_image_version      = "2.2-debian12"
+# master_machine_type         = "n2-standard-4"
+# worker_machine_type         = "n2-standard-4"
+# worker_count                = 2
+# spot_worker_count           = 0
+# master_disk_size_gb         = 50
+# worker_disk_size_gb         = 50
+# idle_delete_ttl             = "1800s"
+# auto_delete_ttl             = "7200s"
