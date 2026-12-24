@@ -52,7 +52,7 @@ RESTORE_LABELS = {
     "team": "dataforge",
     "phase": "m8",
     "purpose": "m8-restore",
-    "managed_by": "codex",
+    "managed_by": "dataforge",
     "ttl": "2026-12-24",
 }
 
@@ -455,7 +455,7 @@ def _discover() -> None:
         "team": "dataforge",
         "phase": "m8",
         "purpose": "m8-restore",
-        "managed_by": "codex",
+        "managed_by": "dataforge",
         "ttl": "2026-12-24",
     }:
         raise RestoreDrillError("existing m8_restore dataset metadata differs from its frozen manifest")

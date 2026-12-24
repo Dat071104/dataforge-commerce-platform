@@ -1,7 +1,7 @@
 # Independent Week-5 controller verdict
 
 **Verdict: `CLOUD_GO_WEEK5`**<br>
-**Review:** One read-only independent final controller review, GPT-6 Luna Max.<br>
+**Review:** One automated, read-only final controller review.<br>
 **Scope:** P7.2 requirements, current source/SQL/runtime/Terraform, Cloud Run/BigQuery receipts, oracle reconciliation, IAM, cost, cleanup, and retained baseline.
 
 ## Findings

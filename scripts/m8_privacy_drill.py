@@ -41,7 +41,7 @@ M8_RESTORE_LABELS = {
     "phase": "m8",
     "purpose": "m8-restore",
     "ttl": "2026-12-24",
-    "managed_by": "codex",
+    "managed_by": "dataforge",
 }
 M8_CUMULATIVE_BYTES_CAP = 50 * 1024**3
 M8_MINIMUM_BILLED_BYTES = 10 * 1024**2

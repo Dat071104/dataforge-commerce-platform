@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scale benchmark harness for the unified Delta/BigLake streaming CDC lakehouse.
+"""Scale benchmark harness for the Delta/BigLake streaming CDC lakehouse.
 
 Subcommands:
 - `run-load`: executes on the VM host; paces PostgreSQL `orders` transactions

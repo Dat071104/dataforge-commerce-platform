@@ -5,7 +5,7 @@
     'expiration_timestamp': "timestamp('2027-01-02 00:00:00+00')",
     'labels': [
         ('project', 'dataforge'), ('phase', 'm3'),
-        ('managed_by', 'codex'), ('data_classification', 'synthetic'),
+        ('managed_by', 'dataforge'), ('data_classification', 'synthetic'),
         ('ttl', '2027-01-02')
     ]
 }) %}
@@ -20,7 +20,7 @@
     'expiration_timestamp': "timestamp('2027-01-02 00:00:00+00')",
     'labels': [
         ('project', 'dataforge'), ('phase', 'm3'),
-        ('managed_by', 'codex'), ('data_classification', 'synthetic'),
+        ('managed_by', 'dataforge'), ('data_classification', 'synthetic'),
         ('ttl', '2027-01-02')
     ]
 }) %}

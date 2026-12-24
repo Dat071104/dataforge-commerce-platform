@@ -1,4 +1,4 @@
-# Unified Lakehouse CDC — 10x Scale Benchmark, Delta Compaction & Gold SCD2 Verification
+# Dual-Source Lakehouse CDC Extension — 10x Scale Benchmark, Delta Compaction & Gold SCD2 Verification
 
 ## Scope & Testbed
 
@@ -23,6 +23,8 @@ Two synthetic customer lifecycles plus one late out-of-order update were injecte
 | BigQuery Gold `dim_customer` verification | `lakehouse-scd2-life-001`: exact `4` non-deleted versions, `1` open `VIP` row from `2025-03-10`, late `2025-02-15` absent; `lakehouse-scd2-del-001`: `1` closed row (`2025-02-05..2025-02-15`), `0` open rows (`1,439 B` processed under `1 GiB` cap) | PASS (`5/5`) |
 | State-aware dbt Slim CI (`scripts/dbt_slim_ci.py --mode list`) | Against baseline `manifest.json` with `stg_lakehouse__dim_customer_scd2` modified, `state:modified+` selected exact `7` impacted nodes (`stg_lakehouse__dim_customer_scd2`, `dim_customer`, `assert_lakehouse_dim_customer_scd2_integrity`, and 4 staging tests) with `0` unrelated models | PASS |
 
+**What each CI path proves.** `.github/workflows/dbt-slim-ci.yml` runs on every pull request that touches dbt. It holds no cloud credentials and only verifies the `state:modified+` selection (`--mode list`); it builds nothing in BigQuery. The live variant is the `cloud-pr` job in `week9-dataops.yml`: it authenticates through keyless WIF and runs `dbt build --select state:modified+ --defer --favor-state` against the production manifest in an isolated PR dataset. That job is dispatched manually because the automatic trusted-PR trigger is paused ([recorded run, F15](../week9/evidence/fault_matrix.md)).
+
 ---
 
 ## 2. Live 1x vs 10x Streaming CDC Scale Benchmark
@@ -41,11 +43,24 @@ Two synthetic customer lifecycles plus one late out-of-order update were injecte
 | Matched Delta Silver `orders` (active / soft-deleted) | `2,112` (`1,841` / `271`) | `21,001` (`17,993` / `3,008`) | `9.94x` |
 | End-to-end commit-to-visible latency (`p50` / `p95` / `p99`) | `392.7s` / `544.3s` / `566.7s` | `491.5s` / `641.0s` / `665.1s` | Driven by `300s` offline batch-drain queue + Spark drain |
 | Negative clock-skew samples clamped | `0` | `0` | Clean host/PG clock alignment |
-| Projected daily volume | `864,000` events/day | `8,640,000` events/day | `10.0x` |
-| Continuous VM profile (`$/day` / `$/1M events`, compute + GCS storage; excludes boot disk & ad-hoc BQ scans) | `$3.22/day` / **`$3.72 / 1M`** | `$3.22/day` / **`$0.37 / 1M`** | **−90.0% per-event cost** |
-| `availableNow` duty-cycle profile (`$/day` / `$/1M events`, compute + GCS storage; excludes boot disk & ad-hoc BQ scans) | `$2.80/day` / **`$3.25 / 1M`** | `$3.22/day` / **`$0.37 / 1M`** | **−88.5% per-event cost** |
+| Projected daily volume | `864,000` events/day | `8,640,000` events/day (burst projection) | `10.0x` |
+| Continuous VM profile (`$/day` / `$/1M events`, compute + GCS storage; excludes boot disk & ad-hoc BQ scans) | `$3.22/day` / **`$3.72 / 1M`** | `$3.22/day` / `$0.37 / 1M` (burst projection, not sustainable) | See sustainable cost below |
+| `availableNow` duty-cycle profile (`$/day` / `$/1M events`, compute + GCS storage; excludes boot disk & ad-hoc BQ scans) | `$2.80/day` / **`$3.25 / 1M`** | `$3.22/day` / `$0.37 / 1M` (burst projection, not sustainable) | See sustainable cost below |
 
 > **Latency interpretation:** Because `run-load` intentionally completes its full `300s` write window before the ephemeral `availableNow` Spark container launches (simulating scheduled micro-batch catch-up), `commit_to_visible_ms` measures `remaining_window_wait + spark_drain_seconds`. Under continuous streaming (`processingTime="30 seconds"`), steady-state commit-to-visible latency equals `trigger_interval + single_microbatch_commit` (~`60–75s` on a single `e2-standard-4` over GCS).
+
+### Sustainable unit cost
+
+At `100 ev/s` the drain needs `1.185x` the capture window, so one `e2-standard-4` would fall behind indefinitely. The cost to quote is therefore the one at the drain ceiling: `30,000 events / 355.51s = 84.39 ev/s`.
+
+| Profile | Rate | Events/day | Duty cycle | `$/1M events` (compute + GCS, `$3.22/day`) | Sustainable? |
+|---|---|---|---|---|---|
+| Burst projection | `100 ev/s` | `8.64M` | `1.185` | `$0.37` | No |
+| **Single-VM ceiling** | **`84.39 ev/s`** | **`7.29M`** | **`1.0`** | **`$0.44`** | **Yes, with no headroom** |
+
+- From 1x to the ceiling, the continuous-VM unit cost falls from `$3.72` to `$0.44` (**−88%**).
+- Adding the `50 GiB` `pd-balanced` boot disk (about `$0.16/day`, from the disk rate in [orchestrator options](../finops/orchestrator_options.md)) gives about **`$0.46 / 1M`**. Ad-hoc BigQuery scans are excluded.
+- The ceiling is derived from one `300s` run, not from a multi-hour soak. A real deployment should be sized below it.
 
 ---
 

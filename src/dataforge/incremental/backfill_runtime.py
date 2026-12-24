@@ -19,7 +19,7 @@ DEADLINE = datetime(2027, 1, 2, tzinfo=timezone.utc)
 LABELS = {
     "team": "dataforge",
     "phase": "m4",
-    "managed_by": "codex",
+    "managed_by": "dataforge",
     "purpose": "backfill",
     "ttl": "2027-01-02",
 }

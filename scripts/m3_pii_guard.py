@@ -83,7 +83,7 @@ def create_views(interface: dict[str, Any], record_path: Path) -> dict[str, Any]
     for view, destination, sql in prepared:
         ddl = (f'CREATE OR REPLACE VIEW `{destination}` OPTIONS('
             "expiration_timestamp=TIMESTAMP('2027-01-02 00:00:00+00'),"
-            "labels=[('project','dataforge'),('phase','m3'),('managed_by','codex'),"
+            "labels=[('project','dataforge'),('phase','m3'),('managed_by','dataforge'),"
             "('data_classification','synthetic'),('ttl','2027-01-02')]) AS " + sql)
         job = client.query(ddl, job_config=bigquery.QueryJobConfig(
             maximum_bytes_billed=50 * 1024**3, labels={'phase': 'm3', 'purpose': 'consumer-view'}))
