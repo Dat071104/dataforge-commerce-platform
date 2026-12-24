@@ -8,7 +8,7 @@ locals {
 }
 
 resource "google_bigquery_dataset" "soak" {
-  for_each = var.enable_foundation ? local.soak_datasets : {}
+  for_each = local.retained_containers_active ? local.soak_datasets : {}
 
   project                     = var.project_id
   dataset_id                  = each.key
@@ -26,7 +26,7 @@ resource "google_bigquery_dataset" "soak" {
 }
 
 resource "google_bigquery_dataset" "ci_pr" {
-  for_each = var.enable_foundation ? toset(var.ci_pr_dataset_ids) : toset([])
+  for_each = local.retained_containers_active ? toset(var.ci_pr_dataset_ids) : toset([])
 
   project                     = var.project_id
   dataset_id                  = each.value

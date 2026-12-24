@@ -146,6 +146,376 @@ _STAGE_ALLOWLISTS: dict[str, tuple[re.Pattern[str], ...]] = {
     + _STAGE_D_EXTRA_PATTERNS,
 }
 
+# M8.3 closeout contract (RUN_M5 X9 / RUN_M8 C-R4). Only retained containers
+# may be no-op and only the enumerated M5 runtime/IAM/observability resources
+# may be deleted. Any shared, W7/C3, project-metadata or EXTERNAL resource is
+# rejected, and no create/update/replace/forget/removed action is permitted.
+_CLOSEOUT_T0 = "2026-12-10T00:00:00Z"
+_CLOSEOUT_R = "2026-12-31T00:00:00Z"
+_CLOSEOUT_INTENT_VARIABLES: tuple[str, ...] = (
+    "enable_closeout",
+    "t0_timestamp",
+    "r_timestamp",
+    "closeout_destroy_soak_data_disk",
+)
+_CLOSEOUT_RETAINED_DATASET_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(p)
+    for p in (
+        r'^google_bigquery_dataset\.soak\["(m_soak_raw|m_soak_core|m_soak_marts|m_soak_dq)"\]$',
+        r'^google_bigquery_dataset\.ci_pr\["dbt_ci_pr_[0-9]+"\]$',
+    )
+)
+_CLOSEOUT_DATA_DISK_ADDRESS = "google_compute_disk.soak_data[0]"
+# The 7 resources a genuine closeout plan always retains (as no-ops) both before and after apply.
+_CLOSEOUT_RETAINED_ADDRESSES: tuple[str, ...] = (
+    'google_bigquery_dataset.soak["m_soak_raw"]',
+    'google_bigquery_dataset.soak["m_soak_core"]',
+    'google_bigquery_dataset.soak["m_soak_marts"]',
+    'google_bigquery_dataset.soak["m_soak_dq"]',
+    'google_bigquery_dataset.ci_pr["dbt_ci_pr_77"]',
+    "google_storage_bucket.soak_data[0]",
+    _CLOSEOUT_DATA_DISK_ADDRESS,
+)
+_CLOSEOUT_RETIRED_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(p)
+    for p in (
+        r"^google_compute_resource_policy\.soak_window\[0\]$",
+        r"^google_compute_instance\.soak_airflow\[0\]$",
+        r"^google_compute_firewall\.(allow_iap|deny_public_admin)\[0\]$",
+        r"^google_compute_(network|subnetwork|router|router_nat)\.soak\[0\]$",
+        r"^google_cloud_run_v2_job\.weather\[0\]$",
+        r"^google_cloud_run_v2_job_iam_member\.airflow_run_weather\[0\]$",
+        r"^google_project_iam_custom_role\.(weather_job_runner|schedule_start_stop)\[0\]$",
+        r"^google_compute_instance_iam_member\.schedule_service_agent\[0\]$",
+        r"^google_project_iam_member\.(airflow|weather)_(job_user|log_writer|metric_writer)\[0\]$",
+        r'^google_bigquery_dataset_iam_member\.airflow_datasets\["(m_soak_raw|m_soak_core|m_soak_marts|m_soak_dq)"\]$',
+        r'^google_bigquery_dataset_iam_member\.weather_datasets\["(m_soak_raw|m_soak_dq)"\]$',
+        r'^google_bigquery_dataset_iam_member\.ci_pr_datasets\["dbt_ci_pr_[0-9]+"\]$',
+        r"^google_storage_bucket_iam_member\.(airflow|weather)_bucket_object_(creator|viewer)\[0\]$",
+        r"^google_artifact_registry_repository_iam_member\.airflow_ar_(reader|temp_writer)\[0\]$",
+        r'^google_secret_manager_secret_iam_member\.airflow_accessor\["(fernet|metadata_db_password|admin_password|source_db_password)"\]$',
+        r'^google_secret_manager_secret_version\.soak\["(fernet|metadata_db_password|admin_password|source_db_password)"\]$',
+        r'^google_secret_manager_secret\.soak\["(fernet|metadata_db_password|admin_password|source_db_password)"\]$',
+        r"^google_service_account\.(airflow|weather)\[0\]$",
+        r"^google_artifact_registry_repository\.soak\[0\]$",
+        r'^google_logging_metric\.soak\["(dq_failure|heartbeat|cost)"\]$',
+        r"^google_monitoring_alert_policy\.(dq_p1|deadman|cost_warning)\[0\]$",
+        r"^google_monitoring_dashboard\.soak_slo\[0\]$",
+        r"^google_billing_budget\.soak_forecast\[0\]$",
+    )
+)
+def _closeout_matches(address: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    return any(pattern.fullmatch(address) is not None for pattern in patterns)
+
+
+def _closeout_has_pose_marker(value: Any, *, depth: int = 0) -> bool:
+    if depth > 5:
+        return False
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            if str(key).lower() == "team" and str(nested).strip().lower() == "pose":
+                return True
+            if isinstance(nested, (dict, list)) and _closeout_has_pose_marker(nested, depth=depth + 1):
+                return True
+    elif isinstance(value, list):
+        return any(_closeout_has_pose_marker(nested, depth=depth + 1) for nested in value)
+    return False
+
+
+def _closeout_retained_label_errors(address: str, after: Any) -> list[str]:
+    """Require retained resources to carry the dataforge team label and the R TTL label."""
+    if not isinstance(after, dict):
+        return [f"{address} retained resource must include an after mapping with labels"]
+    labels = after.get("labels")
+    if not isinstance(labels, dict):
+        return [
+            f"{address} retained resource must include after.labels with team=dataforge and "
+            f"ttl={_CLOSEOUT_R[:10]}"
+        ]
+    errors: list[str] = []
+    if labels.get("team") != "dataforge":
+        errors.append(f"{address} retained resource labels.team must remain dataforge")
+    if labels.get("ttl") != _CLOSEOUT_R[:10]:
+        errors.append(f"{address} retained resource labels.ttl must remain {_CLOSEOUT_R[:10]} (R)")
+    return errors
+
+
+def _closeout_variable_errors(
+    plan_doc: dict[str, Any],
+    *,
+    allow_data_disk_destroy: bool,
+) -> list[str]:
+    """Require all four closeout intent variables to be present with their exact values."""
+    variables = plan_doc.get("variables")
+    if not isinstance(variables, dict):
+        return [
+            "closeout plan JSON must include a root 'variables' mapping carrying "
+            f"{', '.join(_CLOSEOUT_INTENT_VARIABLES)}"
+        ]
+    errors: list[str] = []
+    missing = [name for name in _CLOSEOUT_INTENT_VARIABLES if name not in variables]
+    if missing:
+        errors.append(f"closeout plan variables is missing required intent variable(s): {missing}")
+
+    def _var_value(name: str) -> Any:
+        entry = variables.get(name)
+        return entry.get("value") if isinstance(entry, dict) and "value" in entry else None
+
+    if "enable_closeout" in variables and _var_value("enable_closeout") is not True:
+        errors.append("closeout plan requires variables.enable_closeout=true")
+    if "t0_timestamp" in variables and _var_value("t0_timestamp") != _CLOSEOUT_T0:
+        errors.append(f"closeout plan requires variables.t0_timestamp={_CLOSEOUT_T0}")
+    if "r_timestamp" in variables and _var_value("r_timestamp") != _CLOSEOUT_R:
+        errors.append(f"closeout plan requires variables.r_timestamp={_CLOSEOUT_R} (R)")
+    if "closeout_destroy_soak_data_disk" in variables:
+        requested = _var_value("closeout_destroy_soak_data_disk")
+        if requested is True and not allow_data_disk_destroy:
+            errors.append(
+                "closeout plan sets closeout_destroy_soak_data_disk=true without explicit "
+                "--allow-data-disk-destroy owner approval"
+            )
+        if type(requested) is not bool:
+            errors.append("closeout plan variables.closeout_destroy_soak_data_disk must be a boolean")
+    return errors
+
+
+def _closeout_retained_presence_errors(
+    raw_changes: list[Any],
+    *,
+    allow_data_disk_destroy: bool,
+) -> list[str]:
+    """Assert each retained address appears exactly once as a no-op (data disk may be an approved delete)."""
+    counts = dict.fromkeys(_CLOSEOUT_RETAINED_ADDRESSES, 0)
+    actions_by_address: dict[str, tuple[str, ...]] = {}
+    for item in raw_changes:
+        if not isinstance(item, dict):
+            continue
+        address = str(item.get("address", ""))
+        if address not in counts:
+            continue
+        counts[address] += 1
+        change = item.get("change") if isinstance(item.get("change"), dict) else {}
+        actions_by_address[address] = tuple(
+            str(action).lower() for action in (change.get("actions") or [])
+        )
+
+    errors: list[str] = []
+    for address in _CLOSEOUT_RETAINED_ADDRESSES:
+        count = counts[address]
+        if count == 0:
+            errors.append(
+                f"closeout plan must retain {address} as an explicit no-op; "
+                "the address is missing from resource_changes"
+            )
+            continue
+        if count > 1:
+            errors.append(
+                f"closeout plan lists retained resource {address} {count} times; expected exactly once"
+            )
+            continue
+        actions = actions_by_address[address]
+        if actions == ("no-op",):
+            continue
+        if (
+            address == _CLOSEOUT_DATA_DISK_ADDRESS
+            and actions == ("delete",)
+            and allow_data_disk_destroy
+        ):
+            continue
+        errors.append(
+            f"closeout plan must retain {address} with actions=['no-op']; rejected actions={list(actions)}"
+        )
+    return errors
+
+
+def _validate_closeout_plan(
+    plan_doc: dict[str, Any],
+    *,
+    allow_data_disk_destroy: bool = False,
+) -> list[str]:
+    """Validate M8.3 closeout plan JSON against the retained/retired allowlists."""
+    errors: list[str] = []
+    raw_changes = plan_doc.get("resource_changes")
+    if not isinstance(raw_changes, list) or not raw_changes:
+        return ["closeout plan JSON must contain a non-empty resource_changes list"]
+
+    errors.extend(
+        _closeout_variable_errors(plan_doc, allow_data_disk_destroy=allow_data_disk_destroy)
+    )
+
+    for item in raw_changes:
+        if not isinstance(item, dict):
+            errors.append("closeout resource_changes entries must be mappings")
+            continue
+        mode = str(item.get("mode", "managed"))
+        address = str(item.get("address", ""))
+        res_type = str(item.get("type", ""))
+        action_reason = str(item.get("action_reason", "")).lower()
+        change = item.get("change") if isinstance(item.get("change"), dict) else {}
+        actions = tuple(str(action).lower() for action in (change.get("actions") or []))
+        before = change.get("before")
+        after = change.get("after")
+
+        if mode != "managed":
+            errors.append(f"non-managed closeout resource_changes entry is not permitted: {address or mode}")
+            continue
+
+        if action_reason in {"forget", "removed"}:
+            errors.append(
+                f"closeout forbids state removal/forget for {address} (reason={action_reason})"
+            )
+        if not actions:
+            errors.append(f"closeout resource change {address} has no action vector")
+            continue
+
+        # Never allow EXTERNAL team=pose or clearly external resource entries.
+        after_dict = after if isinstance(after, dict) else {}
+        before_dict = before if isinstance(before, dict) else {}
+        identity_tokens = " ".join(
+            str(part)
+            for part in (
+                address,
+                res_type,
+                after_dict.get("name", ""),
+                before_dict.get("name", ""),
+                after_dict.get("display_name", ""),
+            )
+        ).lower()
+        if (
+            _closeout_has_pose_marker(before)
+            or _closeout_has_pose_marker(after)
+            or re.search(r"(^|[_./-])pose([_./-]|$)", identity_tokens) is not None
+            or re.search(r"(^|[_./-])external([_./-]|$)", identity_tokens) is not None
+        ):
+            errors.append(
+                f"EXTERNAL/team=pose resource {address or res_type} must never appear in a closeout plan "
+                f"(actions={list(actions)})"
+            )
+            continue
+
+        # Shared notification channels are never editable/deletable here.
+        if res_type.startswith("google_monitoring_notification_channel") or address.startswith(
+            "google_monitoring_notification_channel."
+        ):
+            errors.append(
+                f"shared notification channel {address} must be preserved; closeout cannot modify/delete it "
+                f"(actions={list(actions)})"
+            )
+            continue
+
+        # Project SSH metadata and project metadata resources stay untouched.
+        lowered_type = res_type.lower()
+        lowered_address = address.lower()
+        if (
+            "project_metadata" in lowered_type
+            or "project_metadata" in lowered_address
+            or "project_ssh_key" in lowered_type
+            or "project_ssh_key" in lowered_address
+        ):
+            errors.append(
+                f"project metadata/SSH metadata resource {address} must be preserved; closeout cannot touch it "
+                f"(actions={list(actions)})"
+            )
+            continue
+
+        # Retained Terraform state backend bucket is never part of this root's changes.
+        if "soak_state" in lowered_address or "soak_state" in lowered_type:
+            if actions != ("no-op",):
+                errors.append(
+                    f"retained Terraform state backend {address} cannot be deleted/replaced/forgotten; "
+                    f"only no-op is allowed (actions={list(actions)})"
+                )
+            continue
+
+        # Retained BigQuery datasets (accepted soak datasets + enumerated CI scratch datasets).
+        if res_type == "google_bigquery_dataset":
+            if _closeout_matches(address, _CLOSEOUT_RETAINED_DATASET_PATTERNS):
+                if actions != ("no-op",):
+                    errors.append(
+                        f"retained BigQuery dataset {address} must remain no-op; rejected actions={list(actions)}"
+                    )
+                else:
+                    errors.extend(_closeout_retained_label_errors(address, after))
+            else:
+                errors.append(
+                    f"BigQuery dataset {address} is not approved for closeout retirement; "
+                    f"accepted soak and retained datasets are protected (actions={list(actions)})"
+                )
+            continue
+
+        # Retained transport bucket; any other bucket (state/EXTERNAL) is rejected.
+        if res_type == "google_storage_bucket":
+            if address == "google_storage_bucket.soak_data[0]":
+                if actions != ("no-op",):
+                    errors.append(
+                        f"retained transport bucket {address} must remain no-op; rejected actions={list(actions)}"
+                    )
+                else:
+                    errors.extend(_closeout_retained_label_errors(address, after))
+            else:
+                errors.append(
+                    f"storage bucket {address} is outside the M5 closeout allowlist; state/EXTERNAL/shared "
+                    f"buckets must be preserved (actions={list(actions)})"
+                )
+            continue
+
+        # Shared APIs: already absent from this root state in M5, and any present
+        # google_project_service entry must remain an untouched no-op.
+        if res_type == "google_project_service" or address.startswith("google_project_service."):
+            if actions != ("no-op",):
+                errors.append(
+                    f"shared API resource {address} must be preserved (only no-op permitted); "
+                    f"rejected actions={list(actions)}"
+                )
+            continue
+
+        # 40 GiB data disk: retained by default behind static prevent_destroy
+        # lifecycle; deletion is allowed only with an explicit owner-approved flag.
+        if res_type == "google_compute_disk" and address == "google_compute_disk.soak_data[0]":
+            if actions == ("no-op",):
+                errors.extend(_closeout_retained_label_errors(address, after))
+            elif actions == ("delete",):
+                if not allow_data_disk_destroy:
+                    errors.append(
+                        "retained data disk google_compute_disk.soak_data[0] cannot be deleted without "
+                        "explicit owner approval (--allow-data-disk-destroy) and a reviewed lifecycle change"
+                    )
+            else:
+                errors.append(
+                    f"retained data disk google_compute_disk.soak_data[0] only permits no-op or owner-approved "
+                    f"delete; rejected actions={list(actions)}"
+                )
+            continue
+
+        # W7/C3/shared alert policies other than the three enumerated M5 policies.
+        if res_type == "google_monitoring_alert_policy" and not _closeout_matches(
+            address, _CLOSEOUT_RETIRED_PATTERNS
+        ):
+            errors.append(
+                f"shared/W7/C3 alert policy {address} must be preserved; closeout only retires the 3 M5 policies "
+                f"(actions={list(actions)})"
+            )
+            continue
+
+        if _closeout_matches(address, _CLOSEOUT_RETIRED_PATTERNS):
+            if actions != ("delete",):
+                errors.append(
+                    f"closeout resource {address} must be explicitly deleted (or absent after apply), not retained "
+                    f"or modified; rejected actions={list(actions)}"
+                )
+            continue
+
+        errors.append(
+            f"resource {address or res_type} is outside the M5 closeout allowlist; retained, shared, "
+            f"W7/C3, project-metadata and EXTERNAL resources cannot be modified (actions={list(actions)})"
+        )
+    errors.extend(
+        _closeout_retained_presence_errors(
+            raw_changes, allow_data_disk_destroy=allow_data_disk_destroy
+        )
+    )
+    return errors
+
 
 def is_placeholder_digest(image_ref: Any) -> bool:
     """Return True if an image reference is missing, invalid, or uses an all-same-hex digest."""
@@ -1325,11 +1695,17 @@ def check_plan_safety(
     compute_service_agent_member: str | None = None,
     head_sha: str | None = None,
     ref: str | None = "HEAD",
+    allow_data_disk_destroy: bool = False,
 ) -> list[str]:
     """Return invariant violations found in a Terraform plan JSON object."""
     violations: list[str] = []
+    if stage == "closeout":
+        return _validate_closeout_plan(
+            plan_doc,
+            allow_data_disk_destroy=allow_data_disk_destroy,
+        )
     if stage is not None and stage not in _STAGE_ALLOWLISTS:
-        return [f"unknown M5 stage {stage!r}; expected one of {sorted(_STAGE_ALLOWLISTS)}"]
+        return [f"unknown M5 stage {stage!r}; expected one of {sorted([*_STAGE_ALLOWLISTS, 'closeout'])}"]
 
     changes = plan_doc.get("resource_changes", [])
     if not isinstance(changes, list):
@@ -1608,9 +1984,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("plan_json", type=Path, help="Path to terraform show -json output")
     parser.add_argument(
         "--stage",
-        choices=["b", "c1", "c1r", "c2r", "c2", "d"],
+        choices=["b", "c1", "c1r", "c2r", "c2", "d", "closeout"],
         default=None,
         help="Optional staged envelope rules to enforce alongside R2/R3/B1 checks.",
+    )
+    parser.add_argument(
+        "--allow-data-disk-destroy",
+        action="store_true",
+        help="Closeout stage only: acknowledge the separate owner approval and lifecycle review required to delete the 40 GiB data disk.",
     )
     parser.add_argument("--airflow-digest", help="Exact digest-pinned M5 Airflow image expected in c2/d")
     parser.add_argument("--weather-digest", help="Exact digest-pinned M5 weather image expected in c2/d")
@@ -1637,6 +2018,7 @@ def main(argv: list[str] | None = None) -> int:
         compute_service_agent_member=args.compute_service_agent_member,
         head_sha=args.head_sha,
         ref=args.ref,
+        allow_data_disk_destroy=args.allow_data_disk_destroy,
     )
     if violations:
         for err in violations:

@@ -1,5 +1,5 @@
 resource "google_storage_bucket" "soak_data" {
-  count                       = var.enable_foundation ? 1 : 0
+  count                       = local.retained_containers_active ? 1 : 0
   project                     = var.project_id
   name                        = "${var.project_id}-dataforge-m5-${var.run_token}"
   location                    = var.region
@@ -26,7 +26,7 @@ resource "google_storage_bucket" "soak_data" {
 }
 
 resource "google_artifact_registry_repository" "soak" {
-  count         = var.enable_foundation ? 1 : 0
+  count         = local.foundation_active ? 1 : 0
   project       = var.project_id
   location      = var.region
   repository_id = "dataforge-m5-${var.run_token}"

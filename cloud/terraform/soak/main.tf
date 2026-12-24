@@ -4,6 +4,22 @@ locals {
   ttl_label       = coalesce(var.ttl_label, substr(local.r_timestamp, 0, 10))
   soak_start_date = formatdate("YYYY-MM-DD", timeadd(var.t0_timestamp, "7h"))
 
+  # M8.3 closeout fence: closeout mode overrides every runtime/IAM/observability
+  # switch so a stale tfvars file or a second plan can never recreate retired
+  # resources. Only retained data containers, the transport bucket, CI scratch
+  # datasets and (by default) the protected data disk remain managed.
+  foundation_active          = var.enable_foundation && !var.enable_closeout
+  iam_active                 = var.enable_iam && !var.enable_closeout
+  weather_job_active         = var.enable_weather_job && !var.enable_closeout
+  secret_versions_active     = var.enable_secret_versions && !var.enable_closeout
+  vm_active                  = var.enable_vm && !var.enable_closeout
+  schedule_active            = var.enable_schedule && !var.enable_closeout
+  monitoring_active          = var.enable_monitoring && !var.enable_closeout
+  budget_active              = var.enable_budget && !var.enable_closeout
+  apis_active                = var.enable_apis && !var.enable_closeout
+  retained_containers_active = var.enable_foundation || var.enable_closeout
+  data_disk_active           = var.enable_closeout ? !var.closeout_destroy_soak_data_disk : var.enable_vm
+
   _month_cum_days  = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
   _t0_y            = tonumber(substr(var.t0_timestamp, 0, 4))
   _t0_m            = tonumber(substr(var.t0_timestamp, 5, 2))
@@ -67,7 +83,7 @@ data "google_project" "target" {
 }
 
 resource "google_project_service" "soak" {
-  for_each           = var.enable_apis ? local.soak_apis : toset([])
+  for_each           = local.apis_active ? local.soak_apis : toset([])
   project            = var.project_id
   service            = each.value
   disable_on_destroy = false

@@ -1,5 +1,5 @@
 resource "google_cloud_run_v2_job" "weather" {
-  count               = var.enable_weather_job ? 1 : 0
+  count               = local.weather_job_active ? 1 : 0
   project             = var.project_id
   location            = var.region
   name                = "m5-weather-${var.run_token}"

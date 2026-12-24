@@ -104,6 +104,23 @@ variable "enable_apis" {
   default     = false
 }
 
+variable "enable_closeout" {
+  description = "M8.3 closeout mode: retain only accepted soak datasets, the transport bucket, CI scratch datasets and (by default) the protected data disk; retire all approved M5 runtime/IAM/observability resources; never create resources."
+  type        = bool
+  default     = false
+}
+
+variable "closeout_destroy_soak_data_disk" {
+  description = "M8.3 closeout only: request destruction of the 40 GiB data disk only after a separate owner-approved disk-destruction decision and verified durable backup. Requires enable_closeout=true; static lifecycle prevent_destroy=true remains and will reject the destroy until a separately reviewed lifecycle change removes it."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.closeout_destroy_soak_data_disk || var.enable_closeout
+    error_message = "closeout_destroy_soak_data_disk requires enable_closeout=true."
+  }
+}
+
 variable "enable_foundation" {
   description = "Create isolated soak datasets, transport bucket, AR repo, service accounts, and Secret Manager shells."
   type        = bool
