@@ -1,0 +1,89 @@
+name: dbt Slim CI
+
+on:
+  pull_request:
+    paths:
+      - "dbt/**"
+      - "scripts/dbt_slim_ci.py"
+      - ".github/workflows/dbt-slim-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dbt-slim-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  slim-selection:
+    name: Verify dbt state:modified+ selection against PR base
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Check out repository with full history for base-commit state diff
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install hashed dbt toolbox dependencies
+        run: python -m pip install --disable-pip-version-check --require-hashes -r deploy/dataops_toolbox/requirements.lock
+
+      - name: Parse baseline manifest.json from PR base commit
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          BASE_REF="${BASE_SHA:-HEAD~1}"
+          BASE_WT="$RUNNER_TEMP/base-worktree"
+          BASE_STATE="$RUNNER_TEMP/base-state"
+          PROFILES_DIR="$RUNNER_TEMP/dbt-profiles"
+          mkdir -p "$BASE_STATE" "$PROFILES_DIR" "$RUNNER_TEMP/dbt-logs"
+          cp dbt/dataforge/profiles.example.yml "$PROFILES_DIR/profiles.yml"
+
+          git worktree add --detach "$BASE_WT" "$BASE_REF"
+          trap 'git worktree remove --force "$BASE_WT" || true' EXIT
+
+          DBT_TARGET_PATH="$BASE_STATE" DBT_LOG_PATH="$RUNNER_TEMP/dbt-logs" \
+            dbt parse \
+              --project-dir "$BASE_WT/dbt/dataforge" \
+              --profiles-dir "$PROFILES_DIR" \
+              --target lakehouse_offline \
+              --no-partial-parse \
+              --no-send-anonymous-usage-stats \
+              --no-version-check
+          test -s "$BASE_STATE/manifest.json"
+
+      - name: Run offline state:modified+ selection check
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Untrusted PRs run offline manifest comparison (zero cloud credentials).
+          # Authenticated deployments with BigQuery credentials execute the live build:
+          #   python scripts/dbt_slim_ci.py --mode build --target lakehouse \
+          #     --state-dir <prod_state_dir> --defer --max-bytes-billed 1073741824
+          DBT_TARGET_PATH="$RUNNER_TEMP/head-target" DBT_LOG_PATH="$RUNNER_TEMP/dbt-logs" \
+            python scripts/dbt_slim_ci.py \
+              --mode list \
+              --target lakehouse_offline \
+              --profiles-dir "$RUNNER_TEMP/dbt-profiles" \
+              --state-dir "$RUNNER_TEMP/base-state" \
+              --receipt "$RUNNER_TEMP/dbt-slim-ci-receipt.json"
+
+      - name: Upload Slim CI selection receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dbt-slim-ci-receipt
+          path: ${{ runner.temp }}/dbt-slim-ci-receipt.json
+          if-no-files-found: error
+          retention-days: 7

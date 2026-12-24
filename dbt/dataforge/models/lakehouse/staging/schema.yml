@@ -1,0 +1,72 @@
+version: 2
+
+models:
+  - name: stg_lakehouse__orders
+    description: Active operational orders staged from the BigLake Delta Silver orders table.
+    columns:
+      - name: order_id
+        description: Natural order identifier.
+        data_tests:
+          - not_null
+      - name: customer_id
+        description: Natural customer identifier.
+      - name: order_date
+        description: Order date partition column.
+      - name: province_id
+        description: Province code.
+      - name: status
+        description: Latest order status.
+      - name: order_net_amount
+        description: Order net monetary amount.
+      - name: event_time
+        description: Operational event timestamp.
+      - name: source_lsn
+        description: Postgres WAL LSN for version ordering.
+        data_tests:
+          - not_null
+      - name: transaction_order
+        description: Intra-transaction sequence number.
+      - name: source_ts_ms
+        description: Debezium source commit timestamp in UTC epoch milliseconds.
+
+  - name: stg_lakehouse__dim_customer_scd2
+    description: >-
+      Date-grain SCD2 customer history staged from the BigLake Delta Silver dim_customer_scd2
+      table with deterministic surrogate keys and preserved tombstone audit rows.
+    columns:
+      - name: customer_id
+        description: Natural customer identifier.
+        data_tests:
+          - not_null
+      - name: segment
+        description: Customer commercial segment.
+      - name: province_id
+        description: Customer province code.
+      - name: signup_date
+        description: Customer signup date.
+      - name: valid_from
+        description: Effective version start date (converted from UTC epoch milliseconds).
+        data_tests:
+          - not_null
+      - name: valid_to
+        description: Effective version end date, or null for the open version.
+      - name: is_current
+        description: True when this row is the latest open version.
+      - name: version_seq
+        description: Per-customer monotonic version sequence ordered by valid_from_ms.
+      - name: customer_key
+        description: Surrogate key aligned to dim_customer (inferred key for version 1, date-grain surrogate key thereafter).
+        data_tests:
+          - not_null
+      - name: is_deleted
+        description: Preserved tombstone flag from CDC SCD2 processing.
+      - name: source_lsn
+        description: Postgres WAL LSN.
+        data_tests:
+          - not_null
+      - name: transaction_order
+        description: Intra-transaction sequence number.
+      - name: source_ts_ms
+        description: Debezium source commit timestamp in UTC epoch milliseconds.
+      - name: __source_event_hashes
+        description: Event-hash ledger for idempotent SCD2 replay.

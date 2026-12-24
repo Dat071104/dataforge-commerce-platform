@@ -1,0 +1,114 @@
+version: 2
+
+sources:
+  - name: lakehouse_silver
+    description: BigLake DELTA_LAKE external tables over GCS-backed Delta Silver tables.
+    database: "{{ target.database }}"
+    schema: lakehouse_silver
+    config:
+      enabled: "{{ target.name in ['lakehouse', 'lakehouse_offline'] }}"
+    tables:
+      - name: orders
+        description: Current and soft-deleted operational order state merged by LSN in Delta Silver.
+        columns:
+          - name: order_id
+            description: Natural order identifier.
+          - name: customer_id
+            description: Natural customer identifier.
+          - name: order_date
+            description: Partition key order date.
+          - name: province_id
+            description: Province code.
+          - name: status
+            description: Latest order status.
+          - name: order_net_amount
+            description: Order net monetary amount.
+          - name: event_time
+            description: Operational event timestamp used for watermark deduplication.
+          - name: is_deleted
+            description: Soft-delete tombstone flag from CDC merge.
+          - name: source_lsn
+            description: Postgres WAL LSN for version ordering.
+          - name: transaction_order
+            description: Intra-transaction sequence number for version ordering.
+          - name: source_ts_ms
+            description: Debezium source commit timestamp in UTC epoch milliseconds.
+
+      - name: dim_customer_scd2
+        description: Type-2 slowly changing customer history stored in Delta Silver with epoch-ms validity bounds.
+        columns:
+          - name: customer_id
+            description: Natural customer identifier.
+          - name: segment
+            description: Customer commercial segment (Regular, VIP, Premium).
+          - name: province_id
+            description: Customer province code.
+          - name: signup_date
+            description: Customer signup date.
+          - name: valid_from
+            description: Effective version start timestamp in UTC epoch milliseconds.
+          - name: valid_to
+            description: Effective version end timestamp in UTC epoch milliseconds, or null when open.
+          - name: is_current
+            description: True when this row is the latest open version for customer_id.
+          - name: is_deleted
+            description: True when this row represents a delete tombstone version.
+          - name: source_lsn
+            description: Postgres WAL LSN of the event that produced or refreshed this version.
+          - name: transaction_order
+            description: Intra-transaction sequence number for version ordering.
+          - name: source_ts_ms
+            description: Debezium source commit timestamp in UTC epoch milliseconds.
+          - name: __source_event_hashes
+            description: Serialized event-hash ledger enforcing idempotent SCD2 replay.
+
+  - name: lakehouse_bronze
+    description: BigLake DELTA_LAKE external tables over GCS-backed Delta Bronze CDC audit logs.
+    database: "{{ target.database }}"
+    schema: lakehouse_bronze
+    config:
+      enabled: "{{ target.name in ['lakehouse', 'lakehouse_offline'] }}"
+    tables:
+      - name: orders_cdc
+        description: Append-as-merge raw order CDC arrival log keyed by bronze_event_id.
+        columns:
+          - name: bronze_event_id
+            description: Deterministic SHA-256 identity over topic, partition, and offset.
+          - name: topic
+            description: Source Kafka topic name.
+          - name: kafka_partition
+            description: Source Kafka partition.
+          - name: kafka_offset
+            description: Source Kafka offset.
+          - name: op
+            description: Normalized CDC operation (upsert, delete, tombstone).
+          - name: order_id
+            description: Natural order identifier.
+          - name: before_image
+            description: JSON-serialized before image when present.
+          - name: after_image
+            description: JSON-serialized after image when present.
+          - name: ingested_at
+            description: UTC ingestion timestamp.
+
+      - name: customers_cdc
+        description: Append-as-merge raw customer CDC arrival log keyed by bronze_event_id.
+        columns:
+          - name: bronze_event_id
+            description: Deterministic SHA-256 identity over topic, partition, and offset.
+          - name: topic
+            description: Source Kafka topic name.
+          - name: kafka_partition
+            description: Source Kafka partition.
+          - name: kafka_offset
+            description: Source Kafka offset.
+          - name: op
+            description: Normalized CDC operation (upsert, delete, tombstone).
+          - name: customer_id
+            description: Natural customer identifier.
+          - name: before_image
+            description: JSON-serialized before image when present.
+          - name: after_image
+            description: JSON-serialized after image when present.
+          - name: ingested_at
+            description: UTC ingestion timestamp.
