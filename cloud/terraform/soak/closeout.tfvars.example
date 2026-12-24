@@ -1,0 +1,59 @@
+# Sanitized M8.3 closeout configuration for cloud/terraform/soak.
+# Copy to a private *.tfvars file outside version control, fill the real
+# project/run coordinates, and use the existing dedicated soak backend
+# (backend.hcl with bucket <PROJECT>-dataforge-m5-state-<U>, prefix m5/soak).
+#
+# Closeout mode keeps only:
+#   - accepted soak BigQuery datasets m_soak_raw/core/marts/dq (retained to R),
+#   - enumerated CI scratch datasets in ci_pr_dataset_ids (retained to R),
+#   - the M5 transport bucket (retained to R cleanup),
+#   - the 40 GiB data disk behind static prevent_destroy=true by default.
+# It retires every approved M5 runtime/IAM/observability resource and never
+# creates resources, so a second refresh/plan after apply must show "No changes".
+#
+# Preconditions before plan: M5 operator has removed further starts, verified
+# the Schedule/VM stop, drained in-flight jobs, archived small artifacts, and
+# recorded the exact-ID checklist. Do NOT set enable_apis=true or any legacy
+# enable_* flag; closeout mode force-disables them to prevent recreation.
+enable_closeout                 = true
+closeout_destroy_soak_data_disk = false # flip only after separate owner approval + lifecycle review
+
+project_id   = "your-gcp-project-id"
+region       = "us-central1"
+zone         = "us-central1-a"
+run_token    = "m5token1"
+t0_timestamp = "2026-12-10T00:00:00Z"
+e_timestamp  = "2026-12-24T00:00:00Z"
+r_timestamp  = "2026-12-31T00:00:00Z"
+
+# Must enumerate every CI scratch dataset present in state to avoid an
+# unapproved dataset delete (the actual M5 run used dbt_ci_pr_77).
+ci_pr_dataset_ids = ["dbt_ci_pr_77"]
+
+enable_apis                  = false
+enable_foundation            = false
+enable_secret_versions       = false
+enable_iam                   = false
+temporary_ar_writer_enabled  = false
+enable_weather_job           = false
+vm_mode                      = "runtime"
+enable_vm                    = false
+enable_schedule              = false
+enable_monitoring            = false
+enable_alert_policies        = false
+enable_budget                = false
+airflow_dag_enabled          = false
+
+# Example plan/checker commands (run from repository root; use a private
+# backend.hcl and private tfvars file outside version control):
+#   terraform -chdir=cloud/terraform/soak init -reconfigure -backend-config=<PRIVATE_BACKEND_HCL>
+#   terraform -chdir=cloud/terraform/soak plan -input=false -no-color \
+#     -var-file=<PRIVATE_CLOSEOUT_TFVARS> -out=<PRIVATE_RECEIPTS>/M5/soak_closeout.tfplan
+#   terraform -chdir=cloud/terraform/soak show -json <PRIVATE_RECEIPTS>/M5/soak_closeout.tfplan \
+#     > <PRIVATE_RECEIPTS>/M5/soak_closeout_plan.json
+#   python scripts/m5_check_plan_safety.py --stage closeout \
+#     <PRIVATE_RECEIPTS>/M5/soak_closeout_plan.json
+# After owner GO M8.3 and apply of the exact SHA256-verified plan:
+#   terraform -chdir=cloud/terraform/soak plan -input=false -no-color \
+#     -var-file=<PRIVATE_CLOSEOUT_TFVARS> -detailed-exitcode
+# Expect exit code 0 ("No changes") and no replacement of retained resources.

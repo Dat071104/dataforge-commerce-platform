@@ -1,5 +1,5 @@
 resource "google_compute_network" "soak" {
-  count                   = var.enable_vm ? 1 : 0
+  count                   = local.vm_active ? 1 : 0
   project                 = var.project_id
   name                    = "dataforge-m5-${var.run_token}"
   auto_create_subnetworks = false
@@ -9,7 +9,7 @@ resource "google_compute_network" "soak" {
 }
 
 resource "google_compute_subnetwork" "soak" {
-  count                    = var.enable_vm ? 1 : 0
+  count                    = local.vm_active ? 1 : 0
   project                  = var.project_id
   name                     = "dataforge-m5-${var.run_token}"
   region                   = var.region
@@ -19,7 +19,7 @@ resource "google_compute_subnetwork" "soak" {
 }
 
 resource "google_compute_router" "soak" {
-  count   = var.enable_vm ? 1 : 0
+  count   = local.vm_active ? 1 : 0
   project = var.project_id
   name    = "dataforge-m5-${var.run_token}"
   region  = var.region
@@ -31,7 +31,7 @@ resource "google_compute_router" "soak" {
 }
 
 resource "google_compute_router_nat" "soak" {
-  count                              = var.enable_vm ? 1 : 0
+  count                              = local.vm_active ? 1 : 0
   project                            = var.project_id
   name                               = "dataforge-m5-${var.run_token}"
   router                             = google_compute_router.soak[0].name
@@ -51,7 +51,7 @@ resource "google_compute_router_nat" "soak" {
 }
 
 resource "google_compute_firewall" "allow_iap" {
-  count       = var.enable_vm ? 1 : 0
+  count       = local.vm_active ? 1 : 0
   project     = var.project_id
   name        = "m5-${var.run_token}-allow-iap"
   network     = google_compute_network.soak[0].name
@@ -70,7 +70,7 @@ resource "google_compute_firewall" "allow_iap" {
 }
 
 resource "google_compute_firewall" "deny_public_admin" {
-  count         = var.enable_vm ? 1 : 0
+  count         = local.vm_active ? 1 : 0
   project       = var.project_id
   name          = "m5-${var.run_token}-deny-public-admin"
   network       = google_compute_network.soak[0].name
@@ -87,7 +87,11 @@ resource "google_compute_firewall" "deny_public_admin" {
 }
 
 resource "google_compute_disk" "soak_data" {
-  count   = var.enable_vm ? 1 : 0
+  # Closeout default keeps this disk (count=1) behind the static prevent_destroy
+  # lifecycle below. Setting closeout_destroy_soak_data_disk=true reduces count
+  # to 0, which Terraform intentionally refuses until a separately owner-approved
+  # lifecycle change removes prevent_destroy.
+  count   = local.data_disk_active ? 1 : 0
   project = var.project_id
   name    = "dataforge-m5-data-${var.run_token}"
   zone    = var.zone
@@ -103,7 +107,7 @@ resource "google_compute_disk" "soak_data" {
 }
 
 resource "google_compute_resource_policy" "soak_window" {
-  count       = var.enable_schedule ? 1 : 0
+  count       = local.schedule_active ? 1 : 0
   project     = var.project_id
   name        = "m5-${var.run_token}-window"
   region      = var.region
@@ -130,7 +134,7 @@ resource "google_compute_resource_policy" "soak_window" {
 # DAG is_paused_upon_creation=True), the instance boots once with real verified AR images, initializes the 40 GiB
 # data disk and PG16/Airflow runtime for bounded smoke, and stops explicitly or via the 4h (14400s) STOP backstop.
 resource "google_compute_instance" "soak_airflow" {
-  count                     = var.enable_vm ? 1 : 0
+  count                     = local.vm_active ? 1 : 0
   project                   = var.project_id
   name                      = "dataforge-m5-airflow-${var.run_token}"
   zone                      = var.zone
@@ -189,7 +193,7 @@ resource "google_compute_instance" "soak_airflow" {
     } : k => v if v != null
   }
 
-  resource_policies = var.enable_schedule ? [google_compute_resource_policy.soak_window[0].self_link] : []
+  resource_policies = local.schedule_active ? [google_compute_resource_policy.soak_window[0].self_link] : []
 
   scheduling {
     automatic_restart           = true

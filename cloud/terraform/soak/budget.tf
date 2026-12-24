@@ -4,7 +4,7 @@ locals {
 }
 
 resource "google_billing_budget" "soak_forecast" {
-  count           = var.enable_budget ? 1 : 0
+  count           = local.budget_active ? 1 : 0
   billing_account = var.billing_account_id
   display_name    = "m5-${var.run_token}-forecast"
 

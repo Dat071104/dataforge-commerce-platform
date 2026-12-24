@@ -19,7 +19,7 @@ locals {
 }
 
 resource "google_logging_metric" "soak" {
-  for_each = var.enable_monitoring ? local.soak_log_metrics : {}
+  for_each = local.monitoring_active ? local.soak_log_metrics : {}
 
   project     = var.project_id
   name        = each.value.name
@@ -58,7 +58,7 @@ resource "google_logging_metric" "soak" {
 }
 
 resource "google_monitoring_alert_policy" "dq_p1" {
-  count        = var.enable_monitoring ? 1 : 0
+  count        = local.monitoring_active ? 1 : 0
   project      = var.project_id
   display_name = "m5-${var.run_token}-dq-p1"
   combiner     = "OR"
@@ -126,7 +126,7 @@ resource "google_monitoring_alert_policy" "dq_p1" {
 }
 
 resource "google_monitoring_alert_policy" "deadman" {
-  count        = var.enable_monitoring ? 1 : 0
+  count        = local.monitoring_active ? 1 : 0
   project      = var.project_id
   display_name = "m5-${var.run_token}-deadman"
   combiner     = "OR"
@@ -165,7 +165,7 @@ resource "google_monitoring_alert_policy" "deadman" {
 }
 
 resource "google_monitoring_alert_policy" "cost_warning" {
-  count        = var.enable_monitoring ? 1 : 0
+  count        = local.monitoring_active ? 1 : 0
   project      = var.project_id
   display_name = "m5-${var.run_token}-cost-warning"
   combiner     = "OR"
@@ -211,7 +211,7 @@ resource "google_monitoring_alert_policy" "cost_warning" {
 }
 
 resource "google_monitoring_dashboard" "soak_slo" {
-  count   = var.enable_monitoring ? 1 : 0
+  count   = local.monitoring_active ? 1 : 0
   project = var.project_id
 
   dashboard_json = jsonencode({

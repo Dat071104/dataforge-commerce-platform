@@ -13,6 +13,8 @@ e_timestamp  = "2026-12-19T00:00:00Z"
 r_timestamp  = "2026-12-26T00:00:00Z"
 ttl_label    = "2026-12-26"
 
+enable_closeout                = false
+closeout_destroy_soak_data_disk = false
 enable_apis                 = false
 enable_foundation           = false
 enable_secret_versions      = false

@@ -12,14 +12,14 @@ This matrix records the canonical W1-W9 coverage rows. The 18/11 report counts 5
 
 | Status | Rows |
 |---|---:|
-| MET | 42 |
-| PARTIAL | 4 |
+| MET | 43 |
+| PARTIAL | 3 |
 | NOT_RUN | 6 |
 | MENTOR_CONFIRMATION_PENDING | 3 |
 | OUT_OF_SCOPE | 2 |
 | **Total** | **57** |
 
-The count is computed from the rows by `scripts/coverage_summary.py`. The former 38 MET / 8 PARTIAL summary was a counting error: its underlying rows already said 40 / 6. W3-03 then changed from PARTIAL to MET on verification of the merged warehouse evidence, and W3-05 changed from PARTIAL to MET after the H-5 Power BI Desktop refresh, 24/24 DAX control-equality and RLS view-as verification. The count does not imply course completion, mentor sign-off, C_CODE_GO, or C_CLOUD_DEMO_GO.
+The count is computed from the rows by `scripts/coverage_summary.py`. The former 38 MET / 8 PARTIAL summary was a counting error: its underlying rows already said 40 / 6. W3-03 then changed from PARTIAL to MET on verification of the merged warehouse evidence, and W3-05 changed from PARTIAL to MET after the H-5 Power BI Desktop refresh, 24/24 DAX control-equality and RLS view-as verification. W7-06 then changed from PARTIAL to MET on completion of the 14-day autonomous GCP soak (D0–D13 = 14/14 GOOD), while W7-02 / H-9 alert receipt confirmation remains separately tracked as PARTIAL. The count does not imply course completion, mentor sign-off, C_CODE_GO, or C_CLOUD_DEMO_GO.
 
 ## Week 1 — Working environment and Git
 
@@ -97,7 +97,7 @@ The count is computed from the rows by `scripts/coverage_summary.py`. The former
 | W7-03 | Dagster comparison | [Week 7 architecture and ADR](cloud/week7/closure/architecture_and_adr.md) compares Dagster, Airflow, and Workflows and records why Dagster was not deployed. | **MET** |
 | W7-04 | dbt models/tests/snapshot/docs/lineage | Merged M3 catalog published by [Pages run 47131972402](https://github.com/Dat071104/dataforge-commerce-platform/actions/runs/47131972402); fresh HTTP200 fetch proves embedded M3 models and no project/email strings. [Verification](evidence/m4/pages_verification.json). | **MET** |
 | W7-05 | Airflow orchestrates dbt | The 18/11 natural scheduled run completed the Airflow-to-Cloud Run dbt build and Gold publication; the S6 run and retry are also evidenced. The temporary VM was destroyed after acceptance; no current Airflow host is claimed. | **MET** |
-| W7-06 | Daily Mini3 Airflow wholly on GCP, with real error notification | One natural scheduled run plus the S3/S4 backfill and S6 retry completed on the temporary GCP VM; Monitoring incidents and receipt status are summarized in W7-02. The VM is torn down, so no recurring daily hosted Airflow is claimed. | **PARTIAL** |
+| W7-06 | Daily Mini3 Airflow wholly on GCP, with real error notification | Completed 14-day autonomous GCP soak (D0–D13 = **14/14 GOOD**, 0 BAD, 0 M5 incidents, 14 consecutive clean qualifying runs, target >=13/14 MET; see [SLO report](ops/soak/slo_report.md) and [daily log](ops/soak/daily_log.md)). Earlier evidence included one natural scheduled run plus the S3/S4 backfill and S6 retry on the temporary GCP VM. W7-02 / H-9 alert receipt confirmation remains separately tracked as PARTIAL. | **MET** |
 | W7-07 | Astronomer Airflow 101 and dbt Fundamentals | The [study note](learning/w7-07-airflow-dbt-fundamentals.md) records the excluded course boundary; courses and certificates are OUT_OF_SCOPE under F13 and are not tracked as completed. | **OUT_OF_SCOPE** |
 | W7-08 | Final mentor/team demo, architecture, and cost review | The walkthrough, technical defense and updated [cost table](demo/week7_checkpoint/cost_table.md) are ready with measured usage and a conservative gross estimate. No mentor/team presentation or feedback is recorded. | **MENTOR_CONFIRMATION_PENDING** |
 
