@@ -90,7 +90,6 @@ services:
     mem_limit: 640m
 
   connect:
-    image: dataforge-lakehouse-connect:7.9.11-debezium-3.1.3
     platform: linux/amd64
     restart: "no"
     build:
@@ -138,7 +137,6 @@ services:
     mem_limit: 1152m
 
   spark:
-    image: dataforge-lakehouse-spark:3.5.9-delta3.3.3-gcs
     platform: linux/amd64
     restart: "no"
     profiles:

@@ -8,26 +8,86 @@ models:
         description: Natural order identifier.
         data_tests:
           - not_null
+        config:
+          meta:
+            classification: confidential
+            pii_type: synthetic_business_identifier
+            purpose: Streaming CDC order staging and lakehouse parity reconciliation.
+            retention_days: 7
       - name: customer_id
         description: Natural customer identifier.
+        config:
+          meta:
+            classification: confidential
+            pii_type: synthetic_business_identifier
+            purpose: Streaming CDC customer join key for Gold dimensional models.
+            retention_days: 7
       - name: order_date
         description: Order date partition column.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Partition pruning and temporal analytics.
+            retention_days: 7
       - name: province_id
         description: Province code.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Geographic segmentation and RLS alignment.
+            retention_days: 7
       - name: status
         description: Latest order status.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Order lifecycle tracking.
+            retention_days: 7
       - name: order_net_amount
         description: Order net monetary amount.
+        config:
+          meta:
+            classification: confidential
+            pii_type: none
+            purpose: Streaming revenue reconciliation.
+            retention_days: 7
       - name: event_time
         description: Operational event timestamp.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Event-time windowing and freshness tracking.
+            retention_days: 7
       - name: source_lsn
         description: Postgres WAL LSN for version ordering.
         data_tests:
           - not_null
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Deterministic CDC replay ordering.
+            retention_days: 7
       - name: transaction_order
         description: Intra-transaction sequence number.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Same-LSN CDC tie-breaking.
+            retention_days: 7
       - name: source_ts_ms
         description: Debezium source commit timestamp in UTC epoch milliseconds.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Commit-to-visible latency telemetry.
+            retention_days: 7
 
   - name: stg_lakehouse__dim_customer_scd2
     description: >-
@@ -38,35 +98,119 @@ models:
         description: Natural customer identifier.
         data_tests:
           - not_null
+        config:
+          meta:
+            classification: confidential
+            pii_type: synthetic_business_identifier
+            purpose: Customer SCD2 natural key for Gold dim_customer.
+            retention_days: 7
       - name: segment
         description: Customer commercial segment.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Customer tier analytics.
+            retention_days: 7
       - name: province_id
         description: Customer province code.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Geographic attribution and RLS alignment.
+            retention_days: 7
       - name: signup_date
         description: Customer signup date.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Cohort and SCD2 validity floor enforcement.
+            retention_days: 7
       - name: valid_from
         description: Effective version start date (converted from UTC epoch milliseconds).
         data_tests:
           - not_null
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: SCD2 effective interval start.
+            retention_days: 7
       - name: valid_to
         description: Effective version end date, or null for the open version.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: SCD2 effective interval end.
+            retention_days: 7
       - name: is_current
         description: True when this row is the latest open version.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Current customer version indicator.
+            retention_days: 7
       - name: version_seq
         description: Per-customer monotonic version sequence ordered by valid_from_ms.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Deterministic version sequencing.
+            retention_days: 7
       - name: customer_key
         description: Surrogate key aligned to dim_customer (inferred key for version 1, date-grain surrogate key thereafter).
         data_tests:
           - not_null
+        config:
+          meta:
+            classification: confidential
+            pii_type: synthetic_business_identifier
+            purpose: Surrogate key joining Gold dim_customer and fact models.
+            retention_days: 7
       - name: is_deleted
         description: Preserved tombstone flag from CDC SCD2 processing.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: CDC deletion audit trail.
+            retention_days: 7
       - name: source_lsn
         description: Postgres WAL LSN.
         data_tests:
           - not_null
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Deterministic CDC replay ordering.
+            retention_days: 7
       - name: transaction_order
         description: Intra-transaction sequence number.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Same-LSN CDC tie-breaking.
+            retention_days: 7
       - name: source_ts_ms
         description: Debezium source commit timestamp in UTC epoch milliseconds.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Commit-to-visible latency telemetry.
+            retention_days: 7
       - name: __source_event_hashes
         description: Event-hash ledger for idempotent SCD2 replay.
+        config:
+          meta:
+            classification: internal
+            pii_type: none
+            purpose: Idempotent CDC SCD2 replay ledger.
+            retention_days: 7
