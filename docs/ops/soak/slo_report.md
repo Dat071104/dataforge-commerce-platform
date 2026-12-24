@@ -45,7 +45,7 @@ Counts are actual/expected (`commerce_orders` / `weather_rows`). Deadline each d
 
 - **Completeness:** persisted expected/actual controls contain exactly `commerce_orders` and `weather_rows`; completeness is true only when actual >= expected for both domains. Per-day counts are shown above.
 - **Freshness:** publication timestamps and margins are shown per day; any late recovery or missed deadline is classified as bad and never rewritten as on-time.
-- **Correctness gates:** P1 (5): `SAFETY_CURSOR_CONFLICT`, `SAFETY_DUPLICATE_PK`, `SAFETY_EMPTY_SOURCE`, `SAFETY_PROTECTED_DATASET`, `SAFETY_TYPE_DRIFT`; P2 (4): `G0_RAW_SCHEMA_CONTRACT`, `G1_COMMERCE_CONTROLS`, `G1_WEATHER_COMPLETENESS`, `G2_MART_RECONCILIATION`.
+- **Correctness gates:** P1 (5): `SAFETY_CURSOR_CONFLICT`, `SAFETY_DUPLICATE_PK`, `SAFETY_EMPTY_SOURCE`, `SAFETY_PROTECTED_DATASET`, `SAFETY_TYPE_DRIFT`; P2 (4): `G0_RAW_SCHEMA_CONTRACT`, `G1_COMMERCE_CONTROLS`, `G1_WEATHER_COMPLETENESS`, `G2_MART_RECONCILIATION`. This is the classification in force during the soak; `v1.2.0` later promoted `G0_RAW_SCHEMA_CONTRACT` and `G2_MART_RECONCILIATION` to P1 (now 7 P1 / 2 P2, see the [SLO definition](../slo.md)).
 - **Publication/WAP evidence:** per-run `run_metadata` retains `published_at`, `publication_version`, `gate_verdicts_json`, `job_ids_json`, `head_sha` and `image_digest`; final 14-day pointer/version reconciliation is recorded in the M8.3 PR.
 
 ## 4. Gate switch, adaptive-volume advisory and drills
