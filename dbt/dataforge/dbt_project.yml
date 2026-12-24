@@ -18,8 +18,10 @@ vars:
   # Orchestrators override this with the exact settled date before each
   # weather build. The default intentionally selects no source partitions.
   weather_observation_date: "1970-01-01"
-  # Deterministic bulk-fixture evaluation date and lookback for M3 facts.
-  m3_as_of_date: "2025-12-31"
+  # Date window vars are intentionally empty by default. Resolution order is
+  # the explicit var, then Airflow/CLI `ds`, then dbt run_started_at; when no
+  # date is available rendering fails closed for the bounded fact models.
+  m3_as_of_date: ""
   m3_lookback_days: 3
   m3_docs_enabled: false
   m3_legacy_compare: false
@@ -28,7 +30,7 @@ vars:
   # Empty late_arrival_backfill_dates = normal window mode; a comma-separated
   # ISO date list reopens exactly those partitions (explicit backfill).
   late_arrival_lookback_days: 14
-  late_arrival_as_of_date: "2025-12-31"
+  late_arrival_as_of_date: ""
   late_arrival_backfill_dates: ""
 
 on-run-start:

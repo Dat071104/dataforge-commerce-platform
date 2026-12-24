@@ -21,6 +21,7 @@ from google.cloud import bigquery
 
 from dataforge.incremental.batch import canonical_json
 from dataforge.incremental.source import SequenceBatch
+from dataforge.soak import dag_runtime
 from dataforge.soak import live as live_module
 from dataforge.soak.live import LiveSoakBoundaries
 from tests.test_m5_soak_live import _FakeStorageClient
@@ -364,12 +365,17 @@ class _FakeDbtRunner:
         self.bq = bq
         self.project_id = project_id
         self.commands: list[list[str]] = []
+        self.build_vars: list[dict[str, Any]] = []
 
     def __call__(self, cmd: list[str], env: dict[str, str], _target_path: Path) -> tuple[int, str, str, dict[str, Any]]:
         self.commands.append(cmd)
         assert "--profiles-dir" in cmd
         assert env["DBT_PROFILES_DIR"] == cmd[cmd.index("--profiles-dir") + 1]
         if cmd[1] == "build":
+            build_vars = json_module.loads(cmd[cmd.index("--vars") + 1])
+            assert build_vars.get("ds")
+            assert build_vars.get("soak_t0_date")
+            self.build_vars.append(build_vars)
             orders_table = f"{self.project_id}.m_soak_raw.commerce_orders"
             weather_table = f"{self.project_id}.m_soak_raw.weather_landing"
             grouped: dict[tuple[str, str], dict[str, Any]] = {}
@@ -445,7 +451,7 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_module = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
 
     project = "demo-project"
     token = "m5token1"
@@ -546,8 +552,8 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     monkeypatch.setenv("DATAFORGE_SOAK_R_TIMESTAMP", retention)
     monkeypatch.setenv("DATAFORGE_HEAD_SHA", "a" * 40)
     monkeypatch.setenv("DATAFORGE_IMAGE_DIGEST", "sha256:" + "b" * 64)
-    monkeypatch.setattr(dag_module, "require_authorized_live_boundaries", lambda: boundaries)
-    monkeypatch.setattr(dag_module, "emit_soak_structured_log", lambda payload, **_kwargs: payload)
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: boundaries)
+    monkeypatch.setattr(dag_runtime, "emit_soak_structured_log", lambda payload, **_kwargs: payload)
 
     ict = __import__("zoneinfo").ZoneInfo("Asia/Ho_Chi_Minh")
     context = {
@@ -561,7 +567,7 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
         "params": {"dry_run": False, "dq_mode": "warn", "allow_off_slo_diagnostic": True},
         "task_instance": SimpleNamespace(try_number=1),
     }
-    monkeypatch.setattr(dag_module, "get_current_context", lambda: context)
+    monkeypatch.setattr(dag_runtime, "get_current_context", lambda: context)
     tasks = captured["tasks"]
 
     spec = tasks["resolve_soak_run"].fn()
@@ -573,7 +579,7 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     built = tasks["dbt_candidate_build"].fn(spec, [extracted, weather])
     consumer_cw = f"{project}.m_soak_marts.mart_soak_commerce_weather_daily"
     assert consumer_cw not in bq.tables
-    gated = tasks["dq_gates_shadow"].fn(built)
+    gated = tasks["dq_gates_enforce"].fn(built)
     assert consumer_cw not in bq.tables
     published = tasks["wap_publish"].fn(gated)
     assert consumer_cw in bq.tables
@@ -586,6 +592,10 @@ def test_all_live_methods_and_dag_path_use_in_memory_boundary_clients(
     assert len(http.posts) == 1
     assert http.lists == 0
     assert built["candidate_table"].startswith(f"{project}.m_soak_marts.candidate_")
+    assert dbt_runner.build_vars == [{"ds": "2026-12-05", "soak_t0_date": "2026-12-05"}]
+    assert json_module.loads(
+        dbt_runner.commands[0][dbt_runner.commands[0].index("--vars") + 1]
+    ) == {"ds": "2026-12-05", "soak_t0_date": "2026-12-05"}
     assert gated["enforced_safety_verdict"] == "PASS"
     assert gated["shadow_dq_verdict"] == "PASS"
     assert published["wap_action"] == "PUBLISHED"
@@ -702,7 +712,7 @@ def test_recovery_business_date_dispatches_weather_and_preserves_original_schedu
 ) -> None:
     captured = _install_airflow_sdk_stub(monkeypatch)
     sys.modules.pop("dags.dataforge_daily_platform", None)
-    dag_module = importlib.import_module("dags.dataforge_daily_platform")
+    importlib.import_module("dags.dataforge_daily_platform")
 
     project = "demo-project"
     token = "m5token1"
@@ -750,7 +760,7 @@ def test_recovery_business_date_dispatches_weather_and_preserves_original_schedu
     monkeypatch.setenv("DATAFORGE_SOAK_R_TIMESTAMP", "2027-01-01T00:00:00Z")
     monkeypatch.setenv("DATAFORGE_HEAD_SHA", "c" * 40)
     monkeypatch.setenv("DATAFORGE_IMAGE_DIGEST", "sha256:" + "d" * 64)
-    monkeypatch.setattr(dag_module, "require_authorized_live_boundaries", lambda: boundaries)
+    monkeypatch.setattr(dag_runtime, "require_authorized_live_boundaries", lambda: boundaries)
 
     class _FixedDatetime(datetime):
         @classmethod
@@ -758,11 +768,11 @@ def test_recovery_business_date_dispatches_weather_and_preserves_original_schedu
             base = cls(2026, 12, 12, 10, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
             return base.astimezone(tz) if tz is not None else base.replace(tzinfo=None)
 
-    monkeypatch.setattr(dag_module, "datetime", _FixedDatetime)
+    monkeypatch.setattr(dag_runtime, "datetime", _FixedDatetime)
     monkeypatch.setattr("dataforge.soak.platform.datetime", _FixedDatetime)
 
     monkeypatch.setattr(
-        dag_module,
+        dag_runtime,
         "get_current_context",
         lambda: {
             "dag_run": SimpleNamespace(
@@ -968,6 +978,20 @@ def test_p2_22_blocked_gates_preserve_consumer_marts_byte_identically(tmp_path: 
     assert not any(tbl == consumer_cw for _, tbl in bq.write_log), bq.write_log
     assert bq.rows[consumer_cw] == v1_cw_rows
     assert {"soak_date": "2026-12-06", "scheduled_run_status": "FAILED"} in bq.rows[consumer_slo]
+    assert dbt_runner.build_vars == [{"ds": "2026-12-06", "soak_t0_date": "2026-12-05"}]
+
+    commands_before_missing = len(dbt_runner.commands)
+    with pytest.raises(ValueError, match="requires ds or logical_date"):
+        boundaries.run_dbt_soak_candidate(
+            {
+                "run_id": "missing-ds-run",
+                "business_date": "2026-12-05",
+                "dry_run": False,
+                "run_envelope": {"dry_run": False},
+            },
+            upstreams,
+        )
+    assert len(dbt_runner.commands) == commands_before_missing
 
 
 def test_p2_22_passing_gates_publish_consumer_mart_convergently(tmp_path: Path) -> None:
@@ -1065,6 +1089,7 @@ def test_p2_22_passing_gates_publish_consumer_mart_convergently(tmp_path: Path) 
     consumer_slo = f"{project}.m_soak_marts.mart_ops_slo_daily"
 
     built = boundaries.run_dbt_soak_candidate(spec, upstreams)
+    assert dbt_runner.build_vars == [{"ds": "2026-12-06", "soak_t0_date": "2026-12-05"}]
     gated = boundaries.evaluate_dq_gates(spec, built)
     assert gated["publication_blocked"] is False
     assert not any(tbl == consumer_cw for _, tbl in bq.write_log)

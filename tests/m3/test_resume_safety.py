@@ -79,10 +79,15 @@ def test_profile_requires_wrapper_project_even_when_manifest_is_cached():
     from pathlib import Path
 
     import yaml
-    profile = yaml.safe_load((Path(__file__).parents[2] /
-                              'dbt/dataforge/profiles.example.yml').read_text())
-    assert profile['dataforge']['outputs']['m3_dev']['project'] == (
-        "{{ env_var('DATAFORGE_M3_ENTRY_PROJECT') }}")
+    from jinja2 import Environment
+
+    profile_path = Path(__file__).parents[2] / 'dbt/dataforge/profiles.example.yml'
+    env = Environment()
+    env.globals['env_var'] = lambda name, default='': (
+        'demo-project' if name == 'DATAFORGE_M3_ENTRY_PROJECT' else default
+    )
+    profile = yaml.safe_load(env.from_string(profile_path.read_text()).render())
+    assert profile['dataforge']['outputs']['m3_dev']['project'] == 'demo-project'
 
 
 def test_schema_identity_preserves_precision_and_normalizes_api_aliases():

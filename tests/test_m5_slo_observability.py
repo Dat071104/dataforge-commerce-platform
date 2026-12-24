@@ -32,6 +32,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DBT_ROOT = ROOT / "dbt" / "dataforge"
 
 
+def _render_profile(path: Path, env_values: dict[str, str] | None = None) -> dict:
+    values = env_values or {}
+    env = Environment()
+    env.globals["env_var"] = lambda name, default="": values.get(name, default)
+    return yaml.safe_load(env.from_string(path.read_text(encoding="utf-8")).render())
+
+
 def test_b_r4_slo_doc_and_b_r5_contract_files_present() -> None:
     slo_doc = (ROOT / "docs" / "ops" / "slo.md").read_text(encoding="utf-8")
     for phrase in (
@@ -77,7 +84,7 @@ def test_b_r5_dbt_soak_routing_and_mart_ops_slo_daily_sql() -> None:
     with pytest.raises(RuntimeError, match="m_soak_\\*"):
         soak_mod.generate_schema_name("gold", None)
 
-    profiles = yaml.safe_load((DBT_ROOT / "profiles.example.yml").read_text(encoding="utf-8"))
+    profiles = _render_profile(DBT_ROOT / "profiles.example.yml")
     outputs = profiles["dataforge"]["outputs"]
     assert outputs["soak"]["dataset"] == "m_soak"
     assert outputs["soak_offline"]["dataset"] == "m_soak"

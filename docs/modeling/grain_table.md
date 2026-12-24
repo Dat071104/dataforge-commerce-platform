@@ -6,7 +6,7 @@ Every dimension, bridge, fact, and mart table in the `m3_dev` dimensional wareho
 
 | Relation | Grain (one row per...) | Natural key | Surrogate key (`STRING` SHA-256) | History & special members |
 |---|---|---|---|---|
-| `dim_date` | One calendar day covering all observed role dates (2022-01-01 through 2026-12-31) including adjacent lookback days. | `calendar_date` | `date_key` (`YYYYMMDD` `INT64` natural key + ISO `DATE`) | Conformed; includes VN public holidays and Tet flags (`is_vn_holiday`, `is_tet_holiday`). |
+| `dim_date` | One calendar day covering all observed role dates (2022-01-01 through five years past the build date, including adjacent lookback days). | `calendar_date` | `date_key` (`YYYYMMDD` `INT64` natural key + ISO `DATE`) | Conformed; includes VN public holidays and Tet flags (`is_vn_holiday`, `is_tet_holiday`). |
 | `dim_province` | One Vietnamese province/municipality in the commerce & weather scope. | `province_id` | `province_key` | Conformed across commerce and weather; includes `__unknown__` (`is_inferred = false`). |
 | `dim_product` | One catalog product enriched with its primary seller metadata. | `product_id` | `product_key` | SCD1 (`merge` on `product_id`); supports `__unknown__` and `is_inferred = true` placeholders resolved in place. |
 | `dim_customer` | One effective-dated customer version `[valid_from, valid_to)` built from `customers`, `customer_segments`, and `customer_changes`. | `(customer_id, valid_from)` | `customer_key` | SCD2: first version starts at `signup_date`; one open interval (`is_current = true`, `valid_to IS NULL`); `__unknown__` + `is_inferred` with first-version key retention. |
