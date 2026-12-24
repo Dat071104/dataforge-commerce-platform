@@ -1,6 +1,6 @@
 # ADR-0040: M5 soak teardown and retention closeout
 
-**Status:** Proposed — pending owner `GO M8.3` and H-11 review. Not applied; no cloud deletion is authorized by this ADR.
+**Status:** Accepted & Applied (2026-12-24) — owner `GO M8.3` authorized the reviewed closeout plan; execution and convergence verified per the Execution Evidence section below.
 
 **Date:** 2026-12-21
 
@@ -49,6 +49,14 @@ RUN_M5 X9 is the exact closeout manifest. Destructive closeout requires its own 
 - The designated operator (named in `GO M8.3`) performs a separately receipted cleanup on or before R for remaining transport objects under the approved prefixes and any remaining empty data containers, including enumerated CI scratch containers. That cleanup is not a substitute for the D14 closeout plan and does not touch retained W4–W9 resources or EXTERNAL `team=pose` resources.
 - The state backend remains until a separate state-archive/retirement review; an occupied backend is never force-destroyed.
 
+## Execution Evidence (2026-12-24 UTC)
+
+- **Artifact Registry pre-clean:** 12 enumerated runtime images deleted by exact ID (12/12 exit 0); post-clean repository inventory was empty (12 -> 0).
+- **Terraform apply:** only the approved saved closeout plan (SHA-256 verified before apply) was applied; result `0 added, 0 changed, 53 destroyed` (exit 0). No `terraform destroy`, state removal or `-target` was used.
+- **Retained resources:** 7 retained no-op resources, including the 40 GiB data disk, the transport bucket, the four `m_soak_*` datasets and the enumerated CI scratch dataset; the state backend was untouched.
+- **Post-closeout convergence:** the follow-up plan exited 0 with `No changes`, and the closeout plan safety check returned `PLAN_SAFETY_OK` (exit 0, without `--allow-data-disk-destroy`).
+- **NotFound and preservation proofs:** 47/47 exact-name checks PASS (0 failed): the retired runtime resources (VM, boot disk, schedule policy, firewalls, NAT/router/subnet/VPC, weather Cloud Run job, Artifact Registry repository, service accounts, custom roles, secrets, log metrics, alert policies and dashboard) are absent; project SSH metadata SHA-256 is unchanged; zero residual soak IAM bindings remain; external resources were untouched.
+
 ## Alternatives considered
 
 - **Reuse only `enable_foundation=false` / `enable_vm=false`.** Rejected: dropping foundation also plans deletion of the four accepted datasets, CI scratch datasets, transport bucket and SAs/secrets, and does not provide an explicit retained/retired allowlist or convergent no-change proof.
@@ -60,9 +68,9 @@ RUN_M5 X9 is the exact closeout manifest. Destructive closeout requires its own 
 
 ## Consequences and limitations
 
-- This ADR and the closeout configuration are prepared offline and are **not applied**. D12–D13 checks, owner `GO M8.3`, a recorded handoff from the M5 operator, saved-plan review and orchestrator SHA-256 verification remain required.
+- This ADR and the closeout configuration were prepared offline; execution was gated on D12–D13 checks, owner `GO M8.3`, a recorded handoff from the M5 operator, saved-plan review and SHA-256 verification, and the verified live closeout recorded above.
 - Terraform deletes the Artifact Registry repository resource; exact runtime image digests/tags are not Terraform resources and must be enumerated/cleaned before repository deletion if required by the API.
 - The optional budget was parked; closeout inventories it and must not assume it exists.
 - A second plan after apply must show **No changes** with the same closeout tfvars. If any retained resource shows drift or any retired resource would be recreated, stop and resolve before PR/acceptance.
-- The offline tests prove checker/config behavior and negative controls; they do not prove live teardown, notification delivery or final 13/14 SLO attainment. Those require the D12–D13 evidence and live closeout receipts.
+- The offline tests prove checker/config behavior and negative controls; live teardown and post-closeout convergence are recorded in the Execution Evidence section above. Alert notification delivery remains unverified and is not claimed.
 - Public documentation and receipts omit project IDs, secrets, real notification resources and host-level details; plans/state/tfvars stay private.

@@ -48,11 +48,11 @@ airflow_dag_enabled          = false
 # backend.hcl and private tfvars file outside version control):
 #   terraform -chdir=cloud/terraform/soak init -reconfigure -backend-config=<PRIVATE_BACKEND_HCL>
 #   terraform -chdir=cloud/terraform/soak plan -input=false -no-color \
-#     -var-file=<PRIVATE_CLOSEOUT_TFVARS> -out=codex/runs/M5/soak_closeout.tfplan
-#   terraform -chdir=cloud/terraform/soak show -json codex/runs/M5/soak_closeout.tfplan \
-#     > codex/runs/M5/soak_closeout_plan.json
+#     -var-file=<PRIVATE_CLOSEOUT_TFVARS> -out=<PRIVATE_RECEIPTS>/M5/soak_closeout.tfplan
+#   terraform -chdir=cloud/terraform/soak show -json <PRIVATE_RECEIPTS>/M5/soak_closeout.tfplan \
+#     > <PRIVATE_RECEIPTS>/M5/soak_closeout_plan.json
 #   python scripts/m5_check_plan_safety.py --stage closeout \
-#     codex/runs/M5/soak_closeout_plan.json
+#     <PRIVATE_RECEIPTS>/M5/soak_closeout_plan.json
 # After owner GO M8.3 and apply of the exact SHA256-verified plan:
 #   terraform -chdir=cloud/terraform/soak plan -input=false -no-color \
 #     -var-file=<PRIVATE_CLOSEOUT_TFVARS> -detailed-exitcode
