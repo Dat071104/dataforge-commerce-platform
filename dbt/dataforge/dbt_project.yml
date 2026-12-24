@@ -32,6 +32,8 @@ vars:
   late_arrival_lookback_days: 14
   late_arrival_as_of_date: ""
   late_arrival_backfill_dates: ""
+  # v2.0.0 unified lakehouse customer SCD2 source selector ("batch" | "lakehouse").
+  customer_scd2_source: "batch"
 
 on-run-start:
   - "{{ m3_assert_isolated_target() }}"
@@ -59,7 +61,9 @@ models:
       core:
         +enabled: "{{ target.name == 'm3_dev' or (var('m3_docs_enabled', false) | as_bool) }}"
         +materialized: table
-        +tags: ["m3", "core", "gold"]
+        +tags: "{{ ['lakehouse', 'core', 'gold'] if target.name in ['lakehouse', 'lakehouse_offline'] else ['m3', 'core', 'gold'] }}"
+        dim_customer:
+          +enabled: "{{ target.name in ['m3_dev', 'lakehouse', 'lakehouse_offline'] or (var('m3_docs_enabled', false) | as_bool) }}"
       sales:
         +enabled: "{{ target.name == 'm3_dev' or (var('m3_docs_enabled', false) | as_bool) }}"
         +materialized: table
@@ -156,6 +160,12 @@ models:
       +enabled: "{{ target.name in ['soak', 'soak_offline'] }}"
       +materialized: table
       +tags: ["m5_soak"]
+    lakehouse:
+      +enabled: "{{ target.name in ['lakehouse', 'lakehouse_offline'] }}"
+      +tags: ["lakehouse"]
+      staging:
+        +materialized: view
+        +tags: ["lakehouse", "staging"]
 
 snapshots:
   dataforge:
@@ -176,3 +186,6 @@ tests:
       +enabled: "{{ target.name == 'm3_dev' }}"
     soak:
       +enabled: "{{ target.name in ['soak', 'soak_offline'] }}"
+    lakehouse:
+      +enabled: "{{ target.name in ['lakehouse', 'lakehouse_offline'] }}"
+      +tags: ["lakehouse"]

@@ -1,0 +1,5 @@
+# Copy to a private tfvars file outside version control before planning.
+# Replace the placeholder with the isolated project identifier; never commit real values.
+project_id = "your-gcp-project-id"
+region     = "us-central1"
+zone       = "us-central1-a"

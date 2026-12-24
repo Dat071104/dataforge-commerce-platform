@@ -5,6 +5,11 @@
     )
 }}
 
+{% set use_lakehouse_source = (
+    var('customer_scd2_source', 'batch') == 'lakehouse'
+    or target.name in ['lakehouse', 'lakehouse_offline']
+) %}
+
 with known_history as (
     select
         customer_key,
@@ -18,12 +23,21 @@ with known_history as (
         version_seq,
         false as is_inferred,
         false as is_unknown
-    from {{ ref('int_commerce__customer_scd2_history') }}
+    {% if use_lakehouse_source -%}
+        from {{ ref('stg_lakehouse__dim_customer_scd2') }}
+        where not is_deleted
+    {% else -%}
+        from {{ ref('int_commerce__customer_scd2_history') }}
+    {% endif %}
 ),
 
 referenced_customers as (
     select distinct customer_id
-    from {{ ref('stg_commerce__orders') }}
+    {% if use_lakehouse_source -%}
+        from {{ ref('stg_lakehouse__orders') }}
+    {% else -%}
+        from {{ ref('stg_commerce__orders') }}
+    {% endif %}
     where customer_id is not null
 ),
 
