@@ -2,7 +2,7 @@
 
 **Observed:** 2026-11-03 (Asia/Bangkok), seed-42 synthetic fixture, 3,000 orders, PostgreSQL 16.14.
 
-This is dated local verification for the synthetic fixture. Detailed Codex run receipts and raw provider responses are not part of the public package; the current v1.0-local status is summarized in [`docs/releases/v1.0-local.md`](releases/v1.0-local.md).
+This is dated local verification for the synthetic fixture. Detailed private run receipts and raw provider responses are not part of the public package; the current v1.0-local status is summarized in [`docs/releases/v1.0-local.md`](releases/v1.0-local.md).
 
 ## Source and Gold row counts
 
@@ -40,7 +40,7 @@ The active synthetic source is deliberately constructed to reconcile successful 
 
 ## Query execution
 
-All ten analytics SQL files exited successfully against the main 3,000-order Gold marts after the final demo build. The 100K-order benchmark also executed all ten queries in its isolated database; see [`performance_benchmark.md`](performance_benchmark.md). Detailed per-run Codex receipts are intentionally not part of the public package.
+All ten analytics SQL files exited successfully against the main 3,000-order Gold marts after the final demo build. The 100K-order benchmark also executed all ten queries in its isolated database; see [`performance_benchmark.md`](performance_benchmark.md). Detailed per-run private receipts are intentionally not part of the public package.
 
 ## Boundaries
 

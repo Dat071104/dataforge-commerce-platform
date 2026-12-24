@@ -24,7 +24,7 @@ TIMEZONE = "Asia/Ho_Chi_Minh"
 @dag(
     dag_id=DAG_ID,
     description=(
-        "Manual single-shot availableNow streaming CDC batch runner for the unified lakehouse."
+        "Manual single-shot availableNow streaming CDC batch runner for the lakehouse extension."
     ),
     schedule=None,
     start_date=datetime(2026, 1, 1, tzinfo=ZoneInfo(TIMEZONE)),

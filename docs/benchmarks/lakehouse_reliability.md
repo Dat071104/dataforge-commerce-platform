@@ -1,4 +1,4 @@
-# Unified Lakehouse CDC — End-to-End Parity & Streaming Reliability Verification
+# Dual-Source Lakehouse CDC Extension — End-to-End Parity & Streaming Reliability Verification
 
 ## Scope & Cloud Topology
 

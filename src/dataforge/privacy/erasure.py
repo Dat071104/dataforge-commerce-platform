@@ -39,7 +39,7 @@ M8_PRIVACY_LABELS = {
     "phase": "m8",
     "purpose": "m8-privacy",
     "ttl": "2026-12-24",
-    "managed_by": "codex",
+    "managed_by": "dataforge",
 }
 M8_MAXIMUM_BYTES_BILLED = 5 * 1024**3
 M8_QUERY_TIMEOUT_SECONDS = 480

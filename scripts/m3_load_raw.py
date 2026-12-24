@@ -187,7 +187,7 @@ def _approved_labels(expiration_date: str) -> dict[str, str]:
     return {
         "project": "dataforge",
         "phase": "m3",
-        "managed_by": "codex",
+        "managed_by": "dataforge",
         "data_classification": "synthetic",
         "ttl": expiration_date,
     }
@@ -306,7 +306,7 @@ def ensure_m3_dataset(
     if str(dataset.location or "") != region:
         raise RawLoaderError(f"dataset {dataset_id} location {dataset.location} != {region}")
     existing_labels = dict(dataset.labels or {})
-    if existing_labels.get("phase") != "m3" or existing_labels.get("managed_by") != "codex":
+    if existing_labels.get("phase") != "m3" or existing_labels.get("managed_by") != "dataforge":
         raise RawLoaderError(
             f"dataset {dataset_id} exists with unexpected ownership labels: {existing_labels}"
         )

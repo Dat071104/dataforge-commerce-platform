@@ -44,7 +44,7 @@ def main() -> None:
     labels = {
         "team": "dataforge",
         "phase": "m4",
-        "managed_by": "codex",
+        "managed_by": "dataforge",
         "purpose": "backfill-source",
         "ttl": "2027-01-02",
     }

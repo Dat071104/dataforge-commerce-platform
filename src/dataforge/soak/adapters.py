@@ -282,7 +282,13 @@ def classify_gate_verdicts(
     *,
     dq_mode: str = "enforce",
 ) -> dict[str, Any]:
-    """Separate blocking safety invariants from advisory DQ quality verdicts."""
+    """Decide whether P1 safety and P2 advisory outcomes block publication.
+
+    P1 (``ENFORCED_SAFETY``) failures block in every mode. P2 (``SHADOW_ADVISORY``)
+    failures are recorded as WARN and block only in the strict ``block`` mode.
+    ``warn`` makes the same decision as the default ``enforce``; it remains valid
+    because existing diagnostic runs pass it explicitly.
+    """
     if dq_mode not in {"enforce", "warn", "block"}:
         raise ValueError("dq_mode must be 'enforce', 'warn', or 'block'")
     safety_failures: list[str] = []
@@ -297,7 +303,7 @@ def classify_gate_verdicts(
             else:
                 shadow_failures.append(item.check_id)
     blocking = bool(safety_failures) or (
-        dq_mode in {"block", "enforce"} and bool(shadow_failures)
+        dq_mode == "block" and bool(shadow_failures)
     )
     return {
         "enforced_safety_verdict": "FAIL" if safety_failures else "PASS",
@@ -558,7 +564,7 @@ class MockSoakBoundaries:
         envelope = self._envelope(gate_result if "run_envelope" in gate_result else spec)
         if gate_result.get("publication_blocked"):
             raise SoakBoundaryError(
-                "Dry-run aborted on blocking safety verdict or dq_mode=block/enforce"
+                "Dry-run aborted on P1 safety failure or P2 failure under dq_mode=block"
             )
         return self._record(
             "wap_publish",

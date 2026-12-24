@@ -37,7 +37,7 @@ DATASET_LABELS = {
     "team": "dataforge",
     "phase": "m6",
     "project": "dataforge",
-    "managed_by": "codex",
+    "managed_by": "dataforge",
     "purpose": "m6-perf",
     "ttl": "2026-12-23",
 }
@@ -418,7 +418,7 @@ def _preflight(client: Any) -> dict[str, Any]:
             "team": "dataforge",
             "phase": "m6",
             "project": "dataforge",
-            "managed_by": "codex",
+            "managed_by": "dataforge",
             "purpose": "m6-perf",
             "ttl": "2026-12-23",
         },

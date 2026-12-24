@@ -6,7 +6,7 @@ OPTIONS (
     ("team", "dataforge"),
     ("phase", "m6"),
     ("project", "dataforge"),
-    ("managed_by", "codex"),
+    ("managed_by", "dataforge"),
     ("purpose", "m6-perf"),
     ("ttl", "2026-12-23")
   ]

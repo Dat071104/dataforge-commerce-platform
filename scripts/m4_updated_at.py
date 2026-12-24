@@ -13,7 +13,7 @@ from typing import Any
 from dataforge.incremental.updated_at import SourceRow, rows_hash
 
 DEADLINE = datetime(2027, 1, 2, tzinfo=timezone.utc)
-LABELS = {"team": "dataforge", "phase": "m4", "managed_by": "codex",
+LABELS = {"team": "dataforge", "phase": "m4", "managed_by": "dataforge",
           "purpose": "updated-at", "ttl": "2027-01-02"}
 FIELDS = "pk,updated_at,business_date,amount,status,is_deleted"
 

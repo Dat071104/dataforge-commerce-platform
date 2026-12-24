@@ -6,9 +6,9 @@
 
 ## Scope reviewed
 
-This is the single independent final review after all four completed worker reports. The accepted target is the isolated project dataforge-p7-lab-d0f725 in us-central1. The earlier authentication-blocked NO_GO remains historical and is not the current verdict.
+This is the single automated final review after all four completed worker reports. The accepted target is the isolated project dataforge-p7-lab-d0f725 in us-central1. The earlier authentication-blocked NO_GO remains historical and is not the current verdict.
 
-I read AGENTS.md, the DataForge controller skill, codex/phases/P7_1_FINAL.md, all four codex/runs/P7_1_FINAL/worker-*.md reports, the current source and diff, and the sanitized current cloud receipts. I independently recomputed all 14 entries in reviewed_implementation_sha256.json and checked all 11 first-pass / rerun receipt pairs. No hash or receipt-pair discrepancy was found.
+I read the private phase plan and controller instructions, all four private worker reports, the current source and diff, and the sanitized current cloud receipts. I independently recomputed all 14 entries in reviewed_implementation_sha256.json and checked all 11 first-pass / rerun receipt pairs. No hash or receipt-pair discrepancy was found.
 
 No cloud/API calls, credentials, private Terraform state or plans, or raw sensitive authentication/test logs were read or accessed during this review. I did not rerun the test suite; the local results below are the recorded root-run results.
 

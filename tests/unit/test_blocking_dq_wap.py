@@ -17,7 +17,12 @@ import pytest
 from google.cloud import bigquery
 
 from dataforge.soak import dag_runtime
-from dataforge.soak.adapters import MockSoakBoundaries, SoakBoundaryError
+from dataforge.soak.adapters import (
+    GateCheckOutcome,
+    MockSoakBoundaries,
+    SoakBoundaryError,
+    classify_gate_verdicts,
+)
 from dataforge.soak.live import LiveSoakBoundaries
 from tests.test_m5_live_boundary_fakes import _BigQueryFake, _FakeDbtRunner
 from tests.test_m5_soak_live import _FakeStorageClient
@@ -315,6 +320,71 @@ def _assert_publish_blocked_without_side_effects(
     assert bq.rows[consumer_mart] == prior_consumer_rows
 
 
+@pytest.mark.parametrize("dq_mode", ["warn", "enforce", "block"])
+def test_p1_failure_blocks_publication_in_every_mode(dq_mode: str) -> None:
+    verdict = classify_gate_verdicts(
+        [
+            GateCheckOutcome("G2_MART_RECONCILIATION", False, "ENFORCED_SAFETY"),
+            GateCheckOutcome("G1_COMMERCE_CONTROLS", True, "SHADOW_ADVISORY"),
+        ],
+        dq_mode=dq_mode,
+    )
+
+    assert verdict["enforced_safety_verdict"] == "FAIL"
+    assert verdict["shadow_dq_verdict"] == "PASS"
+    assert verdict["publication_blocked"] is True
+
+
+@pytest.mark.parametrize(
+    ("dq_mode", "blocked"), [("warn", False), ("enforce", False), ("block", True)]
+)
+def test_p2_failure_blocks_publication_only_in_block_mode(dq_mode: str, blocked: bool) -> None:
+    verdict = classify_gate_verdicts(
+        [
+            GateCheckOutcome("G2_MART_RECONCILIATION", True, "ENFORCED_SAFETY"),
+            GateCheckOutcome("G1_COMMERCE_CONTROLS", False, "SHADOW_ADVISORY"),
+        ],
+        dq_mode=dq_mode,
+    )
+
+    assert verdict["enforced_safety_verdict"] == "PASS"
+    assert verdict["shadow_dq_verdict"] == "WARN"
+    assert verdict["shadow_failures"] == ["G1_COMMERCE_CONTROLS"]
+    assert verdict["publication_blocked"] is blocked
+
+
+@pytest.mark.parametrize(("dq_mode", "blocked"), [(None, False), ("block", True)])
+def test_live_p2_only_failure_warns_by_default_and_quarantines_in_block_mode(
+    dq_mode: str | None, blocked: bool
+) -> None:
+    storage = _FakeStorageClient()
+    bq = _BigQueryFake(PROJECT)
+    _, consumer_mart, prior_pointer, prior_consumer_rows = _seed_prior_good_pointer(bq)
+    candidate_table = _seed_source_tables(bq)
+    boundaries = _boundaries(bq, storage)
+    spec = _spec("p2-only-run-001", dq_mode=dq_mode)
+
+    gated = boundaries.evaluate_dq_gates(
+        spec,
+        _dbt_build(candidate_table, consumer_mart, expected_orders=2, actual_orders=1),
+    )
+
+    p2_row = _dq_row(bq, "G1_COMMERCE_CONTROLS")
+    assert (p2_row["severity"], p2_row["status"]) == ("P2", "WARN")
+    assert gated["enforced_safety_verdict"] == "PASS"
+    assert gated["shadow_dq_verdict"] == "WARN"
+    assert gated["publication_blocked"] is blocked
+    assert len(_quarantine_objects(storage, spec["run_id"])) == int(blocked)
+    if blocked:
+        _assert_publish_blocked_without_side_effects(
+            boundaries, bq, spec, gated, prior_pointer, consumer_mart, prior_consumer_rows
+        )
+    else:
+        assert boundaries.publish_wap(spec, gated)["wap_action"] == "PUBLISHED"
+        assert bq.pointer is not None
+        assert bq.pointer["run_id"] == spec["run_id"]
+
+
 def test_dirty_net_sales_reconciliation_blocks_wap_and_preserves_pointer() -> None:
     storage = _FakeStorageClient()
     bq = _BigQueryFake(PROJECT)
@@ -593,6 +663,12 @@ def test_evaluate_dq_unwraps_envelope_mode_and_marks_shadow_warnings() -> None:
     assert _quarantine_objects(storage, spec["run_id"]) == []
 
     spec["run_envelope"] = {"dq_mode": "enforce"}
+    enforced = boundaries.evaluate_dq_gates(spec, dbt_build)
+    assert enforced["gate_verdicts"]["G1_COMMERCE_CONTROLS"] == "WARN"
+    assert enforced["publication_blocked"] is False
+    assert _quarantine_objects(storage, spec["run_id"]) == []
+
+    spec["run_envelope"] = {"dq_mode": "block"}
     blocked = boundaries.evaluate_dq_gates(spec, dbt_build)
     assert blocked["gate_verdicts"]["G1_COMMERCE_CONTROLS"] == "WARN"
     assert blocked["publication_blocked"] is True
