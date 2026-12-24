@@ -1,0 +1,174 @@
+name: dataforge-lakehouse
+
+services:
+  postgres:
+    image: postgres:16.16-alpine3.23@sha256:c20bbcd4348a9f727d4b9c06e9bf042ca6fa4e90b201edfdfe8daeb200e8ca91
+    platform: linux/amd64
+    restart: "no"
+    env_file:
+      - path: ./.env
+        required: false
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=4
+      - -c
+      - max_wal_senders=4
+      - -c
+      - shared_buffers=128MB
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - dataforge_lakehouse_postgres_data:/var/lib/postgresql/data
+      - ./postgres/001_operational_schema.sql:/docker-entrypoint-initdb.d/001_operational_schema.sql:ro
+      - ./postgres/020_cdc_extensions.sql:/docker-entrypoint-initdb.d/020_cdc_extensions.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    mem_limit: 512m
+
+  kafka:
+    image: confluentinc/cp-kafka:7.9.11.amd64@sha256:fc0ba252389cf7509b92b20ba6d0e2cde92408812c98127d30d3a1810ca41a68
+    platform: linux/amd64
+    restart: "no"
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:29093,EXTERNAL://0.0.0.0:19093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:19093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_NUM_PARTITIONS: "3"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx768m
+      KAFKA_LOG_RETENTION_HOURS: "24"
+    ports:
+      - "127.0.0.1:19093:19093"
+    volumes:
+      - dataforge_lakehouse_kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server kafka:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 1152m
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.9.11.amd64@sha256:8fa2069cd2a1f22dd32dea021151b90639ed2e2aa8caac63952b094a64374733
+    platform: linux/amd64
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC: _schemas
+      SCHEMA_REGISTRY_HEAP_OPTS: -Xms128m -Xmx384m
+    ports:
+      - "127.0.0.1:18081:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:8081/subjects >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    mem_limit: 640m
+
+  connect:
+    platform: linux/amd64
+    restart: "no"
+    build:
+      context: ./connect
+      args:
+        CONNECT_BASE_IMAGE: confluentinc/cp-kafka-connect:7.9.11.amd64@sha256:82ef611a6547fd513cb52891326c3d5a8a5e30c8ea511e71f9813c93ad98482f
+        DEBEZIUM_VERSION: 3.1.3.Final
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+    environment:
+      CONNECT_BOOTSTRAP_SERVERS: kafka:9092
+      CONNECT_REST_ADVERTISED_HOST_NAME: connect
+      CONNECT_REST_PORT: "8083"
+      CONNECT_GROUP_ID: dataforge-lakehouse-connect
+      CONNECT_CONFIG_STORAGE_TOPIC: dataforge-lakehouse-connect-configs
+      CONNECT_OFFSET_STORAGE_TOPIC: dataforge-lakehouse-connect-offsets
+      CONNECT_STATUS_STORAGE_TOPIC: dataforge-lakehouse-connect-status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_KEY_CONVERTER: io.confluent.connect.avro.AvroConverter
+      CONNECT_VALUE_CONVERTER: io.confluent.connect.avro.AvroConverter
+      CONNECT_KEY_CONVERTER_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      CONNECT_INTERNAL_KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_INTERNAL_VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_INTERNAL_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_INTERNAL_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      CONNECT_PLUGIN_PATH: /usr/share/java,/usr/share/confluent-hub-components
+      CONNECT_LOG4J_ROOT_LOGLEVEL: INFO
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx768m
+    ports:
+      - "127.0.0.1:18083:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:8083/connectors >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 1152m
+
+  spark:
+    platform: linux/amd64
+    restart: "no"
+    profiles:
+      - runner
+    build:
+      context: ./spark
+    depends_on:
+      connect:
+        condition: service_healthy
+    environment:
+      PYTHONPATH: /workspace/src
+      HOME: /tmp
+      SPARK_LOCAL_IP: 127.0.0.1
+      SPARK_IVY_DIR: /tmp/.ivy2
+      DATAFORGE_LAKEHOUSE_PROJECT_ID: "${DATAFORGE_LAKEHOUSE_PROJECT_ID:?required}"
+      DATAFORGE_LAKEHOUSE_BUCKET: "${DATAFORGE_LAKEHOUSE_BUCKET:?required}"
+      DATAFORGE_LAKEHOUSE_REGION: "${DATAFORGE_LAKEHOUSE_REGION:?required}"
+      DATAFORGE_LAKEHOUSE_BROKERS: "${DATAFORGE_LAKEHOUSE_BROKERS:-kafka:9092}"
+      DATAFORGE_LAKEHOUSE_SCHEMA_REGISTRY: "${DATAFORGE_LAKEHOUSE_SCHEMA_REGISTRY:-http://schema-registry:8081}"
+      DATAFORGE_LAKEHOUSE_TOPIC_PREFIX: "${DATAFORGE_LAKEHOUSE_TOPIC_PREFIX:-dataforge}"
+      DATAFORGE_LAKEHOUSE_MAX_OFFSETS_PER_TRIGGER: "${DATAFORGE_LAKEHOUSE_MAX_OFFSETS_PER_TRIGGER:-1000}"
+      DATAFORGE_LAKEHOUSE_WATERMARK_DURATION: "${DATAFORGE_LAKEHOUSE_WATERMARK_DURATION:-10 minutes}"
+      DATAFORGE_LAKEHOUSE_STATE_DIR: /var/lib/lakehouse_state
+      DATAFORGE_LAKEHOUSE_ROOT_SUFFIX: "${DATAFORGE_LAKEHOUSE_ROOT_SUFFIX:-}"
+      DATAFORGE_LAKEHOUSE_KILL_AFTER_SINK_ORDER_ID: "${DATAFORGE_LAKEHOUSE_KILL_AFTER_SINK_ORDER_ID:-}"
+    volumes:
+      - ../..:/workspace:ro
+      - ./_lakehouse_state:/var/lib/lakehouse_state
+      - ./_lakehouse_ivy:/tmp/.ivy2
+    command: ["python", "scripts/lakehouse_cdc_run.py", "--once"]
+    mem_limit: 3072m
+
+volumes:
+  dataforge_lakehouse_postgres_data:
+  dataforge_lakehouse_kafka_data:
